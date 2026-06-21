@@ -512,3 +512,55 @@ This connects the Phase 1 catalog model and Phase 2 object layer:
 content-checked object references can now become durable table snapshot
 metadata, and the latest snapshot projection is reconstructable from the
 transaction log.
+
+## 2026-06-21: Geo Placement And Data-Gravity Shard Pointers
+
+Implementation branch:
+
+- `kadyapam/ehdb-placement-pointers`
+
+Added explicit distributed-storage placement pointers to object
+references before implementing production replication:
+
+- Added `CloudProvider`, `GeoLocation`, `DataGravityShard`, and
+  `ObjectPlacement` to `ehdb-storage`.
+- Extended `ObjectRef` so catalog snapshots carry path, byte length,
+  digest, geo placement, and data-gravity shard metadata together.
+- Kept the local filesystem adapter on deterministic `local-dev`
+  placement.
+- Added validation coverage for geo region/zone and data-gravity shard
+  identifiers.
+- Documented that these are storage-layer routing pointers for future
+  read/write nodes, replicators, and placement planners, not a gateway
+  data-touch path.
+
+Tracking issue:
+
+- [#24 Add geo placement and data-gravity shard pointers](https://github.com/noetl/ehdb/issues/24)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-catalog --bench snapshots`
+- `cargo bench -p ehdb-storage --bench local_store`
+- `cargo bench -p ehdb-reference --bench local_runtime`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 50 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `catalog_commit_snapshots_1000` | 1000 catalog snapshot commits + latest lookup | ~1.94 ms |
+| `local_object_store/put_get_verified_100` | 100 immutable 4 KiB local object puts + verified reads | ~14.6 ms |
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~613 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.14 ms |
+| `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~486 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~571 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~517 ms |

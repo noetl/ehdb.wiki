@@ -100,7 +100,9 @@ system reaches its self-hosting milestone.
   records.
 - `ehdb-storage` now emits content-checked immutable `ObjectRef` values
   with path, byte length, and SHA-256 digest, plus verified reads and a
-  deterministic table/snapshot object path layout.
+  deterministic table/snapshot object path layout. Object refs also
+  carry geo-location and data-gravity shard pointers for future
+  distributed placement.
 - `ehdb-catalog` now commits immutable table snapshot metadata over
   content-checked object references, tracks latest snapshots, and
   rejects parent-chain mismatches.

@@ -70,12 +70,16 @@ Acceptance:
 - Local adapter can write/read immutable Arrow IPC and Parquet test
   objects.
 - Object references are catalog-addressable and content-checked.
+- Object references carry geo-location and data-gravity shard placement
+  pointers for distributed storage design.
 - Delete behavior is explicit and conservative.
 
 Current local reference:
 
 - Follow-up issue: [#20 Add content-checked immutable object references](https://github.com/noetl/ehdb/issues/20)
-- `ObjectRef` carries path, byte length, and SHA-256 digest.
+- Follow-up issue: [#24 Add geo placement and data-gravity shard pointers](https://github.com/noetl/ehdb/issues/24)
+- `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
+  and data-gravity shard pointer.
 - `ImmutableObjectStore::get_verified` rejects length or digest
   mismatches.
 - Table data paths follow

@@ -178,15 +178,24 @@ use cloud object APIs internally, but NoETL should not depend on a
 separate object-store product abstraction for ordinary platform state.
 
 The local storage reference uses immutable object writes. `ObjectRef`
-contains the relative EHDB object path, byte length, and SHA-256 digest.
-Verified reads recompute length and digest and fail on mismatch, giving
-the developer loop a concrete corruption/tamper check before distributed
-replication exists. Table data files use a deterministic
-tenant/namespace/table/snapshot layout:
+contains the relative EHDB object path, byte length, SHA-256 digest, geo
+location, and data-gravity shard pointer. Verified reads recompute
+length and digest and fail on mismatch, giving the developer loop a
+concrete corruption/tamper check before distributed replication exists.
+Table data files use a deterministic tenant/namespace/table/snapshot
+layout:
 
 ```text
 {tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}
 ```
+
+Geo placement identifies the provider, region, and optional zone where
+the object currently belongs. Data-gravity shard identifies the
+tenant/workload/data-domain gravity center that should influence
+replication, write affinity, compaction locality, and read scheduling.
+These are storage-layer routing pointers, not permission for the gateway
+to touch data directly. Gateway remains the gatekeeper; read/write nodes
+and playbook steps perform bounded data-touch work through EHDB APIs.
 
 ## Replay Reference Model
 
