@@ -263,3 +263,38 @@ Benchmark baseline:
 This is the catalog/storage side of the NoETL WASM plug-in model. EHDB
 does not embed Wasmtime in this slice; worker/system-pool execution and
 host capability enforcement remain separate runtime concerns.
+
+## 2026-06-21: Local Durable System Library Journal
+
+Implementation branch:
+
+- `kadyapam/ehdb-system-library-journal`
+
+Implemented restartable system-library registry state:
+
+- Added `LocalJsonlSystemLibraryCatalog`, a fsynced append-only JSONL
+  journal for system WASM library publish and bind operations.
+- Rebuilt immutable module manifests and mutable environment/channel
+  bindings on open.
+- Preserved hot-replacement behavior across restart by replaying stable
+  channel rebindings to new digest/revision values.
+- Added restart, hot-replacement-after-reopen, and corrupt-record tests.
+
+Tracking issue:
+
+- [#14 Add local durable system library registry journal](https://github.com/noetl/ehdb/issues/14)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 39 Rust tests across unit, integration, and doc-test targets.
+
+This remains a local reference implementation. Production replicated
+system-library registry durability belongs behind the same EHDB
+transaction/replication boundary as catalog metadata.

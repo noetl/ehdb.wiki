@@ -134,6 +134,9 @@ System library domains:
 - Hot replacement: a stable channel can be rebound to a new digest and
   revision without changing the Rust crate version or forcing callers to
   chase semantic version bumps.
+- Local restartability: the `LocalJsonlSystemLibraryCatalog` journal
+  persists publish and bind operations, then rebuilds manifests and
+  environment/channel bindings on open.
 
 This model keeps the execution boundary intact. Workers remain atomic
 compute, gateway remains a gatekeeper, and EHDB stores the authoritative

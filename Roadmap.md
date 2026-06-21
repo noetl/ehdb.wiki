@@ -141,9 +141,21 @@ Acceptance:
   prior immutable module manifests.
 - System library publish/bind events are represented in the transaction
   log and participate in cross-domain replay tests.
+- A local JSONL system-library journal preserves publish/bind state and
+  hot-replacement bindings across restart.
 - WASM host execution remains a worker/system-pool concern; EHDB stores
   manifests, bindings, object references, capabilities, and transaction
   provenance.
+
+Current local reference:
+
+- Follow-up issue: [#14 Add local durable system library registry journal](https://github.com/noetl/ehdb/issues/14)
+- `InMemorySystemLibraryCatalog` provides module publish, bind, and
+  resolve behavior.
+- `LocalJsonlSystemLibraryCatalog` writes fsynced JSONL entries for
+  publish and bind operations.
+- Local open rebuilds immutable manifests, environment/channel bindings,
+  and hot-replacement state, and rejects corrupt journal entries.
 
 ## Phase 4: Arrow Flight Read Path
 

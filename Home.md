@@ -108,7 +108,8 @@ system reaches its self-hosting milestone.
 - `ehdb-system` now models NoETL system WASM libraries as immutable
   module manifests plus environment/channel bindings, so system
   playbook functionality can be hot-replaced by digest/revision without
-  forcing Rust crate semantic-version churn.
+  forcing Rust crate semantic-version churn. The local JSONL journal
+  preserves those manifests and bindings across restart.
 
 ## Core Pages
 
