@@ -404,3 +404,55 @@ Benchmark baseline:
 This makes the local developer runtime stricter: the transaction log is
 only advanced after the current reference projections agree the mutation
 set is valid, while restart still treats replay as the source of truth.
+
+## 2026-06-21: Content-Checked Immutable Objects
+
+Implementation branch:
+
+- `kadyapam/ehdb-content-addressed-objects`
+
+Implemented the first content-checked object reference boundary:
+
+- Added `ObjectDigest` as a SHA-256 digest wrapper for stored object
+  bytes.
+- Extended `ObjectRef` to carry path, byte length, and digest.
+- Added `ImmutableObjectStore::get_verified`, which reads through an
+  object reference and rejects length or digest mismatches.
+- Added a deterministic table/snapshot object path helper:
+  `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
+- Added corruption detection and path-layout coverage for the local
+  object-store adapter.
+- Added a Criterion benchmark for local object put plus verified read.
+
+Tracking issue:
+
+- [#20 Add content-checked immutable object references](https://github.com/noetl/ehdb/issues/20)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-storage --bench local_store`
+- `cargo bench -p ehdb-reference --bench local_runtime`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 46 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `local_object_store/put_get_verified_100` | 100 immutable 4 KiB local object puts + verified reads | ~14.8 ms |
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~640 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.17 ms |
+| `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~476 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~454 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~452 ms |
+
+This closes an important Phase 2 gap: local object references are now
+content-checked and deterministic enough to be attached to future
+catalog snapshots and manifests.

@@ -98,6 +98,9 @@ system reaches its self-hosting milestone.
   catalog, immutable object storage, stream replay, retrieval metadata,
   transaction replay, and reference-state rebuild from transaction
   records.
+- `ehdb-storage` now emits content-checked immutable `ObjectRef` values
+  with path, byte length, and SHA-256 digest, plus verified reads and a
+  deterministic table/snapshot object path layout.
 - `ehdb-reference` now applies replay-complete transaction records into
   catalog, stream, retrieval, and system-library reference catalogs,
   keeping the transaction log aligned with the source-of-truth role.

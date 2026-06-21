@@ -170,6 +170,17 @@ The target state is that NoETL sees EHDB as its storage system. EHDB may
 use cloud object APIs internally, but NoETL should not depend on a
 separate object-store product abstraction for ordinary platform state.
 
+The local storage reference uses immutable object writes. `ObjectRef`
+contains the relative EHDB object path, byte length, and SHA-256 digest.
+Verified reads recompute length and digest and fail on mismatch, giving
+the developer loop a concrete corruption/tamper check before distributed
+replication exists. Table data files use a deterministic
+tenant/namespace/table/snapshot layout:
+
+```text
+{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}
+```
+
 ## Replay Reference Model
 
 The transaction log must be reconstructive, not merely descriptive. A

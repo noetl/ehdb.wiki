@@ -60,6 +60,15 @@ Acceptance:
 - Object references are catalog-addressable and content-checked.
 - Delete behavior is explicit and conservative.
 
+Current local reference:
+
+- Follow-up issue: [#20 Add content-checked immutable object references](https://github.com/noetl/ehdb/issues/20)
+- `ObjectRef` carries path, byte length, and SHA-256 digest.
+- `ImmutableObjectStore::get_verified` rejects length or digest
+  mismatches.
+- Table data paths follow
+  `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
+
 ## Phase 3: Transaction Log Boundary
 
 Tracking issue: [#4 Define transaction log and MVCC snapshot boundary](https://github.com/noetl/ehdb/issues/4)
