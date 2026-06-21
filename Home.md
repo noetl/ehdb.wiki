@@ -77,6 +77,12 @@ EHDB
 |   |-- Embeddings
 |   `-- Vector Indexes
 |
+|-- System Libraries
+|   |-- WASM Manifests
+|   |-- Environment Bindings
+|   |-- Release Channels
+|   `-- Host Capabilities
+|
 |-- Query Engine
 |
 `-- Replication Engine
@@ -99,6 +105,10 @@ system reaches its self-hosting milestone.
   restart tests covering stream records, retention, durable consumer
   cursors, and ack replay. This is a reference adapter; production
   stream replication remains a later boundary.
+- `ehdb-system` now models NoETL system WASM libraries as immutable
+  module manifests plus environment/channel bindings, so system
+  playbook functionality can be hot-replaced by digest/revision without
+  forcing Rust crate semantic-version churn.
 
 ## Core Pages
 

@@ -116,6 +116,35 @@ Current local reference:
 - Local open rebuilds retained records, next sequence, and durable
   consumer cursors, and rejects corrupt journal entries.
 
+## Phase 3.75: System WASM Library Registry
+
+Tracking issue: [#12 Add EHDB system WASM library registry](https://github.com/noetl/ehdb/issues/12)
+
+Goals:
+
+- Store NoETL system playbook functionality as compiled WASM library
+  manifests in EHDB.
+- Mirror NoETL worker WASM dispatch with `{ path, version, digest,
+  entry }` module refs while keeping EHDB as the durable resolver.
+- Bind modules by tenant, namespace, environment, release channel, and
+  logical path.
+- Allow hot replacement by rebinding a channel to a new digest/revision
+  instead of requiring crate semantic-version bumps for every fix.
+- Support different implementations for different environments such as
+  `kind`, `gke-prod`, `aws-prod`, and `azure-dev`.
+
+Acceptance:
+
+- A local reference catalog can publish immutable WASM module manifests.
+- Environment/channel bindings resolve deterministic active modules.
+- Rebinding a stable channel replaces the implementation while retaining
+  prior immutable module manifests.
+- System library publish/bind events are represented in the transaction
+  log and participate in cross-domain replay tests.
+- WASM host execution remains a worker/system-pool concern; EHDB stores
+  manifests, bindings, object references, capabilities, and transaction
+  provenance.
+
 ## Phase 4: Arrow Flight Read Path
 
 Goals:

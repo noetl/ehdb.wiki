@@ -16,6 +16,8 @@ spread across external dependencies:
 - Iceberg-style table metadata and snapshot semantics.
 - Object-store-native immutable file storage.
 - Qdrant-style embedding/vector retrieval metadata for RAG workloads.
+- NoETL system WASM library registry for hot-replaceable system
+  playbook functionality.
 - ClickHouse-style analytical read paths over columnar data.
 - Arrow Flight and Arrow IPC as native data movement formats.
 - Multi-cloud replication and placement policy.
@@ -67,6 +69,8 @@ Catalog domains:
 - ACLs, grants, and policy bindings.
 - RAG collections, document/chunk references, embedding metadata, and
   retrieval policy bindings.
+- System WASM library manifests, host capability grants, environment
+  bindings, and release channels.
 
 The catalog must be small, transactional, and strongly consistent for
 metadata mutations. Analytical data files can be immutable and
@@ -106,6 +110,37 @@ The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution
 context.
 
+## System WASM Library Model
+
+NoETL already has a worker-side WASM plug-in host for system-pool
+playbooks: commands with `tool_kind: "wasm"` resolve a catalog-addressed
+module reference `{ path, version, entry }`, load the module by digest,
+and invoke it through an explicit host capability ring.
+
+EHDB owns the durable catalog side of that model. System playbook
+functionality should be stored as compiled WASM libraries, not as
+hard-coded server branches or always-on per-tenant agent processes.
+
+System library domains:
+
+- Immutable module manifests: path, revision, digest, entry export,
+  target, object path, byte length, host capabilities, and transaction
+  provenance.
+- Mutable bindings: tenant, namespace, environment, release channel,
+  path, revision, and digest.
+- Environment-specific implementations: for example `kind`, `gke-prod`,
+  `aws-prod`, or `azure-dev` can bind the same logical system library to
+  different compiled modules.
+- Hot replacement: a stable channel can be rebound to a new digest and
+  revision without changing the Rust crate version or forcing callers to
+  chase semantic version bumps.
+
+This model keeps the execution boundary intact. Workers remain atomic
+compute, gateway remains a gatekeeper, and EHDB stores the authoritative
+library/binding state. The WASM host receives only explicit capability
+imports such as event publish, object put, result put, catalog mutation,
+stream publish, or retrieval write.
+
 ## Storage Model
 
 EHDB separates metadata, logs, and data:
@@ -115,6 +150,7 @@ EHDB separates metadata, logs, and data:
 | Transaction log | Ordered metadata mutations | Replicated consensus log |
 | Stream logs | Ordered NoETL event/command records | EHDB append log + retention |
 | Catalog tables | Typed metadata state | MVCC over transactional metadata |
+| System libraries | WASM manifests and environment bindings | EHDB catalog + object layer |
 | Retrieval indexes | Chunk, embedding, vector index metadata | EHDB catalog + index files |
 | Data files | Arrow IPC, Parquet, blobs | EHDB object layer |
 | Snapshots | Manifest and file sets | Catalog + object references |
@@ -200,6 +236,9 @@ Required early protocols:
 - Stream API for publish, subscribe, ack, replay, and cursor inspection.
 - Retrieval API for document/chunk registration, embedding metadata, and
   vector/text lookup.
+- System library API for publishing WASM module manifests, binding
+  environment/channel aliases, and resolving NoETL-compatible module
+  refs.
 
 Candidate later protocols:
 
@@ -223,6 +262,8 @@ Every durable object should carry enough identity to route and audit:
 - Writer identity and lineage origin.
 - Stream subject and consumer identity where applicable.
 - Embedding model and retrieval policy where applicable.
+- System library path, release channel, environment, and digest where
+  applicable.
 
 ## Initial Crate Boundaries
 
@@ -234,6 +275,8 @@ The first Rust workspace should keep boundaries explicit:
 - `ehdb-storage`: object-store abstraction and local adapter.
 - `ehdb-stream`: typed stream log and durable consumer model.
 - `ehdb-retrieval`: RAG document/chunk/vector metadata model.
+- `ehdb-system`: system WASM library manifests and environment/channel
+  bindings.
 - `ehdb-transaction`: transaction records, ordered replay, and local
   durable JSONL adapter.
 - `ehdb-server`: future service entry point.

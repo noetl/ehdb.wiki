@@ -210,3 +210,56 @@ Benchmark baseline:
 This remains a local reference implementation. Production stream
 replication and any NATS compatibility bridge should plug in behind the
 stream boundary.
+
+## 2026-06-21: System WASM Library Registry
+
+Implementation branch:
+
+- `kadyapam/ehdb-system-wasm-library-registry`
+
+Implemented Phase 3.75 system-library cataloging:
+
+- Added `ehdb-system` for NoETL system WASM library manifests and
+  environment/channel bindings.
+- Modeled immutable module manifests with logical path, revision,
+  digest, entry export, target, object path, byte length, capability
+  grants, and transaction provenance.
+- Modeled mutable bindings by tenant, namespace, environment, release
+  channel, and logical path.
+- Added deterministic resolution of the active module for a requested
+  environment/channel/path.
+- Added hot replacement by rebinding a stable channel to a new
+  digest/revision while retaining prior immutable manifests.
+- Added transaction-log `SystemMutation` records for publish/bind events.
+- Extended the cross-domain NoETL surface test to include system
+  library publish/bind replay alongside catalog, stream, and retrieval
+  mutations.
+
+Tracking issue:
+
+- [#12 Add EHDB system WASM library registry](https://github.com/noetl/ehdb/issues/12)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 36 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~626 us |
+| `transaction_append_replay_1000` | 1000 transaction appends + full replay | ~1.04 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced JSONL appends + reopen + full replay | ~448 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~456 ms |
+
+This is the catalog/storage side of the NoETL WASM plug-in model. EHDB
+does not embed Wasmtime in this slice; worker/system-pool execution and
+host capability enforcement remain separate runtime concerns.
