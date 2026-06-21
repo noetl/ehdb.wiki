@@ -96,7 +96,11 @@ system reaches its self-hosting milestone.
 
 - The first Rust workspace is live with local reference crates for
   catalog, immutable object storage, stream replay, retrieval metadata,
-  and transaction replay.
+  transaction replay, and reference-state rebuild from transaction
+  records.
+- `ehdb-reference` now applies replay-complete transaction records into
+  catalog, stream, retrieval, and system-library reference catalogs,
+  keeping the transaction log aligned with the source-of-truth role.
 - `ehdb-transaction` now includes a fsynced local JSONL transaction log
   for crash/restart tests. This is a reference adapter; production
   replicated durability still belongs behind a consensus-backed log

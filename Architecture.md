@@ -170,6 +170,30 @@ The target state is that NoETL sees EHDB as its storage system. EHDB may
 use cloud object APIs internally, but NoETL should not depend on a
 separate object-store product abstraction for ordinary platform state.
 
+## Replay Reference Model
+
+The transaction log must be reconstructive, not merely descriptive. A
+transaction record should carry enough durable facts to rebuild local
+reference state from replay without consulting side effects that happened
+before the append.
+
+Replay-complete mutation domains:
+
+- Catalog create-table mutations include table schema.
+- Stream publish mutations include subject, payload, and expected
+  sequence.
+- Retrieval mutations include document source metadata, chunk text and
+  checksum, and embedding vectors.
+- System library publish mutations include the full WASM manifest:
+  entry export, target, object path, byte length, capabilities, revision,
+  and digest.
+
+`ehdb-reference` applies replayed transaction records into the local
+catalog, stream, retrieval, and system-library catalogs. It validates
+derived state as it replays; for example, a stream publish whose durable
+sequence does not match reconstructed state fails deterministically
+instead of being silently repaired.
+
 ## Local Transaction Log Reference
 
 Before production consensus, EHDB uses a local reference transaction log
@@ -275,6 +299,7 @@ The first Rust workspace should keep boundaries explicit:
 - `ehdb-core`: identifiers, error types, Arrow datatype helpers,
   transaction primitives.
 - `ehdb-catalog`: typed catalog model and in-memory reference catalog.
+- `ehdb-reference`: replay applier over the local reference catalogs.
 - `ehdb-storage`: object-store abstraction and local adapter.
 - `ehdb-stream`: typed stream log and durable consumer model.
 - `ehdb-retrieval`: RAG document/chunk/vector metadata model.

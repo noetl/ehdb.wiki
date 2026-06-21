@@ -298,3 +298,56 @@ Coverage snapshot:
 This remains a local reference implementation. Production replicated
 system-library registry durability belongs behind the same EHDB
 transaction/replication boundary as catalog metadata.
+
+## 2026-06-21: Replay-Complete Transaction Mutations
+
+Implementation branch:
+
+- `kadyapam/ehdb-replay-complete-mutations`
+
+Implemented reconstructive transaction replay:
+
+- Enabled serde support for Arrow schema datatypes and EHDB table
+  schemas.
+- Expanded transaction mutations so replay carries the facts needed to
+  rebuild reference state:
+  - catalog create-table includes schema;
+  - stream publish includes subject, payload, and expected sequence;
+  - retrieval mutations include document source metadata, chunk text and
+    checksum, and embedding vectors;
+  - system library publish includes the full WASM module manifest.
+- Added `ehdb-reference`, a replay applier over the local catalog,
+  stream, retrieval, and system-library reference models.
+- Added coverage proving transaction replay rebuilds all current
+  reference domains from the log alone.
+- Added mismatch detection for durable stream sequence values that do
+  not match reconstructed state.
+
+Tracking issue:
+
+- [#16 Make transaction mutations replay-complete](https://github.com/noetl/ehdb/issues/16)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 41 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~626 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.21 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~488 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~486 ms |
+
+This moves the reference model closer to the NoETL execution boundary:
+the transaction log is the durable source of truth, while local catalogs
+are reconstructable projections.

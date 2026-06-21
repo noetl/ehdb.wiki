@@ -74,18 +74,24 @@ Goals:
 Acceptance:
 
 - Replay reconstructs catalog state from log records.
+- Replay reconstructs reference catalog, stream, retrieval, and system
+  library state from log records alone.
 - Duplicate transaction IDs are rejected deterministically.
 - Crash/restart simulation works for the local JSONL reference log.
 
 Current local reference:
 
 - Follow-up issue: [#8 Add local durable transaction log reference](https://github.com/noetl/ehdb/issues/8)
+- Follow-up issue: [#16 Make transaction mutations replay-complete](https://github.com/noetl/ehdb/issues/16)
 - `InMemoryTransactionLog` provides deterministic ordered replay for
   tests and benchmarks.
 - `LocalJsonlTransactionLog` writes one fsynced JSONL
   `TransactionRecord` per append and rebuilds replay state on open.
 - Local open rejects corrupt records, duplicate transaction IDs, and
   sequence gaps instead of silently repairing the log.
+- `ehdb-reference` applies replayed `TransactionRecord` values into the
+  local reference catalogs and rejects mismatches such as unexpected
+  stream sequence values.
 
 ## Phase 3.5: NoETL Stream Log Boundary
 
