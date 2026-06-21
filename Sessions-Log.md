@@ -83,13 +83,37 @@ Implemented first local reference models:
 - `ehdb-retrieval`: documents, chunks, embedding metadata, model
   identity, dimension validation, and tenant/namespace-scoped text
   lookup fixtures.
+- `ehdb-transaction`: replayable transaction records for catalog,
+  stream, and retrieval mutations, with duplicate transaction ID
+  rejection and ordered replay.
 - `ehdb-core`: shared stream, consumer, document, chunk, and embedding
   model identifiers.
+- Integration coverage ties catalog create-table, stream publish, and
+  retrieval registration through one transaction log.
 
 Validation:
 
 - `cargo fmt --all --check`
 - `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 25 Rust tests across unit, integration, and doc-test targets.
+- Edge coverage includes duplicate catalog/stream/consumer/document/
+  chunk/embedding records, missing lookup behavior, unsafe object paths,
+  invalid subjects, stream retention, cursor replay, ack monotonicity,
+  embedding dimension validation, tenant/namespace retrieval isolation,
+  duplicate transaction IDs, empty transactions, and replay after cursor.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~466 us |
+| `transaction_append_replay_1000` | 1000 transaction appends + full replay | ~843 us |
 
 This is intentionally pre-distributed and pre-service. The point is to
 make the NoETL-native replacement surfaces concrete before adding
