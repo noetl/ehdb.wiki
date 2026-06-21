@@ -163,3 +163,50 @@ Benchmark baseline:
 This remains a local reference implementation. Production replicated
 metadata durability still belongs behind a consensus-backed transaction
 log boundary.
+
+## 2026-06-21: Local Durable Stream Journal
+
+Implementation branch:
+
+- `kadyapam/ehdb-local-stream-journal`
+
+Implemented Phase 3.5 local stream durability:
+
+- Added serde support for EHDB stream configs, subjects, sequences,
+  records, retention policies, and durable consumers.
+- Added `LocalJsonlStreamLog`, a fsynced append-only JSONL stream
+  journal for local developer and restart tests.
+- Journaled create-stream, create-consumer, publish, and ack operations.
+- Rebuilt retained records, durable consumer ack cursors, and next
+  sequence on open.
+- Added restart/cursor, retention-after-reopen, and corrupt-entry tests.
+- Added a Criterion benchmark for durable local stream publish/reopen.
+
+Tracking issue:
+
+- [#10 Add local durable stream journal reference](https://github.com/noetl/ehdb/issues/10)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 31 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~629 us |
+| `transaction_append_replay_1000` | 1000 transaction appends + full replay | ~1.04 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced JSONL appends + reopen + full replay | ~454 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~457 ms |
+
+This remains a local reference implementation. Production stream
+replication and any NATS compatibility bridge should plug in behind the
+stream boundary.

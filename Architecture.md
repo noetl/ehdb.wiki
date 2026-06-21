@@ -151,6 +151,30 @@ log. Raft/Paxos or another consensus engine should plug in behind the
 transaction-log boundary once the NoETL metadata and integration
 contracts stabilize.
 
+## Local Stream Journal Reference
+
+Before production replicated stream storage, EHDB uses a local reference
+stream journal to make the NATS JetStream replacement path restartable.
+The `LocalJsonlStreamLog` adapter writes one serialized journal entry
+per line, calls `sync_data` after each state-changing operation, and
+rebuilds stream state on open.
+
+Journaled operations:
+
+- Create stream.
+- Create durable consumer.
+- Publish record.
+- Ack consumer cursor.
+
+The adapter rebuilds retained records, durable consumer ack state, and
+the next stream sequence on open. Retention is replayed from the journal
+so restart behavior matches the in-memory stream model. Corrupt JSONL
+entries fail open instead of being skipped silently.
+
+This is a local developer and test boundary, not the final distributed
+stream log. Production stream replication and any NATS compatibility
+bridge should plug in behind the stream boundary.
+
 ## Compute Model
 
 EHDB separates writes and reads:

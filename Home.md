@@ -95,6 +95,10 @@ system reaches its self-hosting milestone.
   for crash/restart tests. This is a reference adapter; production
   replicated durability still belongs behind a consensus-backed log
   boundary.
+- `ehdb-stream` now includes a fsynced local JSONL stream journal for
+  restart tests covering stream records, retention, durable consumer
+  cursors, and ack replay. This is a reference adapter; production
+  stream replication remains a later boundary.
 
 ## Core Pages
 

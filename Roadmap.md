@@ -106,6 +106,16 @@ Acceptance:
 - NoETL execution event semantics can be represented without direct
   NATS dependency.
 
+Current local reference:
+
+- Follow-up issue: [#10 Add local durable stream journal reference](https://github.com/noetl/ehdb/issues/10)
+- `InMemoryStreamLog` provides typed stream records, retention, replay,
+  durable consumers, and ack cursors.
+- `LocalJsonlStreamLog` writes fsynced JSONL entries for stream
+  creation, consumer creation, publish, and ack operations.
+- Local open rebuilds retained records, next sequence, and durable
+  consumer cursors, and rejects corrupt journal entries.
+
 ## Phase 4: Arrow Flight Read Path
 
 Goals:
