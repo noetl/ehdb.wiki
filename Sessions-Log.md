@@ -69,3 +69,28 @@ Architectural implication:
 Tracking issue:
 
 - [#6 Define NoETL-native storage scope: streams, RAG, and dependency collapse](https://github.com/noetl/ehdb/issues/6)
+
+## 2026-06-20: Stream And Retrieval Foundation Branch
+
+Implementation branch:
+
+- `kadyapam/ehdb-stream-retrieval-foundation`
+
+Implemented first local reference models:
+
+- `ehdb-stream`: typed NoETL stream records, subjects, retention policy,
+  durable consumers, replay cursors, and ack state.
+- `ehdb-retrieval`: documents, chunks, embedding metadata, model
+  identity, dimension validation, and tenant/namespace-scoped text
+  lookup fixtures.
+- `ehdb-core`: shared stream, consumer, document, chunk, and embedding
+  model identifiers.
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+
+This is intentionally pre-distributed and pre-service. The point is to
+make the NoETL-native replacement surfaces concrete before adding
+network protocols, consensus, or persistence adapters.
