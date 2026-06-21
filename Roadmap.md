@@ -92,6 +92,9 @@ Current local reference:
 - `ehdb-reference` applies replayed `TransactionRecord` values into the
   local reference catalogs and rejects mismatches such as unexpected
   stream sequence values.
+- `LocalReferenceRuntime` validates projected reference state before
+  durable append and rebuilds reference state from replay on reopen.
+- Follow-up issue: [#18 Add local reference runtime over transaction replay](https://github.com/noetl/ehdb/issues/18)
 
 ## Phase 3.5: NoETL Stream Log Boundary
 

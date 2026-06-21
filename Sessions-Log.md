@@ -351,3 +351,56 @@ Benchmark baseline:
 This moves the reference model closer to the NoETL execution boundary:
 the transaction log is the durable source of truth, while local catalogs
 are reconstructable projections.
+
+## 2026-06-21: Local Reference Runtime
+
+Implementation branch:
+
+- `kadyapam/ehdb-local-reference-runtime`
+
+Implemented the first local runtime boundary over replay-complete
+transactions:
+
+- Added `LocalReferenceRuntime`, which opens a local JSONL transaction
+  log and rebuilds reference state by replaying transaction records.
+- Added projection validation before durable append: the runtime previews
+  the transaction record, applies it to cloned reference state, and only
+  appends when the projection succeeds.
+- Kept invalid projected commits from advancing the durable JSONL log.
+- Added clone support to the in-memory catalog, stream, and retrieval
+  reference stores so projected state can be validated without mutating
+  the live state.
+- Hardened local storage temp paths used by tests to avoid collisions in
+  fast repeated runs.
+- Added a Criterion benchmark for local runtime append/reopen.
+
+Tracking issue:
+
+- [#18 Add local reference runtime over transaction replay](https://github.com/noetl/ehdb/issues/18)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-reference --bench local_runtime`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 43 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~626 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.18 ms |
+| `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~486 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~482 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~477 ms |
+
+This makes the local developer runtime stricter: the transaction log is
+only advanced after the current reference projections agree the mutation
+set is valid, while restart still treats replay as the source of truth.

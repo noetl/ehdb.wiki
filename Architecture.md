@@ -194,6 +194,13 @@ derived state as it replays; for example, a stream publish whose durable
 sequence does not match reconstructed state fails deterministically
 instead of being silently repaired.
 
+`LocalReferenceRuntime` is the first local end-to-end runtime boundary.
+It wraps `LocalJsonlTransactionLog`, previews the transaction record,
+applies it to cloned reference state, and only then performs the durable
+append. If projection fails, the JSONL log is not advanced. On reopen,
+the runtime reconstructs the same local catalog, stream, retrieval, and
+system-library state from transaction replay.
+
 ## Local Transaction Log Reference
 
 Before production consensus, EHDB uses a local reference transaction log
