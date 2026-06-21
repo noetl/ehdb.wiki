@@ -1,14 +1,15 @@
 # EHDB Wiki
 
 EHDB is the Event Horizon Database for the NoETL ecosystem: an
-Arrow-native distributed database and catalog platform that stores
-operational metadata transactionally and stores analytical/historical
-data in multi-cloud object storage.
+Arrow-native, NoETL-domain storage system that stores operational
+metadata transactionally, stores analytical/historical data, carries
+event streams, and serves AI/RAG retrieval needs for NoETL workloads.
 
-The goal is broader than a PostgreSQL replacement, Iceberg catalog,
-ClickHouse-style analytical engine, or object-store adapter alone. EHDB
-is intended to become the core storage substrate for the NoETL
-multitenant distributed operating-system cloud platform.
+EHDB is not intended to be a generic database with NoETL as one user.
+It is a NoETL-specialized storage substrate. Over time it should absorb
+the platform roles currently filled by PostgreSQL, NATS JetStream,
+external object stores, Qdrant, and ClickHouse, replacing them with a
+single NoETL-centric durable fabric.
 
 ## Mission
 
@@ -18,6 +19,10 @@ EHDB provides a unified foundation for:
 - First-class catalog data: tables, schemas, partitions, statistics,
   lineage, ACLs, tenants, and namespace bindings.
 - Historical analytical data resident in object storage.
+- Event streams, durable consumers, and replay semantics currently
+  provided by NATS JetStream.
+- RAG-ready document, chunk, embedding, and vector-index metadata for
+  AI-native NoETL workloads.
 - Transaction logs, MVCC snapshots, and immutable data files.
 - Arrow-native inter-service communication and serialization.
 - Distributed read/write separation across regions, clusters, and
@@ -54,11 +59,23 @@ EHDB
 |
 |-- Transaction Log
 |
+|-- Event Streams
+|   |-- Subjects
+|   |-- Durable Consumers
+|   |-- Replay Cursors
+|   `-- Retention Policies
+|
 |-- Object Storage
 |   |-- Parquet
 |   |-- Arrow IPC
 |   |-- Iceberg-compatible tables
 |   `-- Blobs
+|
+|-- Retrieval
+|   |-- Documents
+|   |-- Chunks
+|   |-- Embeddings
+|   `-- Vector Indexes
 |
 |-- Query Engine
 |

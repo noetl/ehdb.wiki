@@ -1,23 +1,30 @@
 # Architecture
 
-EHDB is an Arrow-native distributed database and catalog platform for
-NoETL. It is designed to store both operational metadata and historical
-analytical data while separating transactional metadata from immutable
-object-store-resident data.
+EHDB is an Arrow-native NoETL-domain storage system. It is designed to
+store operational metadata, catalog state, event streams, AI/RAG
+retrieval state, and historical analytical data while keeping NoETL's
+execution model as the architectural boundary.
 
 ## Product Shape
 
-EHDB combines:
+EHDB combines NoETL-specific versions of capabilities that are currently
+spread across external dependencies:
 
 - FoundationDB-style small transactional metadata.
+- NATS JetStream-style append-only streams, durable consumers, replay
+  cursors, and retention policy.
 - Iceberg-style table metadata and snapshot semantics.
 - Object-store-native immutable file storage.
+- Qdrant-style embedding/vector retrieval metadata for RAG workloads.
 - ClickHouse-style analytical read paths over columnar data.
 - Arrow Flight and Arrow IPC as native data movement formats.
 - Multi-cloud replication and placement policy.
 
-EHDB should first serve NoETL as its durable system database, then
-become a standalone open-source Rust database.
+EHDB should remain domain specific to NoETL. It may be open source, but
+the product is not a generic database first. Its priority is replacing
+NoETL's platform dependencies with one NoETL-centric storage fabric:
+PostgreSQL, NATS JetStream, external object stores, Qdrant, and
+ClickHouse become EHDB capabilities over time.
 
 ## NoETL Execution Model Fit
 
@@ -39,8 +46,8 @@ Implications:
   waiting for external callbacks.
 - EHDB clients should use explicit APIs/protocols, not direct access to
   internal object layouts.
-- Event logs and transaction logs are authoritative; caches are
-  accelerators only.
+- Event logs, stream logs, and transaction logs are authoritative;
+  caches are accelerators only.
 - Tenant state must be explicit in catalog metadata, placement policy,
   and ACLs.
 
@@ -58,28 +65,71 @@ Catalog domains:
 - Statistics, indexes, and data skipping metadata.
 - Lineage and execution provenance.
 - ACLs, grants, and policy bindings.
+- RAG collections, document/chunk references, embedding metadata, and
+  retrieval policy bindings.
 
 The catalog must be small, transactional, and strongly consistent for
 metadata mutations. Analytical data files can be immutable and
 eventually replicated under explicit placement rules.
 
+## Event Stream Model
+
+EHDB should subsume the NATS JetStream role for NoETL, not embed a NATS
+server permanently.
+
+Stream domains:
+
+- Execution events and command logs.
+- Playbook callback and continuation streams.
+- Durable consumer state, replay cursors, ack policy, and retention.
+- Materializer/projector offsets.
+- Tenant-scoped subjects and routing policy.
+
+The initial design should model streams as typed, append-only EHDB logs
+with explicit consumer cursors. NATS compatibility can exist during
+migration, but the target state is EHDB-owned stream durability.
+
+## RAG And Retrieval Model
+
+EHDB should support AI-native NoETL workloads directly.
+
+Retrieval domains:
+
+- Documents and artifacts produced by playbooks.
+- Chunk metadata, text spans, checksums, and source lineage.
+- Embedding model identity and vector dimensions.
+- Vector index metadata and placement policy.
+- Hybrid retrieval over metadata filters, text, vectors, and execution
+  lineage.
+
+The goal is to replace a permanent Qdrant dependency with EHDB-native
+retrieval primitives that preserve NoETL tenant, lineage, and execution
+context.
+
 ## Storage Model
 
-EHDB separates metadata and data:
+EHDB separates metadata, logs, and data:
 
 | Layer | Shape | Durability |
 |---|---|---|
 | Transaction log | Ordered metadata mutations | Replicated consensus log |
+| Stream logs | Ordered NoETL event/command records | EHDB append log + retention |
 | Catalog tables | Typed metadata state | MVCC over transactional metadata |
-| Data files | Arrow IPC, Parquet, blobs | Object storage |
+| Retrieval indexes | Chunk, embedding, vector index metadata | EHDB catalog + index files |
+| Data files | Arrow IPC, Parquet, blobs | EHDB object layer |
 | Snapshots | Manifest and file sets | Catalog + object references |
 
-Initial object stores:
+Initial external object stores are migration adapters, not the final
+product boundary:
 
 - S3-compatible storage.
 - Google Cloud Storage.
 - Azure Blob Storage.
 - Local filesystem adapter for tests.
+
+The target state is that NoETL sees EHDB as its storage system. EHDB may
+use cloud object APIs internally, but NoETL should not depend on a
+separate object-store product abstraction for ordinary platform state.
 
 ## Compute Model
 
@@ -92,6 +142,9 @@ EHDB separates writes and reads:
 - Compaction and maintenance workers run as bounded jobs.
 - NoETL workers can call EHDB as atomic compute steps without becoming
   long-lived data services.
+- Stream materialization, retrieval indexing, and analytical maintenance
+  run as bounded EHDB/NoETL jobs, not persistent per-tenant agent
+  processes.
 
 ## Protocols
 
@@ -100,6 +153,9 @@ Required early protocols:
 - Rust library API for internal crates.
 - gRPC control API for catalog and transaction operations.
 - Arrow Flight for columnar result movement.
+- Stream API for publish, subscribe, ack, replay, and cursor inspection.
+- Retrieval API for document/chunk registration, embedding metadata, and
+  vector/text lookup.
 
 Candidate later protocols:
 
@@ -107,6 +163,7 @@ Candidate later protocols:
 - SQL query endpoint once the planner/executor boundary is clear.
 - Iceberg REST catalog compatibility if it does not force an external
   catalog dependency.
+- NATS JetStream compatibility bridge during migration only.
 
 ## Tenant And Region Model
 
@@ -120,6 +177,8 @@ Every durable object should carry enough identity to route and audit:
 - Table/snapshot identity.
 - Data classification and residency policy.
 - Writer identity and lineage origin.
+- Stream subject and consumer identity where applicable.
+- Embedding model and retrieval policy where applicable.
 
 ## Initial Crate Boundaries
 
@@ -129,6 +188,8 @@ The first Rust workspace should keep boundaries explicit:
   transaction primitives.
 - `ehdb-catalog`: typed catalog model and in-memory reference catalog.
 - `ehdb-storage`: object-store abstraction and local adapter.
+- `ehdb-stream`: future typed stream log and durable consumer model.
+- `ehdb-retrieval`: future RAG document/chunk/vector metadata model.
 - `ehdb-server`: future service entry point.
 - `ehdb-cli`: development CLI for smoke tests and admin workflows.
 
@@ -141,6 +202,8 @@ transaction-log trait once the metadata model is stable.
 - Full SQL engine.
 - Production consensus implementation.
 - PostgreSQL wire protocol.
+- Full NATS JetStream compatibility.
+- Production vector ANN index.
 - Multi-region replication.
 - NoETL production cutover.
 - Persistent per-tenant agent or MCP processes.

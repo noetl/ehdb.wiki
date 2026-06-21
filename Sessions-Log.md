@@ -41,3 +41,31 @@ Issues opened:
 - [#3 Define immutable object storage layer](https://github.com/noetl/ehdb/issues/3)
 - [#4 Define transaction log and MVCC snapshot boundary](https://github.com/noetl/ehdb/issues/4)
 - [#5 Plan NoETL integration path for EHDB system store](https://github.com/noetl/ehdb/issues/5)
+
+## 2026-06-20: Domain-Specific NoETL Storage Direction
+
+Direction update:
+
+- EHDB should be a NoETL-domain-specific storage system, not a generic
+  database that happens to serve NoETL.
+- EHDB should grow to absorb the NoETL platform roles currently served
+  by PostgreSQL, NATS JetStream, external object stores, Qdrant, and
+  ClickHouse.
+- RAG support is first-class: documents, chunks, embedding metadata,
+  vector index metadata, retrieval policies, tenant context, and
+  execution lineage belong in the EHDB model.
+- NATS JetStream functionality should be represented as EHDB-native
+  stream logs, durable consumers, replay cursors, ack state, and
+  retention policy. A NATS bridge may exist for migration, but the target
+  state is EHDB-owned stream durability.
+
+Architectural implication:
+
+> NoETL should see EHDB as the storage system. Cloud object APIs,
+> vector-index files, analytical columnar layouts, and stream persistence
+> may exist internally, but they should not remain separate permanent
+> NoETL platform dependencies.
+
+Tracking issue:
+
+- [#6 Define NoETL-native storage scope: streams, RAG, and dependency collapse](https://github.com/noetl/ehdb/issues/6)

@@ -77,6 +77,25 @@ Acceptance:
 - Duplicate transaction IDs are rejected deterministically.
 - Crash/restart simulation works for the local reference log.
 
+## Phase 3.5: NoETL Stream Log Boundary
+
+Goals:
+
+- Model the NoETL event/command stream role currently served by NATS
+  JetStream.
+- Define typed append-only stream records, subjects, retention policies,
+  durable consumers, replay cursors, and ack state.
+- Keep any NATS bridge as a migration adapter, not the target product
+  boundary.
+
+Acceptance:
+
+- A local reference stream can publish, replay, ack, and resume from a
+  durable cursor.
+- Consumer state is tenant/namespace aware.
+- NoETL execution event semantics can be represented without direct
+  NATS dependency.
+
 ## Phase 4: Arrow Flight Read Path
 
 Goals:
@@ -91,6 +110,24 @@ Acceptance:
   Arrow stream.
 - Flight endpoint has bounded logging and avoids high-frequency INFO
   noise.
+
+## Phase 4.5: RAG And Retrieval Primitives
+
+Goals:
+
+- Model NoETL-native documents, chunks, embedding metadata, vector index
+  metadata, and retrieval policies.
+- Preserve tenant, execution lineage, artifact references, and embedding
+  model identity with every retrieval object.
+- Define a path to replace a permanent Qdrant dependency with EHDB-native
+  retrieval primitives.
+
+Acceptance:
+
+- Documents and chunks can be registered in the catalog model.
+- Embedding metadata records include model identity, dimensions,
+  checksum/source lineage, and placement policy.
+- A local reference retrieval index can answer filtered lookup fixtures.
 
 ## Phase 5: NoETL Integration Prototype
 
@@ -123,9 +160,32 @@ Acceptance:
 - Rollback path is documented.
 - GKE rollout is gated by local kind validation.
 
+## Phase 7: Dependency Collapse Path
+
+Tracking issue: [#6 Define NoETL-native storage scope: streams, RAG, and dependency collapse](https://github.com/noetl/ehdb/issues/6)
+
+Goals:
+
+- Replace NoETL's ordinary platform dependence on PostgreSQL, NATS
+  JetStream, external object-store abstractions, Qdrant, and ClickHouse
+  with EHDB-owned capabilities.
+- Keep adapters for migration, import/export, and cloud durability, but
+  make EHDB the NoETL-facing storage system.
+- Define explicit cutover gates for each dependency.
+
+Acceptance:
+
+- Dependency-by-dependency migration plans exist with rollback and
+  dual-run verification.
+- NoETL platform APIs target EHDB-native catalog, stream, retrieval, and
+  analytical surfaces.
+- Local kind validation precedes every containerized rollout.
+
 ## Standing Engineering Rules
 
 - Rust-first implementation.
+- NoETL-domain-specific implementation; avoid generic database scope
+  creep unless it directly serves the NoETL platform.
 - Product code stays in `noetl/ehdb`, not `ai-meta`.
 - Design is maintained in this wiki as public surfaces evolve.
 - Issues track work; `ai-meta` memory tracks cross-repo platform
