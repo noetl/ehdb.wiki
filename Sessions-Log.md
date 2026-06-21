@@ -564,3 +564,58 @@ Benchmark baseline:
 | `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~486 ms |
 | `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~571 ms |
 | `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~517 ms |
+
+## 2026-06-21: Storage Placement Policy
+
+Implementation branch:
+
+- `kadyapam/ehdb-placement-policy`
+
+Added a declarative placement policy model over geo-location and
+data-gravity shard metadata:
+
+- Added `PlacementRole`, `PlacementTarget`, and `PlacementPolicy` to
+  `ehdb-storage`.
+- Enforced exactly one primary placement per policy.
+- Enforced a minimum copy count before a policy is accepted.
+- Enforced one shared data-gravity shard across all targets.
+- Rejected duplicate geo/shard targets.
+- Added deterministic `local-dev` placement policy support.
+- Added validation tests and a Criterion benchmark for policy
+  validation.
+
+Tracking issue:
+
+- [#26 Add storage placement policy model](https://github.com/noetl/ehdb/issues/26)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-storage --bench local_store`
+- `cargo bench -p ehdb-catalog --bench snapshots`
+- `cargo bench -p ehdb-reference --bench local_runtime`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 53 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `placement_policy_validate_1000` | 1000 three-target placement policy validations | ~1.19 ms |
+| `catalog_commit_snapshots_1000` | 1000 catalog snapshot commits + latest lookup | ~2.12 ms |
+| `local_object_store/put_get_verified_100` | 100 immutable 4 KiB local object puts + verified reads | ~14.7 ms |
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~614 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.16 ms |
+| `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~443 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~542 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~534 ms |
+
+This turns placement pointers into an explicit contract for future
+replication planners while keeping execution aligned with NoETL's
+gateway/worker/playbook boundary.

@@ -197,6 +197,12 @@ These are storage-layer routing pointers, not permission for the gateway
 to touch data directly. Gateway remains the gatekeeper; read/write nodes
 and playbook steps perform bounded data-touch work through EHDB APIs.
 
+`PlacementPolicy` makes this routing intent explicit before replication
+is implemented. A policy declares exactly one primary placement, a
+minimum copy count, and replica targets that all share the same
+data-gravity shard. The model rejects duplicate geo/shard targets and
+mixed-shard policies so future planners have a deterministic contract.
+
 ## Replay Reference Model
 
 The transaction log must be reconstructive, not merely descriptive. A

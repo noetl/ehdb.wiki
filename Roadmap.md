@@ -78,8 +78,11 @@ Current local reference:
 
 - Follow-up issue: [#20 Add content-checked immutable object references](https://github.com/noetl/ehdb/issues/20)
 - Follow-up issue: [#24 Add geo placement and data-gravity shard pointers](https://github.com/noetl/ehdb/issues/24)
+- Follow-up issue: [#26 Add storage placement policy model](https://github.com/noetl/ehdb/issues/26)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
+- `PlacementPolicy` validates exactly one primary, minimum copy count,
+  shared data-gravity shard, and no duplicate geo/shard targets.
 - `ImmutableObjectStore::get_verified` rejects length or digest
   mismatches.
 - Table data paths follow
