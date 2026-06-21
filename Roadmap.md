@@ -41,6 +41,18 @@ Acceptance:
 - Snapshot metadata is immutable after commit.
 - Catalog mutations produce typed transaction records.
 
+Current local reference:
+
+- Follow-up issue: [#22 Add catalog table snapshot metadata](https://github.com/noetl/ehdb/issues/22)
+- `InMemoryCatalog` commits immutable table snapshots with snapshot ID,
+  optional parent snapshot, object file refs, and committing transaction
+  ID.
+- Latest snapshot lookup is tracked per table.
+- Snapshot commits reject missing tables, empty file sets, duplicate
+  snapshots, and parent-chain mismatches.
+- `CatalogMutation::CommitSnapshot` makes snapshot metadata replayable
+  through the transaction log.
+
 ## Phase 2: Object Storage Layer
 
 Tracking issue: [#3 Define immutable object storage layer](https://github.com/noetl/ehdb/issues/3)

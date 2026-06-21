@@ -76,6 +76,13 @@ The catalog must be small, transactional, and strongly consistent for
 metadata mutations. Analytical data files can be immutable and
 eventually replicated under explicit placement rules.
 
+The local catalog reference now models immutable table snapshots.
+Snapshots attach content-checked `ObjectRef` file sets to a table,
+record the committing transaction ID, and maintain a parent pointer to
+the previous latest snapshot. Parent-chain validation keeps snapshot
+history linear until branching, rollback, or compaction semantics are
+explicitly designed.
+
 ## Event Stream Model
 
 EHDB should subsume the NATS JetStream role for NoETL, not embed a NATS
@@ -191,6 +198,8 @@ before the append.
 Replay-complete mutation domains:
 
 - Catalog create-table mutations include table schema.
+- Catalog commit-snapshot mutations include snapshot ID, parent snapshot,
+  and object file references.
 - Stream publish mutations include subject, payload, and expected
   sequence.
 - Retrieval mutations include document source metadata, chunk text and

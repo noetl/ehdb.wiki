@@ -456,3 +456,59 @@ Benchmark baseline:
 This closes an important Phase 2 gap: local object references are now
 content-checked and deterministic enough to be attached to future
 catalog snapshots and manifests.
+
+## 2026-06-21: Catalog Table Snapshots
+
+Implementation branch:
+
+- `kadyapam/ehdb-catalog-snapshots`
+
+Implemented immutable table snapshot metadata in the catalog reference:
+
+- Added `CatalogSnapshot` and `CommitSnapshot` with snapshot ID, parent
+  snapshot, content-checked object file refs, and committing transaction
+  ID.
+- Added latest snapshot tracking per table.
+- Rejected missing tables, empty file sets, duplicate snapshots, and
+  parent-chain mismatches.
+- Added `CatalogMutation::CommitSnapshot` so snapshot metadata is
+  replayable through the transaction log.
+- Extended `ehdb-reference` and `LocalReferenceRuntime` coverage so
+  replay rebuilds catalog snapshot state.
+- Added a Criterion benchmark for catalog snapshot commits.
+
+Tracking issue:
+
+- [#22 Add catalog table snapshot metadata](https://github.com/noetl/ehdb/issues/22)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-catalog --bench snapshots`
+- `cargo bench -p ehdb-storage --bench local_store`
+- `cargo bench -p ehdb-reference --bench local_runtime`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 49 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `catalog_commit_snapshots_1000` | 1000 catalog snapshot commits + latest lookup | ~2.06 ms |
+| `local_object_store/put_get_verified_100` | 100 immutable 4 KiB local object puts + verified reads | ~16.9 ms |
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~656 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.37 ms |
+| `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~491 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~508 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~534 ms |
+
+This connects the Phase 1 catalog model and Phase 2 object layer:
+content-checked object references can now become durable table snapshot
+metadata, and the latest snapshot projection is reconstructable from the
+transaction log.
