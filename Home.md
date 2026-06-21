@@ -86,6 +86,16 @@ The catalog itself lives inside EHDB. The design should avoid an
 external PostgreSQL dependency for EHDB metadata durability once the
 system reaches its self-hosting milestone.
 
+## Current Implementation Notes
+
+- The first Rust workspace is live with local reference crates for
+  catalog, immutable object storage, stream replay, retrieval metadata,
+  and transaction replay.
+- `ehdb-transaction` now includes a fsynced local JSONL transaction log
+  for crash/restart tests. This is a reference adapter; production
+  replicated durability still belongs behind a consensus-backed log
+  boundary.
+
 ## Core Pages
 
 - [Architecture](Architecture): execution model, component boundaries,

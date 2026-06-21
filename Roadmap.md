@@ -67,7 +67,7 @@ Tracking issue: [#4 Define transaction log and MVCC snapshot boundary](https://g
 Goals:
 
 - Define transaction log trait and append/read semantics.
-- Implement local file or in-memory reference log.
+- Implement local file and in-memory reference logs.
 - Keep consensus engine pluggable behind the trait.
 - Model commit ordering and replay into catalog state.
 
@@ -75,7 +75,17 @@ Acceptance:
 
 - Replay reconstructs catalog state from log records.
 - Duplicate transaction IDs are rejected deterministically.
-- Crash/restart simulation works for the local reference log.
+- Crash/restart simulation works for the local JSONL reference log.
+
+Current local reference:
+
+- Follow-up issue: [#8 Add local durable transaction log reference](https://github.com/noetl/ehdb/issues/8)
+- `InMemoryTransactionLog` provides deterministic ordered replay for
+  tests and benchmarks.
+- `LocalJsonlTransactionLog` writes one fsynced JSONL
+  `TransactionRecord` per append and rebuilds replay state on open.
+- Local open rejects corrupt records, duplicate transaction IDs, and
+  sequence gaps instead of silently repairing the log.
 
 ## Phase 3.5: NoETL Stream Log Boundary
 

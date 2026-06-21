@@ -118,3 +118,48 @@ Benchmark baseline:
 This is intentionally pre-distributed and pre-service. The point is to
 make the NoETL-native replacement surfaces concrete before adding
 network protocols, consensus, or persistence adapters.
+
+## 2026-06-21: Local Durable Transaction Log
+
+Implementation branch:
+
+- `kadyapam/ehdb-local-persistence-foundation`
+
+Implemented Phase 3 local durability:
+
+- Added serde support for EHDB durable identifiers and transaction
+  records.
+- Added `LocalJsonlTransactionLog`, a fsynced append-only JSONL adapter
+  for local developer and crash/restart tests.
+- Reused in-memory duplicate transaction ID and contiguous sequence
+  checks while rebuilding state from disk.
+- Added restart, duplicate-after-reopen, and corrupt-record tests.
+- Added a Criterion benchmark for the durable local append/reopen path.
+
+Tracking issue:
+
+- [#8 Add local durable transaction log reference](https://github.com/noetl/ehdb/issues/8)
+
+Validation:
+
+- `cargo fmt --all`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 28 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~489 us |
+| `transaction_append_replay_1000` | 1000 transaction appends + full replay | ~1.04 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced JSONL appends + reopen + full replay | ~456 ms |
+
+This remains a local reference implementation. Production replicated
+metadata durability still belongs behind a consensus-backed transaction
+log boundary.

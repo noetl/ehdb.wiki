@@ -131,6 +131,26 @@ The target state is that NoETL sees EHDB as its storage system. EHDB may
 use cloud object APIs internally, but NoETL should not depend on a
 separate object-store product abstraction for ordinary platform state.
 
+## Local Transaction Log Reference
+
+Before production consensus, EHDB uses a local reference transaction log
+to make replay and crash/restart behavior concrete. The
+`LocalJsonlTransactionLog` adapter writes one serialized
+`TransactionRecord` per line, calls `sync_data` after each append, and
+rebuilds ordered replay state on open.
+
+The adapter enforces the same core invariants as the in-memory log:
+
+- Transactions must contain at least one mutation.
+- Transaction IDs are unique across process restarts.
+- Transaction sequences are contiguous and monotonic.
+- Corrupt JSONL records fail open instead of being skipped silently.
+
+This is a local developer and test boundary, not the final distributed
+log. Raft/Paxos or another consensus engine should plug in behind the
+transaction-log boundary once the NoETL metadata and integration
+contracts stabilize.
+
 ## Compute Model
 
 EHDB separates writes and reads:
@@ -188,8 +208,10 @@ The first Rust workspace should keep boundaries explicit:
   transaction primitives.
 - `ehdb-catalog`: typed catalog model and in-memory reference catalog.
 - `ehdb-storage`: object-store abstraction and local adapter.
-- `ehdb-stream`: future typed stream log and durable consumer model.
-- `ehdb-retrieval`: future RAG document/chunk/vector metadata model.
+- `ehdb-stream`: typed stream log and durable consumer model.
+- `ehdb-retrieval`: RAG document/chunk/vector metadata model.
+- `ehdb-transaction`: transaction records, ordered replay, and local
+  durable JSONL adapter.
 - `ehdb-server`: future service entry point.
 - `ehdb-cli`: development CLI for smoke tests and admin workflows.
 
