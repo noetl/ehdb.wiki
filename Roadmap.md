@@ -107,6 +107,7 @@ Current local reference:
 - Follow-up issue: [#66 Add bounded Flight scan access log policy](https://github.com/noetl/ehdb/issues/66)
 - Follow-up issue: [#68 Add Arrow Flight get_schema scan adapter](https://github.com/noetl/ehdb/issues/68)
 - Follow-up issue: [#70 Enforce bounded Flight scan request concurrency](https://github.com/noetl/ehdb/issues/70)
+- Follow-up issue: [#72 Add local retrieval vector similarity fixture](https://github.com/noetl/ehdb/issues/72)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -367,6 +368,12 @@ Acceptance:
 - Embedding metadata records include model identity, dimensions,
   checksum/source lineage, and placement policy.
 - A local reference retrieval index can answer filtered lookup fixtures.
+- `VectorSearch` answers tenant/namespace/model-scoped exact cosine
+  similarity over registered chunk embeddings with deterministic hit
+  ordering and finite non-zero vector validation.
+- This remains a local reference fixture: no ANN index, retrieval
+  service, gateway data path, Qdrant adapter, production IAM, or
+  distributed query engine.
 
 ## Phase 5: NoETL Integration Prototype
 

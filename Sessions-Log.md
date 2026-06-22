@@ -1613,3 +1613,41 @@ Coverage snapshot:
 This makes the validated local concurrency budget executable without
 introducing a long-lived scheduler or changing the NoETL execution-model
 boundary.
+
+## 2026-06-22: Local Retrieval Vector Similarity Fixture
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-vector-search`
+
+Design target:
+
+- Add a typed `VectorSearch` request and `VectorSearchHit` result
+  boundary to `ehdb-retrieval`.
+- Scope candidates by tenant, namespace, and embedding model.
+- Compute exact cosine similarity over registered chunk embeddings.
+- Validate finite non-zero embedding and query vectors.
+- Apply dimension compatibility and deterministic score/tie ordering.
+- Keep this as a local RAG correctness fixture only: no ANN index,
+  retrieval daemon, gateway data path, production IAM, external Qdrant
+  adapter, distributed query engine, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#72 Add local retrieval vector similarity fixture](https://github.com/noetl/ehdb/issues/72)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 124 Rust tests across unit, integration, and doc-test targets.
+
+This is the first local vector lookup primitive on replayed EHDB
+retrieval state, moving the RAG path one step closer to replacing a
+permanent Qdrant dependency without changing the NoETL execution-model
+boundary.

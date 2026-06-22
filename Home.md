@@ -23,6 +23,8 @@ EHDB provides a unified foundation for:
   provided by NATS JetStream.
 - RAG-ready document, chunk, embedding, and vector-index metadata for
   AI-native NoETL workloads.
+- Tenant/namespace-scoped local vector similarity fixtures for early
+  RAG lookup validation.
 - Transaction logs, MVCC snapshots, and immutable data files.
 - Arrow-native inter-service communication and serialization.
 - Distributed read/write separation across regions, clusters, and
@@ -109,6 +111,9 @@ system reaches its self-hosting milestone.
 - `ehdb-reference` now applies replay-complete transaction records into
   catalog, stream, retrieval, and system-library reference catalogs,
   keeping the transaction log aligned with the source-of-truth role.
+- `ehdb-retrieval` now provides a local exact cosine-similarity fixture
+  over registered chunk embeddings, scoped by tenant, namespace, and
+  embedding model.
 - `LocalReferenceRuntime` now combines the local JSONL transaction log
   with the replay applier, validating projected reference state before
   durable append and rebuilding that state from replay on reopen.

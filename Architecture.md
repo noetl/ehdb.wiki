@@ -122,6 +122,14 @@ Retrieval domains:
 - Hybrid retrieval over metadata filters, text, vectors, and execution
   lineage.
 
+The local reference retrieval catalog includes an exact cosine-similarity
+fixture over registered chunk embeddings. `VectorSearch` is scoped by
+tenant, namespace, and embedding model, validates finite non-zero query
+and embedding vectors, applies dimension compatibility, and returns
+deterministically ordered hits. This is a local correctness fixture for
+RAG semantics, not a production ANN index, retrieval daemon, gateway
+data path, Qdrant adapter, or distributed query engine.
+
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution
 context.
@@ -400,6 +408,8 @@ Replay-complete mutation domains:
   sequence.
 - Retrieval mutations include document source metadata, chunk text and
   checksum, and embedding vectors.
+- Local vector search is derived from replayed retrieval state; it does
+  not add a new durable index log or sidecar service.
 - System library publish mutations include the full WASM manifest:
   entry export, target, object path, byte length, capabilities, revision,
   and digest.
@@ -547,6 +557,7 @@ transaction-log trait once the metadata model is stable.
 - PostgreSQL wire protocol.
 - Full NATS JetStream compatibility.
 - Production vector ANN index.
+- Persistent retrieval daemon.
 - Multi-region replication.
 - NoETL production cutover.
 - Persistent per-tenant agent or MCP processes.
