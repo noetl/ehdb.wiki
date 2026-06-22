@@ -203,6 +203,11 @@ minimum copy count, and replica targets that all share the same
 data-gravity shard. The model rejects duplicate geo/shard targets and
 mixed-shard policies so future planners have a deterministic contract.
 
+`plan_replication` is the local reference planner for that contract. It
+compares the current object and known replicas to the policy and returns
+copy-needed or already-satisfied actions. It does not execute copies;
+future bounded replicator workers can consume the plan behind EHDB APIs.
+
 ## Replay Reference Model
 
 The transaction log must be reconstructive, not merely descriptive. A

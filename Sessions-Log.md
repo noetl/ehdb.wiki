@@ -619,3 +619,57 @@ Benchmark baseline:
 This turns placement pointers into an explicit contract for future
 replication planners while keeping execution aligned with NoETL's
 gateway/worker/playbook boundary.
+
+## 2026-06-21: Deterministic Replication Planning
+
+Implementation branch:
+
+- `kadyapam/ehdb-replication-plan`
+
+Added a deterministic replication planning model over placement policy:
+
+- Added `ObjectReplica`, `ReplicationAction`, and `ReplicationPlan`.
+- Added `plan_replication`, which compares a source object and known
+  replicas with a `PlacementPolicy`.
+- Emits `AlreadySatisfied` actions for existing policy targets.
+- Emits `CopyNeeded` actions for missing policy targets.
+- Rejects source/policy data-gravity shard mismatches.
+- Rejects known replicas with mismatched digest, length, or shard.
+- Added unit coverage and a Criterion benchmark for the planner.
+
+Tracking issue:
+
+- [#28 Add deterministic replication planning model](https://github.com/noetl/ehdb/issues/28)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-storage --bench local_store`
+- `cargo bench -p ehdb-catalog --bench snapshots`
+- `cargo bench -p ehdb-reference --bench local_runtime`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 56 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `replication_plan_1000` | 1000 three-target replication plans | ~2.92 ms |
+| `placement_policy_validate_1000` | 1000 three-target placement policy validations | ~1.18 ms |
+| `catalog_commit_snapshots_1000` | 1000 catalog snapshot commits + latest lookup | ~1.98 ms |
+| `local_object_store/put_get_verified_100` | 100 immutable 4 KiB local object puts + verified reads | ~15.7 ms |
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~626 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.16 ms |
+| `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~516 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~554 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~540 ms |
+
+This gives EHDB a planner-level contract for future bounded replication
+workers while keeping object copy execution out of the gateway and out of
+this reference model.
