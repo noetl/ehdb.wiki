@@ -81,8 +81,9 @@ The current local reference includes a narrow scan-grant model.
 granting transaction ID. `InMemoryCatalog::can_scan` answers the simple
 grant lookup, and `CatalogMutation::GrantScan` makes the metadata
 replayable through the transaction log and `LocalReferenceRuntime`. This
-is durable ACL metadata only; production IAM, policy composition,
-revocation, and service enforcement remain future surfaces.
+is durable ACL metadata that the local Arrow Flight reference service
+can enforce for scans. Production IAM, policy composition, revocation,
+and non-loopback service exposure remain future surfaces.
 
 The local catalog reference now models immutable table snapshots.
 Snapshots attach content-checked `ObjectRef` file sets to a table,
@@ -270,12 +271,13 @@ the gatekeeper, not a storage reader.
 `LocalArrowFlightServerConfig` adds the lifecycle guardrail before a
 listener exists. The config records the intended bind address, maximum
 decode/encode message sizes, request-concurrency budget, auth policy,
-and access-log policy. It rejects zero-sized bounds and rejects
-unauthenticated non-loopback binds. Building a service from this config
-applies gRPC message limits to the generated server wrapper and passes
-the configured auth policy into implemented scan calls, but still does
-not bind a socket, start a daemon, implement TLS/external identity,
-schedule requests, or emit access logs. Gateway remains the gatekeeper.
+tenant/namespace scope policy, catalog scan grant policy, and access-log
+policy. It rejects zero-sized bounds and rejects unauthenticated
+non-loopback binds. Building a service from this config applies gRPC
+message limits to the generated server wrapper and passes the configured
+metadata policies into implemented scan calls, but still does not bind a
+socket, start a daemon, implement TLS/external identity, schedule
+requests, or emit access logs. Gateway remains the gatekeeper.
 
 The reference `HeaderToken` auth policy is intentionally small. It
 validates a lowercase ASCII metadata header name, rejects binary
@@ -294,6 +296,17 @@ metadata returns `UNAUTHENTICATED`; mismatched scope metadata returns
 `PERMISSION_DENIED`. This gives future catalog ACL checks a concrete
 request-scope contract without implementing an ACL engine yet.
 
+`FlightScanGrantPolicy` adds the first local catalog-backed scan
+authorization bridge. When enabled, the generated service requires
+`x-ehdb-principal` metadata, validates it as a `PrincipalId`, resolves
+the requested table from replayed catalog state, and checks
+`InMemoryCatalog::can_scan` before scan execution. Missing or invalid
+principal metadata returns `UNAUTHENTICATED`; a principal without a
+matching `CatalogScanGrant` returns `PERMISSION_DENIED`. This enforces
+local reference ACL metadata without adding production IAM, policy
+composition, revocation, gateway direct reads, or a persistent tenant
+service.
+
 `LocalArrowFlightListener` is the first bound reference harness, but it
 is deliberately loopback-only. It binds a configured or ephemeral
 loopback socket, reports the actual local address, serves the generated
@@ -309,9 +322,10 @@ calls `get_flight_info` with the existing scan command descriptor,
 follows the returned endpoint ticket with `do_get`, and decodes Arrow
 record batches. The authenticated smoke variant proves the same path
 with the header-token metadata policy enabled, and the scoped smoke
-variant proves tenant/namespace metadata over the same transport. It is
-a local-reference verification path only, not a gateway integration or
-platform exposure boundary.
+variant proves tenant/namespace metadata over the same transport. The
+grant-enforced smoke variant proves replayed catalog scan grants through
+`x-ehdb-principal` metadata. It is a local-reference verification path
+only, not a gateway integration or platform exposure boundary.
 
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the

@@ -115,6 +115,9 @@ system reaches its self-hosting milestone.
 - `CatalogScanGrant` now records durable tenant/namespace/table scan
   grants for principals, and `CatalogMutation::GrantScan` makes those
   grants replayable through the local reference runtime.
+- `LocalArrowFlightServer` can now require `x-ehdb-principal` metadata
+  and enforce replayed catalog scan grants before local
+  `get_flight_info` or `do_get` execution.
 - `ehdb-transaction` now includes a fsynced local JSONL transaction log
   for crash/restart tests. This is a reference adapter; production
   replicated durability still belongs behind a consensus-backed log
@@ -156,7 +159,8 @@ system reaches its self-hosting milestone.
   listener harness with explicit shutdown handling.
 - The loopback client smoke path now proves `get_flight_info` and
   `do_get` over real tonic/gRPC transport, including the optional
-  header-token auth and tenant/namespace scan scope policies.
+  header-token auth, tenant/namespace scan scope, and catalog scan grant
+  policies.
 
 ## Core Pages
 

@@ -1436,3 +1436,52 @@ Coverage snapshot:
 
 This adds durable catalog-side scan authorization metadata for future
 ACL enforcement while preserving the NoETL execution-model boundary.
+
+## 2026-06-22: Flight Catalog Scan Grant Enforcement
+
+Implementation branch:
+
+- `kadyapam/ehdb-flight-catalog-scan-grants`
+
+Design target:
+
+- Add `FlightScanGrantPolicy` for catalog-backed local Arrow Flight
+  scan authorization.
+- Keep default local-reference behavior grant-disabled for existing
+  harnesses.
+- When enabled, require `x-ehdb-principal` metadata on implemented
+  Arrow Flight scan calls.
+- Validate the metadata value as a `PrincipalId`, resolve the requested
+  table from replayed catalog state, and call `InMemoryCatalog::can_scan`
+  before local scan execution.
+- Return `UNAUTHENTICATED` for missing or invalid principal metadata and
+  `PERMISSION_DENIED` when the principal lacks a replayed
+  `CatalogScanGrant` for the requested table.
+- Prove the guard directly through the generated service trait adapter
+  and over the loopback listener with the Arrow Flight client.
+- Preserve the previous `new_with_policies` constructor shape and add a
+  fuller constructor for auth, scan-scope, and scan-grant policy
+  combinations.
+- Keep this as local reference enforcement only: no production IAM,
+  policy composition, revocation, non-loopback exposure, gateway direct
+  reads, SQL planning, predicate pushdown, distributed execution, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#64 Enforce catalog scan grants in Flight reference path](https://github.com/noetl/ehdb/issues/64)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 117 Rust tests across unit, integration, and doc-test targets.
+
+This connects replayed catalog ACL metadata to the local Flight read
+path while keeping gateway as gatekeeper and EHDB scans inside explicit
+service/playbook boundaries.

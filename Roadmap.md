@@ -103,6 +103,7 @@ Current local reference:
 - Follow-up issue: [#58 Add Arrow Flight auth header policy contract](https://github.com/noetl/ehdb/issues/58)
 - Follow-up issue: [#60 Add Arrow Flight scan scope metadata guard](https://github.com/noetl/ehdb/issues/60)
 - Follow-up issue: [#62 Add catalog scan grant reference model](https://github.com/noetl/ehdb/issues/62)
+- Follow-up issue: [#64 Enforce catalog scan grants in Flight reference path](https://github.com/noetl/ehdb/issues/64)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -115,6 +116,9 @@ Current local reference:
   copy-needed replica registrations through transaction replay.
 - `CatalogScanGrant` records replayable table scan grant metadata for
   principals before production ACL enforcement exists.
+- `FlightScanGrantPolicy` can require `x-ehdb-principal` metadata and
+  enforce replayed `CatalogScanGrant` records before local Flight scan
+  execution.
 - `ImmutableObjectStore::get_verified` rejects length or digest
   mismatches.
 - The local Arrow IPC fixture writes a `RecordBatch`, commits a catalog
@@ -141,15 +145,17 @@ Current local reference:
 - `LocalArrowFlightServer` implements the generated Arrow Flight service
   trait for scan `get_flight_info` and `do_get`, with deterministic gRPC
   statuses, configured request metadata auth, tenant/namespace scan
-  scope metadata, and no bound network listener.
+  scope metadata, catalog scan grant enforcement, and no bound network
+  listener.
 - `LocalArrowFlightServerConfig` validates bind, message-size,
-  concurrency, header-token auth, tenant/namespace scan scope, and
-  access-log policy before any listener exists.
+  concurrency, header-token auth, tenant/namespace scan scope, catalog
+  scan grant, and access-log policy before any listener exists.
 - `LocalArrowFlightListener` binds loopback-only reference listeners and
   shuts them down through an explicit future.
 - The loopback client smoke path validates `get_flight_info` and
   `do_get` over real tonic/gRPC transport, including the optional
-  header-token auth and tenant/namespace scan scope policies.
+  header-token auth, tenant/namespace scan scope, and catalog scan grant
+  policies.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -287,6 +293,7 @@ Current local reference:
 - Follow-up issue: [#56 Add loopback Arrow Flight client smoke test](https://github.com/noetl/ehdb/issues/56)
 - Follow-up issue: [#58 Add Arrow Flight auth header policy contract](https://github.com/noetl/ehdb/issues/58)
 - Follow-up issue: [#60 Add Arrow Flight scan scope metadata guard](https://github.com/noetl/ehdb/issues/60)
+- Follow-up issue: [#64 Enforce catalog scan grants in Flight reference path](https://github.com/noetl/ehdb/issues/64)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -303,19 +310,19 @@ Current local reference:
 - `LocalArrowFlightServer` adapts the local facade to the generated
   Arrow Flight service trait for `get_flight_info` and `do_get`; all
   other Flight methods return explicit unimplemented statuses. The
-  implemented scan methods enforce the configured request metadata auth
-  and scan scope policies.
+  implemented scan methods enforce the configured request metadata auth,
+  scan scope, and catalog scan grant policies.
 - `LocalArrowFlightServerConfig` validates lifecycle guardrails and
   applies message limits, the reference header-token auth policy, and
-  tenant/namespace scan scope policy when constructing the generated
-  service wrapper.
+  tenant/namespace scan scope and catalog scan grant policies when
+  constructing the generated service wrapper.
 - `LocalArrowFlightListener` binds a loopback-only reference listener,
   exposes the actual bound local address, and shuts down through an
   explicit future.
 - The loopback client smoke path uses Arrow Flight client calls over
   tonic/gRPC transport to validate `get_flight_info` plus `do_get`,
-  including the optional header-token auth and tenant/namespace scan
-  scope policies.
+  including the optional header-token auth, tenant/namespace scan scope,
+  and catalog scan grant policies.
 - This remains a local-reference network boundary: no non-loopback
   exposure, server daemon manager, production TLS/identity, request
   scheduler, SQL planner, predicate pushdown, distributed execution, or
