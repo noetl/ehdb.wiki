@@ -147,6 +147,8 @@ system reaches its self-hosting milestone.
   a port or starting a persistent runtime.
 - `LocalArrowFlightServerConfig` now validates the first bounded Flight
   lifecycle settings without opening a listener.
+- `LocalArrowFlightListener` now provides a loopback-only reference
+  listener harness with explicit shutdown handling.
 
 ## Core Pages
 

@@ -92,6 +92,7 @@ Current local reference:
 - Follow-up issue: [#48 Add local Arrow Flight scan service facade](https://github.com/noetl/ehdb/issues/48)
 - Follow-up issue: [#50 Add Arrow Flight scan service trait adapter](https://github.com/noetl/ehdb/issues/50)
 - Follow-up issue: [#52 Add bounded Arrow Flight server lifecycle config](https://github.com/noetl/ehdb/issues/52)
+- Follow-up issue: [#54 Add loopback Arrow Flight listener harness](https://github.com/noetl/ehdb/issues/54)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -130,6 +131,8 @@ Current local reference:
   statuses and no bound network listener.
 - `LocalArrowFlightServerConfig` validates bind, message-size,
   concurrency, auth, and access-log policy before any listener exists.
+- `LocalArrowFlightListener` binds loopback-only reference listeners and
+  shuts them down through an explicit future.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -263,6 +266,7 @@ Current local reference:
 - Follow-up issue: [#48 Add local Arrow Flight scan service facade](https://github.com/noetl/ehdb/issues/48)
 - Follow-up issue: [#50 Add Arrow Flight scan service trait adapter](https://github.com/noetl/ehdb/issues/50)
 - Follow-up issue: [#52 Add bounded Arrow Flight server lifecycle config](https://github.com/noetl/ehdb/issues/52)
+- Follow-up issue: [#54 Add loopback Arrow Flight listener harness](https://github.com/noetl/ehdb/issues/54)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -281,10 +285,13 @@ Current local reference:
   other Flight methods return explicit unimplemented statuses.
 - `LocalArrowFlightServerConfig` validates lifecycle guardrails and
   applies message limits when constructing the generated service wrapper.
-- This is a trait-level network boundary: no bound listener, server
-  daemon, TLS/auth implementation, request scheduler, SQL planner,
-  predicate pushdown, distributed execution, or gateway direct reads are
-  introduced yet.
+- `LocalArrowFlightListener` binds a loopback-only reference listener,
+  exposes the actual bound local address, and shuts down through an
+  explicit future.
+- This remains a local-reference network boundary: no non-loopback
+  exposure, server daemon manager, TLS/auth implementation, request
+  scheduler, SQL planner, predicate pushdown, distributed execution, or
+  gateway direct reads are introduced yet.
 
 ## Phase 4.5: RAG And Retrieval Primitives
 

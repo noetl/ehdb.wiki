@@ -1236,3 +1236,42 @@ Coverage snapshot:
 
 This adds server lifecycle guardrails before EHDB exposes any bound
 Flight listener.
+
+## 2026-06-22: Loopback Arrow Flight Listener Harness
+
+Implementation branch:
+
+- `kadyapam/ehdb-loopback-flight-listener`
+
+Design target:
+
+- Add a loopback-only listener harness behind
+  `LocalArrowFlightServerConfig`.
+- Bind a configured or ephemeral loopback socket and expose the actual
+  bound local address.
+- Serve the generated Arrow Flight service with configured message
+  limits.
+- Terminate cleanly through an explicit shutdown future.
+- Reject non-loopback listener binds even when external auth policy is
+  selected.
+- Keep non-loopback service exposure, TLS/auth implementation, gateway
+  integration, request scheduling, SQL planning, predicate pushdown,
+  distributed execution, and gateway direct data access out of scope.
+
+Tracking issue:
+
+- [#54 Add loopback Arrow Flight listener harness](https://github.com/noetl/ehdb/issues/54)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 101 Rust tests across unit, integration, and doc-test targets.
+
+This proves a bounded local listener lifecycle without exposing EHDB as
+a networked platform service yet.

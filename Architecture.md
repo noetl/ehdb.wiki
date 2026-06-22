@@ -267,6 +267,15 @@ applies gRPC message limits to the generated server wrapper, but still
 does not bind a socket, start a daemon, implement TLS/auth, schedule
 requests, or emit access logs. Gateway remains the gatekeeper.
 
+`LocalArrowFlightListener` is the first bound reference harness, but it
+is deliberately loopback-only. It binds a configured or ephemeral
+loopback socket, reports the actual local address, serves the generated
+Flight service with configured message limits, and terminates through an
+explicit shutdown future. This is for local reference validation only:
+non-loopback exposure, TLS/auth implementation, request scheduling,
+gateway integration, SQL planning, predicate pushdown, and distributed
+execution remain future work.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence
