@@ -137,6 +137,9 @@ system reaches its self-hosting milestone.
 - `ArrowScanResult` now round-trips local scan outputs through Arrow
   Flight `FlightData` messages, proving the future result-stream
   contract without starting a network service.
+- `ArrowScanResult` now builds pre-network Arrow Flight `FlightInfo`
+  metadata with schema bytes, command descriptor, endpoint ticket, row
+  count, and encoded byte count.
 
 ## Core Pages
 

@@ -88,6 +88,7 @@ Current local reference:
 - Follow-up issue: [#40 Add Arrow scan service API boundary](https://github.com/noetl/ehdb/issues/40)
 - Follow-up issue: [#42 Add Arrow Flight scan ticket codec](https://github.com/noetl/ehdb/issues/42)
 - Follow-up issue: [#44 Add Arrow Flight scan result stream codec](https://github.com/noetl/ehdb/issues/44)
+- Follow-up issue: [#46 Add Arrow Flight scan info fixture](https://github.com/noetl/ehdb/issues/46)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -116,6 +117,9 @@ Current local reference:
   `FlightDescriptor` for the future network service.
 - `ArrowScanResult` encodes local scan outputs into Arrow Flight
   `FlightData` messages and decodes them back into validated results.
+- `ArrowScanResult` builds pre-network Arrow Flight `FlightInfo`
+  metadata with schema bytes, command descriptor, endpoint ticket, row
+  count, and encoded byte count.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -245,6 +249,7 @@ Current local reference:
 - Follow-up issue: [#40 Add Arrow scan service API boundary](https://github.com/noetl/ehdb/issues/40)
 - Follow-up issue: [#42 Add Arrow Flight scan ticket codec](https://github.com/noetl/ehdb/issues/42)
 - Follow-up issue: [#44 Add Arrow Flight scan result stream codec](https://github.com/noetl/ehdb/issues/44)
+- Follow-up issue: [#46 Add Arrow Flight scan info fixture](https://github.com/noetl/ehdb/issues/46)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -254,6 +259,8 @@ Current local reference:
 - `ArrowScanResult` round-trips through Arrow Flight `FlightData`
   messages, preserving schema and row counts while rejecting empty or
   malformed streams.
+- `ArrowScanResult` can produce a single-endpoint ordered `FlightInfo`
+  fixture from a scan ticket and result.
 - This is a pre-network service boundary: no Arrow Flight server, SQL
   planner, predicate pushdown, distributed execution, or gateway direct
   reads are introduced yet.

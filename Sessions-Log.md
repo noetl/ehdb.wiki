@@ -1085,3 +1085,39 @@ Coverage snapshot:
 
 This proves the local response side of the future Flight `do_get` path
 while preserving the NoETL gateway and bounded-worker boundaries.
+
+## 2026-06-22: Arrow Flight Scan Info Fixture
+
+Implementation branch:
+
+- `kadyapam/ehdb-arrow-flight-info-fixture`
+
+Design target:
+
+- Add a pre-network Arrow Flight `FlightInfo` fixture for latest-table
+  scans.
+- Build schema IPC bytes from the scan result schema.
+- Attach the command descriptor generated from `ScanFlightTicket`.
+- Return one ordered endpoint with the encoded scan ticket.
+- Report total records and encoded FlightData byte count.
+- Keep the Arrow Flight network server/client, SQL planning, predicate
+  pushdown, distributed execution, and gateway direct data access out of
+  scope.
+
+Tracking issue:
+
+- [#46 Add Arrow Flight scan info fixture](https://github.com/noetl/ehdb/issues/46)
+
+Validation:
+
+- `cargo fmt --all`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 88 Rust tests across unit, integration, and doc-test targets.
+
+This proves the future `get_flight_info` metadata shape without starting
+a network service or changing NoETL gateway data-touch boundaries.

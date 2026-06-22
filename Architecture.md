@@ -233,6 +233,14 @@ deterministically. This is the shape a future `do_get` implementation
 can return, but no network service, SQL planner, predicate pushdown, or
 distributed executor is introduced by the codec.
 
+The pre-network `FlightInfo` fixture adds the discovery metadata shape.
+Given a `ScanFlightTicket` and an `ArrowScanResult`, EHDB can produce
+schema IPC bytes, a command descriptor, one endpoint ticket, ordered
+result metadata, total record count, and encoded byte count. This is the
+shape a future `get_flight_info` endpoint can return. It still does not
+start a network server, allocate persistent tenant processes, or let the
+gateway read data directly.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence
