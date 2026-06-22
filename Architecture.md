@@ -241,6 +241,13 @@ shape a future `get_flight_info` endpoint can return. It still does not
 start a network server, allocate persistent tenant processes, or let the
 gateway read data directly.
 
+`LocalArrowFlightService` is the in-process facade over those contracts.
+It provides local `get_flight_info` and `do_get` methods by decoding
+Flight tickets, executing bounded local scans, and encoding results as
+FlightData. This validates service behavior before introducing tonic
+server runtime, ports, authentication, concurrency, or logging policy.
+Gateway remains a gatekeeper and does not touch EHDB storage internals.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence

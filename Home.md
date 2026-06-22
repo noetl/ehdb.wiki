@@ -140,6 +140,8 @@ system reaches its self-hosting milestone.
 - `ArrowScanResult` now builds pre-network Arrow Flight `FlightInfo`
   metadata with schema bytes, command descriptor, endpoint ticket, row
   count, and encoded byte count.
+- `LocalArrowFlightService` now provides in-process `get_flight_info`
+  and `do_get` behavior over the local scan service and Flight codecs.
 
 ## Core Pages
 

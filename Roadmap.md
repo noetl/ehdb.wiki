@@ -89,6 +89,7 @@ Current local reference:
 - Follow-up issue: [#42 Add Arrow Flight scan ticket codec](https://github.com/noetl/ehdb/issues/42)
 - Follow-up issue: [#44 Add Arrow Flight scan result stream codec](https://github.com/noetl/ehdb/issues/44)
 - Follow-up issue: [#46 Add Arrow Flight scan info fixture](https://github.com/noetl/ehdb/issues/46)
+- Follow-up issue: [#48 Add local Arrow Flight scan service facade](https://github.com/noetl/ehdb/issues/48)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -120,6 +121,8 @@ Current local reference:
 - `ArrowScanResult` builds pre-network Arrow Flight `FlightInfo`
   metadata with schema bytes, command descriptor, endpoint ticket, row
   count, and encoded byte count.
+- `LocalArrowFlightService` provides in-process `get_flight_info` and
+  `do_get` behavior over the scan ticket, info, and result codecs.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -250,6 +253,7 @@ Current local reference:
 - Follow-up issue: [#42 Add Arrow Flight scan ticket codec](https://github.com/noetl/ehdb/issues/42)
 - Follow-up issue: [#44 Add Arrow Flight scan result stream codec](https://github.com/noetl/ehdb/issues/44)
 - Follow-up issue: [#46 Add Arrow Flight scan info fixture](https://github.com/noetl/ehdb/issues/46)
+- Follow-up issue: [#48 Add local Arrow Flight scan service facade](https://github.com/noetl/ehdb/issues/48)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -261,6 +265,8 @@ Current local reference:
   malformed streams.
 - `ArrowScanResult` can produce a single-endpoint ordered `FlightInfo`
   fixture from a scan ticket and result.
+- `LocalArrowFlightService` executes local `get_flight_info` and
+  `do_get` paths without opening a network listener.
 - This is a pre-network service boundary: no Arrow Flight server, SQL
   planner, predicate pushdown, distributed execution, or gateway direct
   reads are introduced yet.

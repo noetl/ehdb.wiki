@@ -1121,3 +1121,41 @@ Coverage snapshot:
 
 This proves the future `get_flight_info` metadata shape without starting
 a network service or changing NoETL gateway data-touch boundaries.
+
+## 2026-06-22: Local Arrow Flight Scan Service Facade
+
+Implementation branch:
+
+- `kadyapam/ehdb-local-flight-service-facade`
+
+Design target:
+
+- Add an in-process local facade for future Arrow Flight scan behavior.
+- Provide `get_flight_info` from typed latest-table scan requests.
+- Provide `do_get` from Arrow Flight tickets to FlightData result
+  streams.
+- Reuse `ScanFlightTicket`, `ArrowScanResult::to_flight_info`, and
+  `ArrowScanResult::to_flight_data`.
+- Reject malformed tickets before scan execution and propagate missing
+  table errors deterministically.
+- Keep the Arrow Flight network server/client, SQL planning, predicate
+  pushdown, distributed execution, and gateway direct data access out of
+  scope.
+
+Tracking issue:
+
+- [#48 Add local Arrow Flight scan service facade](https://github.com/noetl/ehdb/issues/48)
+
+Validation:
+
+- `cargo fmt --all`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 91 Rust tests across unit, integration, and doc-test targets.
+
+This moves Phase 4 from static protocol fixtures to local service
+behavior while still avoiding a long-lived network process.
