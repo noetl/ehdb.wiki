@@ -217,6 +217,14 @@ inventory before producing a replication plan. The registry remains
 metadata: actual copy execution belongs to bounded worker/playbook
 steps, never to gateway data-touch logic.
 
+The local replication executor is the first bounded execution reference
+for that handoff. It consumes a deterministic `ReplicationPlan`, verifies
+the source object through the immutable object-store API, and appends
+`RegisterReplica` storage mutations for copy-needed targets. It does not
+schedule background loops, retain tenant process state, or move work into
+the gateway; it models the unit of work a future worker/playbook step can
+perform atomically.
+
 ## Replay Reference Model
 
 The transaction log must be reconstructive, not merely descriptive. A
