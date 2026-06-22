@@ -142,6 +142,9 @@ system reaches its self-hosting milestone.
   count, and encoded byte count.
 - `LocalArrowFlightService` now provides in-process `get_flight_info`
   and `do_get` behavior over the local scan service and Flight codecs.
+- `LocalArrowFlightServer` now implements the generated Arrow Flight
+  service trait for scan `get_flight_info` and `do_get`, without binding
+  a port or starting a persistent runtime.
 
 ## Core Pages
 

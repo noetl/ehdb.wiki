@@ -1159,3 +1159,42 @@ Coverage snapshot:
 
 This moves Phase 4 from static protocol fixtures to local service
 behavior while still avoiding a long-lived network process.
+
+## 2026-06-22: Arrow Flight Scan Service Trait Adapter
+
+Implementation branch:
+
+- `kadyapam/ehdb-flight-service-trait-adapter`
+
+Design target:
+
+- Implement the generated Arrow Flight `FlightService` trait for the
+  local scan path.
+- Accept command `FlightDescriptor` requests for `get_flight_info` by
+  decoding the existing `ScanFlightTicket` payload.
+- Accept Arrow Flight `Ticket` requests for `do_get` and stream
+  `FlightData` through the tonic response type.
+- Map EHDB errors to deterministic gRPC statuses.
+- Return explicit `UNIMPLEMENTED` statuses for non-scan Flight methods.
+- Keep port binding, long-lived server runtime lifecycle, TLS/auth,
+  request concurrency policy, access-log policy, SQL planning,
+  predicate pushdown, distributed execution, and gateway direct data
+  access out of scope.
+
+Tracking issue:
+
+- [#50 Add Arrow Flight scan service trait adapter](https://github.com/noetl/ehdb/issues/50)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 95 Rust tests across unit, integration, and doc-test targets.
+
+This establishes the first network-facing trait boundary while still
+avoiding a bound listener or persistent service process.

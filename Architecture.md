@@ -248,6 +248,16 @@ FlightData. This validates service behavior before introducing tonic
 server runtime, ports, authentication, concurrency, or logging policy.
 Gateway remains a gatekeeper and does not touch EHDB storage internals.
 
+`LocalArrowFlightServer` is the first generated Arrow Flight service
+trait adapter. It accepts tonic `FlightDescriptor` and `Ticket` requests,
+delegates to `LocalArrowFlightService`, streams `FlightData`, and maps
+EHDB errors to deterministic gRPC statuses. Unsupported Flight methods
+return explicit `UNIMPLEMENTED` statuses. This is still not a bound
+network daemon: port binding, runtime lifecycle, TLS/auth, request
+concurrency, access-log policy, SQL planning, predicate pushdown, and
+distributed execution remain future work. Gateway remains the
+gatekeeper, not a storage reader.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence
