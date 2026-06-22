@@ -258,6 +258,15 @@ concurrency, access-log policy, SQL planning, predicate pushdown, and
 distributed execution remain future work. Gateway remains the
 gatekeeper, not a storage reader.
 
+`LocalArrowFlightServerConfig` adds the lifecycle guardrail before a
+listener exists. The config records the intended bind address, maximum
+decode/encode message sizes, request-concurrency budget, auth policy,
+and access-log policy. It rejects zero-sized bounds and rejects
+unauthenticated non-loopback binds. Building a service from this config
+applies gRPC message limits to the generated server wrapper, but still
+does not bind a socket, start a daemon, implement TLS/auth, schedule
+requests, or emit access logs. Gateway remains the gatekeeper.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence

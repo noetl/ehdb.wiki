@@ -91,6 +91,7 @@ Current local reference:
 - Follow-up issue: [#46 Add Arrow Flight scan info fixture](https://github.com/noetl/ehdb/issues/46)
 - Follow-up issue: [#48 Add local Arrow Flight scan service facade](https://github.com/noetl/ehdb/issues/48)
 - Follow-up issue: [#50 Add Arrow Flight scan service trait adapter](https://github.com/noetl/ehdb/issues/50)
+- Follow-up issue: [#52 Add bounded Arrow Flight server lifecycle config](https://github.com/noetl/ehdb/issues/52)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -127,6 +128,8 @@ Current local reference:
 - `LocalArrowFlightServer` implements the generated Arrow Flight service
   trait for scan `get_flight_info` and `do_get`, with deterministic gRPC
   statuses and no bound network listener.
+- `LocalArrowFlightServerConfig` validates bind, message-size,
+  concurrency, auth, and access-log policy before any listener exists.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -259,6 +262,7 @@ Current local reference:
 - Follow-up issue: [#46 Add Arrow Flight scan info fixture](https://github.com/noetl/ehdb/issues/46)
 - Follow-up issue: [#48 Add local Arrow Flight scan service facade](https://github.com/noetl/ehdb/issues/48)
 - Follow-up issue: [#50 Add Arrow Flight scan service trait adapter](https://github.com/noetl/ehdb/issues/50)
+- Follow-up issue: [#52 Add bounded Arrow Flight server lifecycle config](https://github.com/noetl/ehdb/issues/52)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -275,9 +279,12 @@ Current local reference:
 - `LocalArrowFlightServer` adapts the local facade to the generated
   Arrow Flight service trait for `get_flight_info` and `do_get`; all
   other Flight methods return explicit unimplemented statuses.
+- `LocalArrowFlightServerConfig` validates lifecycle guardrails and
+  applies message limits when constructing the generated service wrapper.
 - This is a trait-level network boundary: no bound listener, server
-  lifecycle manager, TLS/auth policy, SQL planner, predicate pushdown,
-  distributed execution, or gateway direct reads are introduced yet.
+  daemon, TLS/auth implementation, request scheduler, SQL planner,
+  predicate pushdown, distributed execution, or gateway direct reads are
+  introduced yet.
 
 ## Phase 4.5: RAG And Retrieval Primitives
 

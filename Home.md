@@ -145,6 +145,8 @@ system reaches its self-hosting milestone.
 - `LocalArrowFlightServer` now implements the generated Arrow Flight
   service trait for scan `get_flight_info` and `do_get`, without binding
   a port or starting a persistent runtime.
+- `LocalArrowFlightServerConfig` now validates the first bounded Flight
+  lifecycle settings without opening a listener.
 
 ## Core Pages
 

@@ -1198,3 +1198,41 @@ Coverage snapshot:
 
 This establishes the first network-facing trait boundary while still
 avoiding a bound listener or persistent service process.
+
+## 2026-06-22: Arrow Flight Server Lifecycle Config
+
+Implementation branch:
+
+- `kadyapam/ehdb-flight-server-lifecycle-config`
+
+Design target:
+
+- Add a validated lifecycle/config surface for the local Arrow Flight
+  service adapter.
+- Track intended bind address, max decode/encode message sizes,
+  max concurrent requests, auth policy, and access-log policy.
+- Default to loopback local-reference use with bounded message sizes,
+  bounded concurrency, disabled local auth, and DEBUG-only access logs.
+- Reject zero bounds and unauthenticated non-loopback binds.
+- Build the generated `FlightServiceServer` with message limits applied.
+- Keep actual socket binding, long-lived runtime management, TLS/auth
+  implementation, request scheduling, SQL planning, predicate pushdown,
+  distributed execution, and gateway direct data access out of scope.
+
+Tracking issue:
+
+- [#52 Add bounded Arrow Flight server lifecycle config](https://github.com/noetl/ehdb/issues/52)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 99 Rust tests across unit, integration, and doc-test targets.
+
+This adds server lifecycle guardrails before EHDB exposes any bound
+Flight listener.
