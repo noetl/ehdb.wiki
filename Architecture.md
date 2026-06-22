@@ -251,22 +251,24 @@ start a network server, allocate persistent tenant processes, or let the
 gateway read data directly.
 
 `LocalArrowFlightService` is the in-process facade over those contracts.
-It provides local `get_flight_info` and `do_get` methods by decoding
-Flight tickets, executing bounded local scans, and encoding results as
-FlightData. This validates service behavior before introducing tonic
-server runtime, ports, request metadata auth, concurrency, or logging
-policy. Gateway remains a gatekeeper and does not touch EHDB storage
-internals.
+It provides local `get_flight_info`, `get_schema`, and `do_get` methods
+by decoding Flight scan descriptors/tickets, executing bounded local
+scans, encoding schema-only responses as `SchemaResult`, and encoding
+record batches as FlightData. This validates service behavior before
+introducing broader server runtime, ports, request metadata auth,
+concurrency, or logging policy. Gateway remains a gatekeeper and does
+not touch EHDB storage internals.
 
 `LocalArrowFlightServer` is the first generated Arrow Flight service
 trait adapter. It accepts tonic `FlightDescriptor` and `Ticket` requests,
-delegates to `LocalArrowFlightService`, streams `FlightData`, and maps
-EHDB errors to deterministic gRPC statuses. Unsupported Flight methods
-return explicit `UNIMPLEMENTED` statuses. This is still not a bound
-network daemon: port binding, runtime lifecycle, TLS/external identity,
-request concurrency, access-log policy, SQL planning, predicate
-pushdown, and distributed execution remain future work. Gateway remains
-the gatekeeper, not a storage reader.
+delegates to `LocalArrowFlightService`, returns schema-only
+`SchemaResult` values, streams `FlightData`, and maps EHDB errors to
+deterministic gRPC statuses. Unsupported Flight methods return explicit
+`UNIMPLEMENTED` statuses. This is still not a bound network daemon: port
+binding, runtime lifecycle, TLS/external identity, request concurrency,
+access-log policy, SQL planning, predicate pushdown, and distributed
+execution remain future work. Gateway remains the gatekeeper, not a
+storage reader.
 
 `LocalArrowFlightServerConfig` adds the lifecycle guardrail before a
 listener exists. The config records the intended bind address, maximum
@@ -282,13 +284,13 @@ the gatekeeper.
 
 `FlightAccessLogPolicy` keeps local scan access logging explicit and
 bounded. `Disabled` emits no scan access summaries. `DebugOnly` emits
-structured `tracing::debug!` summaries for decoded `get_flight_info` and
-`do_get` requests with only method, gRPC code, row/message counts,
-projection count, predicate presence, and which metadata guards were
-required. It intentionally excludes auth tokens, principal values,
-tenant/table identifiers, object paths, predicate values, and Arrow
-payloads so high-frequency read paths do not leak tenant data or flood
-INFO logs.
+structured `tracing::debug!` summaries for decoded `get_flight_info`,
+`get_schema`, and `do_get` requests with only method, gRPC code,
+row/message counts, projection count, predicate presence, and which
+metadata guards were required. It intentionally excludes auth tokens,
+principal values, tenant/table identifiers, object paths, predicate
+values, and Arrow payloads so high-frequency read paths do not leak
+tenant data or flood INFO logs.
 
 The reference `HeaderToken` auth policy is intentionally small. It
 validates a lowercase ASCII metadata header name, rejects binary
@@ -329,14 +331,15 @@ execution remain future work.
 
 The loopback client smoke path proves the harness over real gRPC
 transport. It starts the local listener, connects an Arrow Flight client,
-calls `get_flight_info` with the existing scan command descriptor,
-follows the returned endpoint ticket with `do_get`, and decodes Arrow
-record batches. The authenticated smoke variant proves the same path
-with the header-token metadata policy enabled, and the scoped smoke
-variant proves tenant/namespace metadata over the same transport. The
-grant-enforced smoke variant proves replayed catalog scan grants through
-`x-ehdb-principal` metadata. It is a local-reference verification path
-only, not a gateway integration or platform exposure boundary.
+calls `get_schema` and `get_flight_info` with the existing scan command
+descriptor, follows the returned endpoint ticket with `do_get`, and
+decodes Arrow record batches. The authenticated smoke variant proves the
+same path with the header-token metadata policy enabled, and the scoped
+smoke variant proves tenant/namespace metadata over the same transport.
+The grant-enforced smoke variant proves replayed catalog scan grants
+through `x-ehdb-principal` metadata. It is a local-reference
+verification path only, not a gateway integration or platform exposure
+boundary.
 
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the

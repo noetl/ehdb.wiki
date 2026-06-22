@@ -151,12 +151,13 @@ system reaches its self-hosting milestone.
 - `ArrowScanResult` now builds pre-network Arrow Flight `FlightInfo`
   metadata with schema bytes, command descriptor, endpoint ticket, row
   count, and encoded byte count.
-- `LocalArrowFlightService` now provides in-process `get_flight_info`
-  and `do_get` behavior over the local scan service and Flight codecs.
+- `LocalArrowFlightService` now provides in-process `get_flight_info`,
+  `get_schema`, and `do_get` behavior over the local scan service and
+  Flight codecs.
 - `LocalArrowFlightServer` now implements the generated Arrow Flight
-  service trait for scan `get_flight_info` and `do_get`, enforcing the
-  configured request metadata auth and scan scope policies without
-  binding a port or starting a persistent runtime.
+  service trait for scan `get_flight_info`, `get_schema`, and `do_get`,
+  enforcing the configured request metadata auth and scan scope policies
+  without binding a port or starting a persistent runtime.
 - `LocalArrowFlightServerConfig` now validates the first bounded Flight
   lifecycle settings, header-token auth contract, tenant/namespace scan
   scope contract, catalog scan grant policy, and access-log policy
@@ -164,9 +165,9 @@ system reaches its self-hosting milestone.
 - `LocalArrowFlightListener` now provides a loopback-only reference
   listener harness with explicit shutdown handling.
 - The loopback client smoke path now proves `get_flight_info` and
-  `do_get` over real tonic/gRPC transport, including the optional
-  header-token auth, tenant/namespace scan scope, and catalog scan grant
-  policies.
+  `get_schema` plus `do_get` over real tonic/gRPC transport, including
+  the optional header-token auth, tenant/namespace scan scope, and
+  catalog scan grant policies.
 
 ## Core Pages
 

@@ -105,6 +105,7 @@ Current local reference:
 - Follow-up issue: [#62 Add catalog scan grant reference model](https://github.com/noetl/ehdb/issues/62)
 - Follow-up issue: [#64 Enforce catalog scan grants in Flight reference path](https://github.com/noetl/ehdb/issues/64)
 - Follow-up issue: [#66 Add bounded Flight scan access log policy](https://github.com/noetl/ehdb/issues/66)
+- Follow-up issue: [#68 Add Arrow Flight get_schema scan adapter](https://github.com/noetl/ehdb/issues/68)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -141,13 +142,14 @@ Current local reference:
 - `ArrowScanResult` builds pre-network Arrow Flight `FlightInfo`
   metadata with schema bytes, command descriptor, endpoint ticket, row
   count, and encoded byte count.
-- `LocalArrowFlightService` provides in-process `get_flight_info` and
-  `do_get` behavior over the scan ticket, info, and result codecs.
+- `LocalArrowFlightService` provides in-process `get_flight_info`,
+  `get_schema`, and `do_get` behavior over the scan ticket, info,
+  schema, and result codecs.
 - `LocalArrowFlightServer` implements the generated Arrow Flight service
-  trait for scan `get_flight_info` and `do_get`, with deterministic gRPC
-  statuses, configured request metadata auth, tenant/namespace scan
-  scope metadata, catalog scan grant enforcement, and no bound network
-  listener.
+  trait for scan `get_flight_info`, `get_schema`, and `do_get`, with
+  deterministic gRPC statuses, configured request metadata auth,
+  tenant/namespace scan scope metadata, catalog scan grant enforcement,
+  and no bound network listener.
 - `FlightAccessLogPolicy` provides disabled and debug-only modes for
   bounded scan access summaries, excluding tokens, principals,
   tenant/table identifiers, object paths, predicate values, and Arrow
@@ -300,6 +302,7 @@ Current local reference:
 - Follow-up issue: [#60 Add Arrow Flight scan scope metadata guard](https://github.com/noetl/ehdb/issues/60)
 - Follow-up issue: [#64 Enforce catalog scan grants in Flight reference path](https://github.com/noetl/ehdb/issues/64)
 - Follow-up issue: [#66 Add bounded Flight scan access log policy](https://github.com/noetl/ehdb/issues/66)
+- Follow-up issue: [#68 Add Arrow Flight get_schema scan adapter](https://github.com/noetl/ehdb/issues/68)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -311,13 +314,13 @@ Current local reference:
   malformed streams.
 - `ArrowScanResult` can produce a single-endpoint ordered `FlightInfo`
   fixture from a scan ticket and result.
-- `LocalArrowFlightService` executes local `get_flight_info` and
-  `do_get` paths without opening a network listener.
+- `LocalArrowFlightService` executes local `get_flight_info`,
+  `get_schema`, and `do_get` paths without opening a network listener.
 - `LocalArrowFlightServer` adapts the local facade to the generated
-  Arrow Flight service trait for `get_flight_info` and `do_get`; all
-  other Flight methods return explicit unimplemented statuses. The
-  implemented scan methods enforce the configured request metadata auth,
-  scan scope, and catalog scan grant policies.
+  Arrow Flight service trait for `get_flight_info`, `get_schema`, and
+  `do_get`; all other Flight methods return explicit unimplemented
+  statuses. The implemented scan methods enforce the configured request
+  metadata auth, scan scope, and catalog scan grant policies.
 - `FlightAccessLogPolicy` controls bounded DEBUG-only scan access
   summaries for decoded scan requests; disabled mode emits no summaries.
   Summaries exclude tokens, principals, tenant/table identifiers, object
@@ -330,9 +333,9 @@ Current local reference:
   exposes the actual bound local address, and shuts down through an
   explicit future.
 - The loopback client smoke path uses Arrow Flight client calls over
-  tonic/gRPC transport to validate `get_flight_info` plus `do_get`,
-  including the optional header-token auth, tenant/namespace scan scope,
-  and catalog scan grant policies.
+  tonic/gRPC transport to validate `get_schema`, `get_flight_info`, and
+  `do_get`, including the optional header-token auth, tenant/namespace
+  scan scope, and catalog scan grant policies.
 - This remains a local-reference network boundary: no non-loopback
   exposure, server daemon manager, production TLS/identity, request
   scheduler, SQL planner, predicate pushdown, distributed execution, or

@@ -1530,3 +1530,45 @@ Coverage snapshot:
 
 This completes the first log-hygiene contract for the local Flight read
 path without introducing high-volume INFO logs or tenant data leakage.
+
+## 2026-06-22: Arrow Flight Schema Adapter
+
+Implementation branch:
+
+- `kadyapam/ehdb-flight-get-schema-adapter`
+
+Design target:
+
+- Add `get_schema` support for local Arrow Flight scan command
+  descriptors.
+- Reuse the existing versioned `ScanFlightTicket` command descriptor
+  contract.
+- Add `LocalArrowFlightService::get_schema` to produce Arrow Flight
+  `SchemaResult` values from the projected latest-table scan schema.
+- Implement generated `FlightService::get_schema` with the same request
+  metadata auth, tenant/namespace scan scope, catalog scan grant, and
+  bounded access-log policies used by `get_flight_info` and `do_get`.
+- Extend the loopback client smoke path to call
+  `FlightClient::get_schema` over tonic/gRPC before reading data.
+- Keep this as local reference schema discovery only: no non-loopback
+  exposure, production IAM, gateway direct reads, SQL planning,
+  predicate pushdown, distributed execution, request scheduler, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#68 Add Arrow Flight get_schema scan adapter](https://github.com/noetl/ehdb/issues/68)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 120 Rust tests across unit, integration, and doc-test targets.
+
+This completes the first schema-discovery endpoint for the local Flight
+read path without changing the NoETL gateway/worker/playbook boundary.
