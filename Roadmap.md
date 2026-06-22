@@ -86,6 +86,7 @@ Current local reference:
 - Follow-up issue: [#36 Add Arrow snapshot scan fixture](https://github.com/noetl/ehdb/issues/36)
 - Follow-up issue: [#38 Add Arrow equality filter fixture](https://github.com/noetl/ehdb/issues/38)
 - Follow-up issue: [#40 Add Arrow scan service API boundary](https://github.com/noetl/ehdb/issues/40)
+- Follow-up issue: [#42 Add Arrow Flight scan ticket codec](https://github.com/noetl/ehdb/issues/42)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -109,6 +110,9 @@ Current local reference:
 - `ehdb-service` exposes a local service-facing latest-table scan
   request/result boundary over the scanner, returning schema, batches,
   and row count before Arrow Flight networking exists.
+- `ScanFlightTicket` encodes that latest-table scan request into a
+  versioned Arrow Flight `Ticket` payload and command
+  `FlightDescriptor` for the future network service.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -236,9 +240,13 @@ Acceptance:
 Current local reference:
 
 - Follow-up issue: [#40 Add Arrow scan service API boundary](https://github.com/noetl/ehdb/issues/40)
+- Follow-up issue: [#42 Add Arrow Flight scan ticket codec](https://github.com/noetl/ehdb/issues/42)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
+- `ScanFlightTicket` round-trips requests through versioned Arrow Flight
+  `Ticket` bytes and command descriptors, with unsupported versions and
+  malformed payloads rejected before scan execution.
 - This is a pre-network service boundary: no Arrow Flight server, SQL
   planner, predicate pushdown, distributed execution, or gateway direct
   reads are introduced yet.

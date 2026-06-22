@@ -217,6 +217,14 @@ count. This is the API seam for the future Arrow Flight read path; it is
 not a gateway shortcut, SQL planner, distributed executor, or predicate
 pushdown layer.
 
+The Arrow Flight scan ticket codec is the next contract layer. A
+`ScanFlightTicket` wraps a latest-table scan request in a versioned
+payload, round-trips through Arrow Flight `Ticket` bytes, and can produce
+a command `FlightDescriptor`. The version check makes incompatible
+request payloads fail before execution. The codec does not start a
+Flight server, allocate persistent tenant processes, or authorize the
+gateway to read storage internals directly.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence

@@ -130,6 +130,10 @@ system reaches its self-hosting milestone.
   schema, batches, and row count while keeping Arrow Flight networking,
   SQL planning, distributed execution, and gateway direct reads out of
   scope.
+- `ehdb-service` also now has a versioned Arrow Flight scan ticket
+  codec that round-trips latest-table scan requests through Flight
+  `Ticket` bytes and command `FlightDescriptor` values before any Flight
+  server is introduced.
 
 ## Core Pages
 

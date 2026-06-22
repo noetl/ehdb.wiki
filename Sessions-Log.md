@@ -1009,3 +1009,41 @@ Benchmark baseline:
 This establishes the service API shape that a future Arrow Flight server
 can expose while keeping data-touch work behind EHDB-owned APIs and out
 of the NoETL gateway.
+
+## 2026-06-22: Arrow Flight Scan Ticket Codec
+
+Implementation branch:
+
+- `kadyapam/ehdb-arrow-flight-ticket-codec`
+
+Design target:
+
+- Add a versioned Arrow Flight ticket payload for latest-table scans.
+- Preserve tenant, namespace, table, projection, and equality predicate
+  fields in the encoded request.
+- Round-trip through Arrow Flight `Ticket` bytes.
+- Build command `FlightDescriptor` values for the future Flight read
+  API.
+- Reject unsupported ticket versions and malformed payloads before scan
+  execution.
+- Keep the Arrow Flight network server, SQL planning, predicate
+  pushdown, distributed execution, and gateway direct data access out of
+  scope.
+
+Tracking issue:
+
+- [#42 Add Arrow Flight scan ticket codec](https://github.com/noetl/ehdb/issues/42)
+
+Validation:
+
+- `cargo fmt --all`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 82 Rust tests across unit, integration, and doc-test targets.
+
+This gives Phase 4 a concrete Flight request contract without starting a
+long-lived service or changing the NoETL gateway boundary.
