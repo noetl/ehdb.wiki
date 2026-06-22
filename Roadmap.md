@@ -44,6 +44,7 @@ Acceptance:
 Current local reference:
 
 - Follow-up issue: [#22 Add catalog table snapshot metadata](https://github.com/noetl/ehdb/issues/22)
+- Follow-up issue: [#62 Add catalog scan grant reference model](https://github.com/noetl/ehdb/issues/62)
 - `InMemoryCatalog` commits immutable table snapshots with snapshot ID,
   optional parent snapshot, object file refs, and committing transaction
   ID.
@@ -52,6 +53,11 @@ Current local reference:
   snapshots, and parent-chain mismatches.
 - `CatalogMutation::CommitSnapshot` makes snapshot metadata replayable
   through the transaction log.
+- `CatalogScanGrant` records tenant/namespace/table scan access for a
+  principal, rejects missing-table and duplicate grants, and answers
+  `can_scan` lookups.
+- `CatalogMutation::GrantScan` makes scan grant metadata replayable
+  through `ehdb-reference` and `LocalReferenceRuntime`.
 
 ## Phase 2: Object Storage Layer
 
@@ -96,6 +102,7 @@ Current local reference:
 - Follow-up issue: [#56 Add loopback Arrow Flight client smoke test](https://github.com/noetl/ehdb/issues/56)
 - Follow-up issue: [#58 Add Arrow Flight auth header policy contract](https://github.com/noetl/ehdb/issues/58)
 - Follow-up issue: [#60 Add Arrow Flight scan scope metadata guard](https://github.com/noetl/ehdb/issues/60)
+- Follow-up issue: [#62 Add catalog scan grant reference model](https://github.com/noetl/ehdb/issues/62)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -106,6 +113,8 @@ Current local reference:
   replication planning from replayed EHDB metadata.
 - `LocalReplicationExecutor` verifies source bytes and records
   copy-needed replica registrations through transaction replay.
+- `CatalogScanGrant` records replayable table scan grant metadata for
+  principals before production ACL enforcement exists.
 - `ImmutableObjectStore::get_verified` rejects length or digest
   mismatches.
 - The local Arrow IPC fixture writes a `RecordBatch`, commits a catalog

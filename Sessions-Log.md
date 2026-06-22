@@ -1395,3 +1395,44 @@ Coverage snapshot:
 
 This gives future catalog ACL work a concrete tenant/namespace request
 scope contract without changing the NoETL execution-model boundary.
+
+## 2026-06-22: Catalog Scan Grant Reference Model
+
+Implementation branch:
+
+- `kadyapam/ehdb-catalog-scan-grants`
+
+Design target:
+
+- Add `PrincipalId` as a typed EHDB identifier.
+- Add `CatalogScanGrant` and `GrantScan` to the local catalog reference.
+- Record tenant, namespace, table ID, principal, and granting
+  transaction ID for scan grants.
+- Reject scan grants for missing tables and duplicate table/principal
+  grants.
+- Add `InMemoryCatalog::can_scan` and `scan_grant_count` for future
+  service authorization checks.
+- Add `CatalogMutation::GrantScan` so grants are replayable through the
+  transaction log, `ehdb-reference`, and `LocalReferenceRuntime`.
+- Keep this as catalog ACL metadata only: no production IAM, policy
+  composition, revocation, service enforcement, gateway direct reads,
+  SQL planning, predicate pushdown, distributed execution, or persistent
+  per-tenant service process.
+
+Tracking issue:
+
+- [#62 Add catalog scan grant reference model](https://github.com/noetl/ehdb/issues/62)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 113 Rust tests across unit, integration, and doc-test targets.
+
+This adds durable catalog-side scan authorization metadata for future
+ACL enforcement while preserving the NoETL execution-model boundary.

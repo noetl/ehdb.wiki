@@ -112,6 +112,9 @@ system reaches its self-hosting milestone.
 - `LocalReferenceRuntime` now combines the local JSONL transaction log
   with the replay applier, validating projected reference state before
   durable append and rebuilding that state from replay on reopen.
+- `CatalogScanGrant` now records durable tenant/namespace/table scan
+  grants for principals, and `CatalogMutation::GrantScan` makes those
+  grants replayable through the local reference runtime.
 - `ehdb-transaction` now includes a fsynced local JSONL transaction log
   for crash/restart tests. This is a reference adapter; production
   replicated durability still belongs behind a consensus-backed log

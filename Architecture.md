@@ -76,6 +76,14 @@ The catalog must be small, transactional, and strongly consistent for
 metadata mutations. Analytical data files can be immutable and
 eventually replicated under explicit placement rules.
 
+The current local reference includes a narrow scan-grant model.
+`CatalogScanGrant` records tenant, namespace, table ID, principal, and
+granting transaction ID. `InMemoryCatalog::can_scan` answers the simple
+grant lookup, and `CatalogMutation::GrantScan` makes the metadata
+replayable through the transaction log and `LocalReferenceRuntime`. This
+is durable ACL metadata only; production IAM, policy composition,
+revocation, and service enforcement remain future surfaces.
+
 The local catalog reference now models immutable table snapshots.
 Snapshots attach content-checked `ObjectRef` file sets to a table,
 record the committing transaction ID, and maintain a parent pointer to
