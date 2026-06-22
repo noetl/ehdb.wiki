@@ -82,6 +82,7 @@ Current local reference:
 - Follow-up issue: [#28 Add deterministic replication planning model](https://github.com/noetl/ehdb/issues/28)
 - Follow-up issue: [#30 Add durable object replica registry](https://github.com/noetl/ehdb/issues/30)
 - Follow-up issue: [#32 Add bounded local replication executor](https://github.com/noetl/ehdb/issues/32)
+- Follow-up issue: [#34 Add Arrow IPC table write/read fixture](https://github.com/noetl/ehdb/issues/34)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -94,6 +95,9 @@ Current local reference:
   copy-needed replica registrations through transaction replay.
 - `ImmutableObjectStore::get_verified` rejects length or digest
   mismatches.
+- The local Arrow IPC fixture writes a `RecordBatch`, commits a catalog
+  snapshot over the content-checked object, and reads it back through the
+  catalog/object boundary.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 

@@ -189,6 +189,14 @@ layout:
 {tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}
 ```
 
+The local Arrow IPC table fixture is the first analytical-data-path
+proof over this layout. It writes an Arrow `RecordBatch` as an immutable
+IPC object, commits a catalog snapshot that points at the content-checked
+object reference, and reads the latest snapshot back through verified
+object reads before decoding Arrow. This remains a local fixture; Arrow
+Flight, distributed query execution, and gateway read paths are separate
+future service surfaces.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence
