@@ -276,6 +276,13 @@ non-loopback exposure, TLS/auth implementation, request scheduling,
 gateway integration, SQL planning, predicate pushdown, and distributed
 execution remain future work.
 
+The loopback client smoke path proves the harness over real gRPC
+transport. It starts the local listener, connects an Arrow Flight client,
+calls `get_flight_info` with the existing scan command descriptor,
+follows the returned endpoint ticket with `do_get`, and decodes Arrow
+record batches. It is a local-reference verification path only, not a
+gateway integration or platform exposure boundary.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence

@@ -149,6 +149,8 @@ system reaches its self-hosting milestone.
   lifecycle settings without opening a listener.
 - `LocalArrowFlightListener` now provides a loopback-only reference
   listener harness with explicit shutdown handling.
+- The loopback client smoke path now proves `get_flight_info` and
+  `do_get` over real tonic/gRPC transport.
 
 ## Core Pages
 

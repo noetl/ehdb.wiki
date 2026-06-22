@@ -1275,3 +1275,39 @@ Coverage snapshot:
 
 This proves a bounded local listener lifecycle without exposing EHDB as
 a networked platform service yet.
+
+## 2026-06-22: Loopback Arrow Flight Client Smoke Test
+
+Implementation branch:
+
+- `kadyapam/ehdb-loopback-flight-client-smoke`
+
+Design target:
+
+- Start `LocalArrowFlightListener` on loopback with explicit shutdown.
+- Connect with the Arrow Flight client over real tonic/gRPC transport.
+- Call `get_flight_info` using the existing scan command descriptor.
+- Follow the returned endpoint ticket with `do_get`.
+- Decode the returned Arrow record batches and assert filtered rows.
+- Keep this local-reference only: no gateway integration, non-loopback
+  exposure, TLS/auth implementation, request scheduler, SQL planning,
+  predicate pushdown, distributed execution, or gateway direct data
+  access.
+
+Tracking issue:
+
+- [#56 Add loopback Arrow Flight client smoke test](https://github.com/noetl/ehdb/issues/56)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 102 Rust tests across unit, integration, and doc-test targets.
+
+This verifies the first end-to-end Flight read path over local gRPC
+transport while preserving the NoETL execution-model boundary.
