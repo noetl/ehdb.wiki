@@ -130,6 +130,14 @@ deterministically ordered hits. This is a local correctness fixture for
 RAG semantics, not a production ANN index, retrieval daemon, gateway
 data path, Qdrant adapter, or distributed query engine.
 
+`LocalRetrievalSearchService` adds the in-process service-facing
+boundary over that replayed retrieval state. It accepts
+`SearchSimilarChunksRequest` values and returns ranked chunk hits with
+document identity, text, checksum, model, dimensions, and score while
+excluding raw embedding vectors from the response. This is the shape a
+future worker/playbook step can call; it is not a gateway route,
+networked retrieval API, persistent service, or tenant-side process.
+
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution
 context.
@@ -410,6 +418,8 @@ Replay-complete mutation domains:
   checksum, and embedding vectors.
 - Local vector search is derived from replayed retrieval state; it does
   not add a new durable index log or sidecar service.
+- Local retrieval service search reads replayed runtime state in process;
+  it does not add network serving or gateway data-touch behavior.
 - System library publish mutations include the full WASM manifest:
   entry export, target, object path, byte length, capabilities, revision,
   and digest.

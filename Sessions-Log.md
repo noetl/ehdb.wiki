@@ -1651,3 +1651,45 @@ This is the first local vector lookup primitive on replayed EHDB
 retrieval state, moving the RAG path one step closer to replacing a
 permanent Qdrant dependency without changing the NoETL execution-model
 boundary.
+
+## 2026-06-22: Local Retrieval Search Service Boundary
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-service-boundary`
+
+Design target:
+
+- Add `LocalRetrievalSearchService` in `ehdb-service`.
+- Add typed `SearchSimilarChunksRequest` and `SearchSimilarChunksHit`
+  service-facing boundaries.
+- Read replayed `LocalReferenceRuntime` retrieval state and call the
+  exact local `VectorSearch` fixture.
+- Return ranked chunk identity, document identity, ordinal, text,
+  checksum, embedding model, dimensions, and score while excluding raw
+  embedding vectors from service results.
+- Cover replayed-state search, tenant/namespace/model scoping, score
+  ordering, empty results, and validation propagation.
+- Keep this as an in-process reference boundary only: no network
+  service, gateway route, production IAM, ANN index, external Qdrant
+  adapter, distributed query engine, retrieval daemon, or persistent
+  per-tenant process.
+
+Tracking issue:
+
+- [#74 Add local retrieval vector search service boundary](https://github.com/noetl/ehdb/issues/74)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 126 Rust tests across unit, integration, and doc-test targets.
+
+This gives NoETL a stable local RAG lookup boundary for future
+worker/playbook integration while preserving the gateway/worker/playbook
+execution model.

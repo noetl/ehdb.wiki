@@ -371,6 +371,9 @@ Acceptance:
 - `VectorSearch` answers tenant/namespace/model-scoped exact cosine
   similarity over registered chunk embeddings with deterministic hit
   ordering and finite non-zero vector validation.
+- `LocalRetrievalSearchService` provides an in-process service-facing
+  request/result boundary over replayed retrieval state and returns
+  ranked chunk hits without raw embedding vectors.
 - This remains a local reference fixture: no ANN index, retrieval
   service, gateway data path, Qdrant adapter, production IAM, or
   distributed query engine.

@@ -114,6 +114,9 @@ system reaches its self-hosting milestone.
 - `ehdb-retrieval` now provides a local exact cosine-similarity fixture
   over registered chunk embeddings, scoped by tenant, namespace, and
   embedding model.
+- `ehdb-service` now wraps replayed retrieval state with
+  `LocalRetrievalSearchService`, returning ranked chunk hits without
+  exposing raw embedding vectors.
 - `LocalReferenceRuntime` now combines the local JSONL transaction log
   with the replay applier, validating projected reference state before
   durable append and rebuilding that state from replay on reopen.
