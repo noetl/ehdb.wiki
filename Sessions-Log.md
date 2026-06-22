@@ -904,3 +904,64 @@ Benchmark baseline:
 This moves the local analytical path from write/read proof to a minimal
 scan operation while leaving predicates, SQL planning, Flight, and
 distributed execution out of scope.
+
+## 2026-06-22: Arrow Equality Filter Fixture
+
+Implementation branch:
+
+- `kadyapam/ehdb-arrow-filter-fixture`
+
+Design target:
+
+- Extend local Arrow snapshot scanning with optional single-column
+  equality predicates.
+- Support UTF-8 and Int64 equality first.
+- Apply filtering after verified object reads and Arrow IPC decode, and
+  before optional projection.
+- Fail deterministically for missing predicate columns and unsupported
+  predicate/column type combinations.
+- Keep SQL planning, predicate pushdown, object statistics, Arrow
+  Flight, distributed execution, and gateway direct data access out of
+  scope.
+
+Tracking issue:
+
+- [#38 Add Arrow equality filter fixture](https://github.com/noetl/ehdb/issues/38)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-reference --bench local_runtime`
+- `cargo bench -p ehdb-storage --bench local_store`
+- `cargo bench -p ehdb-catalog --bench snapshots`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 72 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `local_arrow_scan/filter_project_latest_100` | 100 verified latest-snapshot scans with equality filter and two-column projection | ~13.0 ms |
+| `local_arrow_ipc_table/write_read_10` | 10 Arrow IPC write + catalog snapshot + verified read cycles | ~111 ms |
+| `local_replication_executor/register_25` | 25 verified source reads + fsynced replica-registration transactions + reopen | ~159 ms |
+| `replication_plan_from_registry_1000` | 1000 three-target replication plans from registry state | ~3.77 ms |
+| `replication_plan_1000` | 1000 three-target replication plans | ~2.89 ms |
+| `replica_registry_register_1000` | 1000 object replica registrations | ~1.09 ms |
+| `placement_policy_validate_1000` | 1000 three-target placement policy validations | ~1.36 ms |
+| `catalog_commit_snapshots_1000` | 1000 catalog snapshot commits + latest lookup | ~2.03 ms |
+| `local_object_store/put_get_verified_100` | 100 immutable 4 KiB local object puts + verified reads | ~15.6 ms |
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~640 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.15 ms |
+| `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~543 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~461 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~464 ms |
+
+This adds a first local predicate path while keeping SQL planning,
+predicate pushdown, Flight, distributed execution, and gateway reads out
+of scope.

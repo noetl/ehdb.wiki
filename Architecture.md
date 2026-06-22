@@ -203,6 +203,12 @@ IPC object, decodes `RecordBatch` values, and can project named columns
 in caller-specified order. Predicate pushdown, SQL planning, distributed
 execution, and Arrow Flight service APIs remain future surfaces.
 
+The local equality filter fixture adds the first predicate step after
+decode. It applies single-column equality filters to Arrow batches after
+verified reads and before projection, initially for UTF-8 and Int64
+columns. This is not predicate pushdown: no object statistics,
+partition pruning, SQL planner, or gateway read path is introduced.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence
