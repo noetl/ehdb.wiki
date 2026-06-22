@@ -277,6 +277,15 @@ metadata. This is an auth-boundary contract for local harnesses and
 future adapters; it is not production tenant identity, ACL enforcement,
 TLS termination, or permission for gateway direct reads.
 
+`FlightScanScopePolicy` adds an explicit tenant/namespace metadata
+guard for implemented scan calls. When enabled, the generated service
+decodes the scan command descriptor or ticket, then requires
+`x-ehdb-tenant` and `x-ehdb-namespace` metadata to match the decoded
+`ScanLatestTableRequest` before local scan execution. Missing scope
+metadata returns `UNAUTHENTICATED`; mismatched scope metadata returns
+`PERMISSION_DENIED`. This gives future catalog ACL checks a concrete
+request-scope contract without implementing an ACL engine yet.
+
 `LocalArrowFlightListener` is the first bound reference harness, but it
 is deliberately loopback-only. It binds a configured or ephemeral
 loopback socket, reports the actual local address, serves the generated
@@ -291,9 +300,10 @@ transport. It starts the local listener, connects an Arrow Flight client,
 calls `get_flight_info` with the existing scan command descriptor,
 follows the returned endpoint ticket with `do_get`, and decodes Arrow
 record batches. The authenticated smoke variant proves the same path
-with the header-token metadata policy enabled. It is a local-reference
-verification path only, not a gateway integration or platform exposure
-boundary.
+with the header-token metadata policy enabled, and the scoped smoke
+variant proves tenant/namespace metadata over the same transport. It is
+a local-reference verification path only, not a gateway integration or
+platform exposure boundary.
 
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the

@@ -1353,3 +1353,45 @@ Coverage snapshot:
 
 This gives the local Flight harness an explicit request metadata
 boundary before EHDB grows a production service exposure model.
+
+## 2026-06-22: Arrow Flight Scan Scope Metadata Guard
+
+Implementation branch:
+
+- `kadyapam/ehdb-flight-scope-metadata-guard`
+
+Design target:
+
+- Add `FlightScanScopePolicy` for tenant/namespace scope metadata on
+  implemented Arrow Flight scan calls.
+- Keep default local-reference behavior scope-disabled for existing
+  in-process tests and local harnesses.
+- When enabled, require `x-ehdb-tenant` and `x-ehdb-namespace` metadata
+  to match the decoded `ScanLatestTableRequest` before local scan
+  execution.
+- Return `UNAUTHENTICATED` for missing scan scope metadata and
+  `PERMISSION_DENIED` for mismatched scope metadata.
+- Prove the guard directly through the generated service trait adapter
+  and over the loopback listener with the Arrow Flight client.
+- Keep this as a scope-boundary contract only: no ACL engine,
+  non-loopback exposure, production TLS/identity, gateway direct reads,
+  SQL planning, predicate pushdown, distributed execution, or persistent
+  per-tenant service process.
+
+Tracking issue:
+
+- [#60 Add Arrow Flight scan scope metadata guard](https://github.com/noetl/ehdb/issues/60)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 110 Rust tests across unit, integration, and doc-test targets.
+
+This gives future catalog ACL work a concrete tenant/namespace request
+scope contract without changing the NoETL execution-model boundary.

@@ -144,16 +144,16 @@ system reaches its self-hosting milestone.
   and `do_get` behavior over the local scan service and Flight codecs.
 - `LocalArrowFlightServer` now implements the generated Arrow Flight
   service trait for scan `get_flight_info` and `do_get`, enforcing the
-  configured request metadata auth policy without binding a port or
-  starting a persistent runtime.
+  configured request metadata auth and scan scope policies without
+  binding a port or starting a persistent runtime.
 - `LocalArrowFlightServerConfig` now validates the first bounded Flight
-  lifecycle settings and a header-token auth contract without opening a
-  listener.
+  lifecycle settings, header-token auth contract, and tenant/namespace
+  scan scope contract without opening a listener.
 - `LocalArrowFlightListener` now provides a loopback-only reference
   listener harness with explicit shutdown handling.
 - The loopback client smoke path now proves `get_flight_info` and
   `do_get` over real tonic/gRPC transport, including the optional
-  header-token auth policy.
+  header-token auth and tenant/namespace scan scope policies.
 
 ## Core Pages
 
