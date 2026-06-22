@@ -846,3 +846,61 @@ Benchmark baseline:
 This proves the local catalog/object boundary for Arrow-native
 analytical data while leaving Arrow Flight and distributed query
 execution as explicit future surfaces.
+
+## 2026-06-22: Arrow Snapshot Scan Fixture
+
+Implementation branch:
+
+- `kadyapam/ehdb-arrow-scan-fixture`
+
+Design target:
+
+- Scan the latest catalog snapshot through verified Arrow IPC object
+  reads.
+- Return decoded Arrow `RecordBatch` output.
+- Support optional named column projection in caller-specified order.
+- Fail deterministically for missing projection columns.
+- Keep predicate pushdown, SQL planning, Arrow Flight, distributed query
+  execution, and gateway direct data access out of scope.
+
+Tracking issue:
+
+- [#36 Add Arrow snapshot scan fixture](https://github.com/noetl/ehdb/issues/36)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-reference --bench local_runtime`
+- `cargo bench -p ehdb-storage --bench local_store`
+- `cargo bench -p ehdb-catalog --bench snapshots`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 68 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `local_arrow_scan/project_latest_100` | 100 verified latest-snapshot scans with two-column projection | ~13.1 ms |
+| `local_arrow_ipc_table/write_read_10` | 10 Arrow IPC write + catalog snapshot + verified read cycles | ~107 ms |
+| `local_replication_executor/register_25` | 25 verified source reads + fsynced replica-registration transactions + reopen | ~133 ms |
+| `replication_plan_from_registry_1000` | 1000 three-target replication plans from registry state | ~3.86 ms |
+| `replication_plan_1000` | 1000 three-target replication plans | ~2.97 ms |
+| `replica_registry_register_1000` | 1000 object replica registrations | ~1.12 ms |
+| `placement_policy_validate_1000` | 1000 three-target placement policy validations | ~1.21 ms |
+| `catalog_commit_snapshots_1000` | 1000 catalog snapshot commits + latest lookup | ~2.06 ms |
+| `local_object_store/put_get_verified_100` | 100 immutable 4 KiB local object puts + verified reads | ~16.4 ms |
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~793 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.22 ms |
+| `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~562 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~443 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~517 ms |
+
+This moves the local analytical path from write/read proof to a minimal
+scan operation while leaving predicates, SQL planning, Flight, and
+distributed execution out of scope.

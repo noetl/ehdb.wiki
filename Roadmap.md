@@ -83,6 +83,7 @@ Current local reference:
 - Follow-up issue: [#30 Add durable object replica registry](https://github.com/noetl/ehdb/issues/30)
 - Follow-up issue: [#32 Add bounded local replication executor](https://github.com/noetl/ehdb/issues/32)
 - Follow-up issue: [#34 Add Arrow IPC table write/read fixture](https://github.com/noetl/ehdb/issues/34)
+- Follow-up issue: [#36 Add Arrow snapshot scan fixture](https://github.com/noetl/ehdb/issues/36)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -98,6 +99,8 @@ Current local reference:
 - The local Arrow IPC fixture writes a `RecordBatch`, commits a catalog
   snapshot over the content-checked object, and reads it back through the
   catalog/object boundary.
+- The local Arrow scan fixture resolves latest snapshots, verifies Arrow
+  IPC objects, decodes batches, and supports named column projection.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 

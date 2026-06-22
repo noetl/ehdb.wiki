@@ -197,6 +197,12 @@ object reads before decoding Arrow. This remains a local fixture; Arrow
 Flight, distributed query execution, and gateway read paths are separate
 future service surfaces.
 
+The local Arrow scan fixture layers a minimal read operation on top of
+that proof. It resolves the latest catalog snapshot, verifies each Arrow
+IPC object, decodes `RecordBatch` values, and can project named columns
+in caller-specified order. Predicate pushdown, SQL planning, distributed
+execution, and Arrow Flight service APIs remain future surfaces.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence
