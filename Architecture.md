@@ -277,7 +277,18 @@ non-loopback binds. Building a service from this config applies gRPC
 message limits to the generated server wrapper and passes the configured
 metadata policies into implemented scan calls, but still does not bind a
 socket, start a daemon, implement TLS/external identity, schedule
-requests, or emit access logs. Gateway remains the gatekeeper.
+requests, or emit INFO-level/high-volume access logs. Gateway remains
+the gatekeeper.
+
+`FlightAccessLogPolicy` keeps local scan access logging explicit and
+bounded. `Disabled` emits no scan access summaries. `DebugOnly` emits
+structured `tracing::debug!` summaries for decoded `get_flight_info` and
+`do_get` requests with only method, gRPC code, row/message counts,
+projection count, predicate presence, and which metadata guards were
+required. It intentionally excludes auth tokens, principal values,
+tenant/table identifiers, object paths, predicate values, and Arrow
+payloads so high-frequency read paths do not leak tenant data or flood
+INFO logs.
 
 The reference `HeaderToken` auth policy is intentionally small. It
 validates a lowercase ASCII metadata header name, rejects binary

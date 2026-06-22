@@ -118,6 +118,11 @@ system reaches its self-hosting milestone.
 - `LocalArrowFlightServer` can now require `x-ehdb-principal` metadata
   and enforce replayed catalog scan grants before local
   `get_flight_info` or `do_get` execution.
+- `FlightAccessLogPolicy` now keeps local Flight scan access summaries
+  bounded: disabled mode emits nothing, while debug-only mode emits
+  structured request summaries without tokens, principals,
+  tenant/table identifiers, object paths, predicate values, or Arrow
+  payloads.
 - `ehdb-transaction` now includes a fsynced local JSONL transaction log
   for crash/restart tests. This is a reference adapter; production
   replicated durability still belongs behind a consensus-backed log
@@ -153,8 +158,9 @@ system reaches its self-hosting milestone.
   configured request metadata auth and scan scope policies without
   binding a port or starting a persistent runtime.
 - `LocalArrowFlightServerConfig` now validates the first bounded Flight
-  lifecycle settings, header-token auth contract, and tenant/namespace
-  scan scope contract without opening a listener.
+  lifecycle settings, header-token auth contract, tenant/namespace scan
+  scope contract, catalog scan grant policy, and access-log policy
+  without opening a listener.
 - `LocalArrowFlightListener` now provides a loopback-only reference
   listener harness with explicit shutdown handling.
 - The loopback client smoke path now proves `get_flight_info` and

@@ -1485,3 +1485,48 @@ Coverage snapshot:
 This connects replayed catalog ACL metadata to the local Flight read
 path while keeping gateway as gatekeeper and EHDB scans inside explicit
 service/playbook boundaries.
+
+## 2026-06-22: Bounded Flight Scan Access Logs
+
+Implementation branch:
+
+- `kadyapam/ehdb-flight-access-log-policy`
+
+Design target:
+
+- Add bounded local Arrow Flight scan access summaries for decoded scan
+  requests.
+- Keep default local-reference behavior DEBUG-only, never INFO-level.
+- Add `FlightScanAccessLogEntry` with method, gRPC code, row/message
+  counts, projection count, predicate presence, and which metadata
+  guards were required.
+- Add disabled mode that emits no scan access summaries.
+- Exclude auth tokens, principal values, tenant/table identifiers,
+  object paths, predicate values, and Arrow payloads from the summary
+  contract.
+- Wire the configured policy through `LocalArrowFlightServerConfig` into
+  implemented `get_flight_info` and `do_get` paths.
+- Preserve existing constructor shapes and add a fuller runtime-policy
+  constructor for auth, scope, grant, and access-log combinations.
+- Keep this as local reference observability only: no non-loopback
+  exposure, production IAM, gateway direct reads, SQL planning,
+  predicate pushdown, distributed execution, or persistent per-tenant
+  service process.
+
+Tracking issue:
+
+- [#66 Add bounded Flight scan access log policy](https://github.com/noetl/ehdb/issues/66)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 120 Rust tests across unit, integration, and doc-test targets.
+
+This completes the first log-hygiene contract for the local Flight read
+path without introducing high-volume INFO logs or tenant data leakage.

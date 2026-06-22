@@ -104,6 +104,7 @@ Current local reference:
 - Follow-up issue: [#60 Add Arrow Flight scan scope metadata guard](https://github.com/noetl/ehdb/issues/60)
 - Follow-up issue: [#62 Add catalog scan grant reference model](https://github.com/noetl/ehdb/issues/62)
 - Follow-up issue: [#64 Enforce catalog scan grants in Flight reference path](https://github.com/noetl/ehdb/issues/64)
+- Follow-up issue: [#66 Add bounded Flight scan access log policy](https://github.com/noetl/ehdb/issues/66)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -147,6 +148,10 @@ Current local reference:
   statuses, configured request metadata auth, tenant/namespace scan
   scope metadata, catalog scan grant enforcement, and no bound network
   listener.
+- `FlightAccessLogPolicy` provides disabled and debug-only modes for
+  bounded scan access summaries, excluding tokens, principals,
+  tenant/table identifiers, object paths, predicate values, and Arrow
+  payloads.
 - `LocalArrowFlightServerConfig` validates bind, message-size,
   concurrency, header-token auth, tenant/namespace scan scope, catalog
   scan grant, and access-log policy before any listener exists.
@@ -294,6 +299,7 @@ Current local reference:
 - Follow-up issue: [#58 Add Arrow Flight auth header policy contract](https://github.com/noetl/ehdb/issues/58)
 - Follow-up issue: [#60 Add Arrow Flight scan scope metadata guard](https://github.com/noetl/ehdb/issues/60)
 - Follow-up issue: [#64 Enforce catalog scan grants in Flight reference path](https://github.com/noetl/ehdb/issues/64)
+- Follow-up issue: [#66 Add bounded Flight scan access log policy](https://github.com/noetl/ehdb/issues/66)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -312,10 +318,14 @@ Current local reference:
   other Flight methods return explicit unimplemented statuses. The
   implemented scan methods enforce the configured request metadata auth,
   scan scope, and catalog scan grant policies.
+- `FlightAccessLogPolicy` controls bounded DEBUG-only scan access
+  summaries for decoded scan requests; disabled mode emits no summaries.
+  Summaries exclude tokens, principals, tenant/table identifiers, object
+  paths, predicate values, and Arrow payloads.
 - `LocalArrowFlightServerConfig` validates lifecycle guardrails and
   applies message limits, the reference header-token auth policy, and
-  tenant/namespace scan scope and catalog scan grant policies when
-  constructing the generated service wrapper.
+  tenant/namespace scan scope, catalog scan grant, and access-log
+  policies when constructing the generated service wrapper.
 - `LocalArrowFlightListener` binds a loopback-only reference listener,
   exposes the actual bound local address, and shuts down through an
   explicit future.
