@@ -87,6 +87,7 @@ Current local reference:
 - Follow-up issue: [#38 Add Arrow equality filter fixture](https://github.com/noetl/ehdb/issues/38)
 - Follow-up issue: [#40 Add Arrow scan service API boundary](https://github.com/noetl/ehdb/issues/40)
 - Follow-up issue: [#42 Add Arrow Flight scan ticket codec](https://github.com/noetl/ehdb/issues/42)
+- Follow-up issue: [#44 Add Arrow Flight scan result stream codec](https://github.com/noetl/ehdb/issues/44)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -113,6 +114,8 @@ Current local reference:
 - `ScanFlightTicket` encodes that latest-table scan request into a
   versioned Arrow Flight `Ticket` payload and command
   `FlightDescriptor` for the future network service.
+- `ArrowScanResult` encodes local scan outputs into Arrow Flight
+  `FlightData` messages and decodes them back into validated results.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -241,12 +244,16 @@ Current local reference:
 
 - Follow-up issue: [#40 Add Arrow scan service API boundary](https://github.com/noetl/ehdb/issues/40)
 - Follow-up issue: [#42 Add Arrow Flight scan ticket codec](https://github.com/noetl/ehdb/issues/42)
+- Follow-up issue: [#44 Add Arrow Flight scan result stream codec](https://github.com/noetl/ehdb/issues/44)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
 - `ScanFlightTicket` round-trips requests through versioned Arrow Flight
   `Ticket` bytes and command descriptors, with unsupported versions and
   malformed payloads rejected before scan execution.
+- `ArrowScanResult` round-trips through Arrow Flight `FlightData`
+  messages, preserving schema and row counts while rejecting empty or
+  malformed streams.
 - This is a pre-network service boundary: no Arrow Flight server, SQL
   planner, predicate pushdown, distributed execution, or gateway direct
   reads are introduced yet.

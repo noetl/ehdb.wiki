@@ -1047,3 +1047,41 @@ Coverage snapshot:
 
 This gives Phase 4 a concrete Flight request contract without starting a
 long-lived service or changing the NoETL gateway boundary.
+
+## 2026-06-22: Arrow Flight Scan Result Stream Codec
+
+Implementation branch:
+
+- `kadyapam/ehdb-arrow-flight-result-codec`
+
+Design target:
+
+- Add a pre-network Arrow Flight result stream codec for local scan
+  outputs.
+- Encode `ArrowScanResult` batches into Arrow Flight `FlightData`
+  messages.
+- Decode `FlightData` messages back into validated `ArrowScanResult`
+  values with schema and row count.
+- Preserve projected schemas and filtered rows.
+- Reject empty or malformed streams deterministically.
+- Keep the Arrow Flight network server/client, SQL planning, predicate
+  pushdown, distributed execution, and gateway direct data access out of
+  scope.
+
+Tracking issue:
+
+- [#44 Add Arrow Flight scan result stream codec](https://github.com/noetl/ehdb/issues/44)
+
+Validation:
+
+- `cargo fmt --all`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 86 Rust tests across unit, integration, and doc-test targets.
+
+This proves the local response side of the future Flight `do_get` path
+while preserving the NoETL gateway and bounded-worker boundaries.

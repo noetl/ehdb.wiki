@@ -134,6 +134,9 @@ system reaches its self-hosting milestone.
   codec that round-trips latest-table scan requests through Flight
   `Ticket` bytes and command `FlightDescriptor` values before any Flight
   server is introduced.
+- `ArrowScanResult` now round-trips local scan outputs through Arrow
+  Flight `FlightData` messages, proving the future result-stream
+  contract without starting a network service.
 
 ## Core Pages
 

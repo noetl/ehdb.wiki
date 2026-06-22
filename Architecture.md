@@ -225,6 +225,14 @@ request payloads fail before execution. The codec does not start a
 Flight server, allocate persistent tenant processes, or authorize the
 gateway to read storage internals directly.
 
+The result stream codec completes the local request/response contract
+for this phase. `ArrowScanResult` encodes schema and batches into Arrow
+Flight `FlightData` messages and decodes them back into validated Arrow
+batches with row counts. Empty or malformed streams fail
+deterministically. This is the shape a future `do_get` implementation
+can return, but no network service, SQL planner, predicate pushdown, or
+distributed executor is introduced by the codec.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence
