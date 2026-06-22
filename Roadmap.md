@@ -106,6 +106,7 @@ Current local reference:
 - Follow-up issue: [#64 Enforce catalog scan grants in Flight reference path](https://github.com/noetl/ehdb/issues/64)
 - Follow-up issue: [#66 Add bounded Flight scan access log policy](https://github.com/noetl/ehdb/issues/66)
 - Follow-up issue: [#68 Add Arrow Flight get_schema scan adapter](https://github.com/noetl/ehdb/issues/68)
+- Follow-up issue: [#70 Enforce bounded Flight scan request concurrency](https://github.com/noetl/ehdb/issues/70)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -154,6 +155,9 @@ Current local reference:
   bounded scan access summaries, excluding tokens, principals,
   tenant/table identifiers, object paths, predicate values, and Arrow
   payloads.
+- Implemented scan methods enforce the local `max_concurrent_requests`
+  budget with fail-fast gRPC `RESOURCE_EXHAUSTED` responses when all
+  request slots are occupied.
 - `LocalArrowFlightServerConfig` validates bind, message-size,
   concurrency, header-token auth, tenant/namespace scan scope, catalog
   scan grant, and access-log policy before any listener exists.
@@ -303,6 +307,7 @@ Current local reference:
 - Follow-up issue: [#64 Enforce catalog scan grants in Flight reference path](https://github.com/noetl/ehdb/issues/64)
 - Follow-up issue: [#66 Add bounded Flight scan access log policy](https://github.com/noetl/ehdb/issues/66)
 - Follow-up issue: [#68 Add Arrow Flight get_schema scan adapter](https://github.com/noetl/ehdb/issues/68)
+- Follow-up issue: [#70 Enforce bounded Flight scan request concurrency](https://github.com/noetl/ehdb/issues/70)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -325,6 +330,10 @@ Current local reference:
   summaries for decoded scan requests; disabled mode emits no summaries.
   Summaries exclude tokens, principals, tenant/table identifiers, object
   paths, predicate values, and Arrow payloads.
+- Implemented scan methods enforce the configured local request budget
+  with fail-fast gRPC `RESOURCE_EXHAUSTED` responses. This remains a
+  local-reference guard, not a scheduler or distributed admission
+  controller.
 - `LocalArrowFlightServerConfig` validates lifecycle guardrails and
   applies message limits, the reference header-token auth policy, and
   tenant/namespace scan scope, catalog scan grant, and access-log

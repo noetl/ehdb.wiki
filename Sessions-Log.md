@@ -1572,3 +1572,44 @@ Coverage snapshot:
 
 This completes the first schema-discovery endpoint for the local Flight
 read path without changing the NoETL gateway/worker/playbook boundary.
+
+## 2026-06-22: Flight Request Concurrency Guard
+
+Implementation branch:
+
+- `kadyapam/ehdb-flight-concurrency-guard`
+
+Design target:
+
+- Enforce `LocalArrowFlightServerConfig::max_concurrent_requests` for
+  implemented local Arrow Flight scan calls.
+- Add a fail-fast semaphore to `LocalArrowFlightServer` and pass the
+  configured request budget when building services from config.
+- Preserve existing constructors by defaulting them to the local
+  reference request budget.
+- Return deterministic gRPC `RESOURCE_EXHAUSTED` when all local request
+  slots are occupied.
+- Cover `get_flight_info`, `get_schema`, and `do_get`.
+- Keep this as a local reference lifecycle guard only: no request queue,
+  scheduler, non-loopback exposure, production IAM, gateway direct
+  reads, SQL planning, predicate pushdown, distributed execution, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#70 Enforce bounded Flight scan request concurrency](https://github.com/noetl/ehdb/issues/70)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 121 Rust tests across unit, integration, and doc-test targets.
+
+This makes the validated local concurrency budget executable without
+introducing a long-lived scheduler or changing the NoETL execution-model
+boundary.

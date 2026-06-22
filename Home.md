@@ -162,6 +162,9 @@ system reaches its self-hosting milestone.
   lifecycle settings, header-token auth contract, tenant/namespace scan
   scope contract, catalog scan grant policy, and access-log policy
   without opening a listener.
+- Implemented scan methods now enforce the configured local
+  `max_concurrent_requests` budget with fail-fast `RESOURCE_EXHAUSTED`
+  responses when all request slots are occupied.
 - `LocalArrowFlightListener` now provides a loopback-only reference
   listener harness with explicit shutdown handling.
 - The loopback client smoke path now proves `get_flight_info` and

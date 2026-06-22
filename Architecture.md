@@ -282,6 +282,13 @@ socket, start a daemon, implement TLS/external identity, schedule
 requests, or emit INFO-level/high-volume access logs. Gateway remains
 the gatekeeper.
 
+The local `max_concurrent_requests` budget is enforced with a fail-fast
+semaphore across implemented scan calls: `get_flight_info`,
+`get_schema`, and `do_get`. If all local request slots are occupied, the
+generated service returns gRPC `RESOURCE_EXHAUSTED`. This is a reference
+lifecycle guard only; it does not introduce a request queue, scheduler,
+distributed admission controller, or persistent tenant process.
+
 `FlightAccessLogPolicy` keeps local scan access logging explicit and
 bounded. `Disabled` emits no scan access summaries. `DebugOnly` emits
 structured `tracing::debug!` summaries for decoded `get_flight_info`,
