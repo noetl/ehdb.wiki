@@ -1311,3 +1311,45 @@ Coverage snapshot:
 
 This verifies the first end-to-end Flight read path over local gRPC
 transport while preserving the NoETL execution-model boundary.
+
+## 2026-06-22: Arrow Flight Auth Header Policy Contract
+
+Implementation branch:
+
+- `kadyapam/ehdb-flight-auth-header-policy`
+
+Design target:
+
+- Extend `FlightAuthPolicy` with a validated header-token mode for the
+  local Arrow Flight reference service.
+- Reject invalid metadata header names, binary metadata headers, empty
+  tokens, oversized tokens, and control-character tokens at config
+  validation time.
+- Enforce request metadata auth on implemented scan methods:
+  `get_flight_info` and `do_get`.
+- Keep default local-reference behavior unauthenticated and loopback
+  only.
+- Prove the policy directly through the generated service trait adapter
+  and over the loopback listener with the Arrow Flight client.
+- Keep this as an auth-boundary contract only: no non-loopback exposure,
+  production TLS/identity, ACL enforcement, gateway direct reads, SQL
+  planning, predicate pushdown, distributed execution, or persistent
+  per-tenant service process.
+
+Tracking issue:
+
+- [#58 Add Arrow Flight auth header policy contract](https://github.com/noetl/ehdb/issues/58)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 106 Rust tests across unit, integration, and doc-test targets.
+
+This gives the local Flight harness an explicit request metadata
+boundary before EHDB grows a production service exposure model.

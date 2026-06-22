@@ -245,34 +245,44 @@ gateway read data directly.
 It provides local `get_flight_info` and `do_get` methods by decoding
 Flight tickets, executing bounded local scans, and encoding results as
 FlightData. This validates service behavior before introducing tonic
-server runtime, ports, authentication, concurrency, or logging policy.
-Gateway remains a gatekeeper and does not touch EHDB storage internals.
+server runtime, ports, request metadata auth, concurrency, or logging
+policy. Gateway remains a gatekeeper and does not touch EHDB storage
+internals.
 
 `LocalArrowFlightServer` is the first generated Arrow Flight service
 trait adapter. It accepts tonic `FlightDescriptor` and `Ticket` requests,
 delegates to `LocalArrowFlightService`, streams `FlightData`, and maps
 EHDB errors to deterministic gRPC statuses. Unsupported Flight methods
 return explicit `UNIMPLEMENTED` statuses. This is still not a bound
-network daemon: port binding, runtime lifecycle, TLS/auth, request
-concurrency, access-log policy, SQL planning, predicate pushdown, and
-distributed execution remain future work. Gateway remains the
-gatekeeper, not a storage reader.
+network daemon: port binding, runtime lifecycle, TLS/external identity,
+request concurrency, access-log policy, SQL planning, predicate
+pushdown, and distributed execution remain future work. Gateway remains
+the gatekeeper, not a storage reader.
 
 `LocalArrowFlightServerConfig` adds the lifecycle guardrail before a
 listener exists. The config records the intended bind address, maximum
 decode/encode message sizes, request-concurrency budget, auth policy,
 and access-log policy. It rejects zero-sized bounds and rejects
 unauthenticated non-loopback binds. Building a service from this config
-applies gRPC message limits to the generated server wrapper, but still
-does not bind a socket, start a daemon, implement TLS/auth, schedule
-requests, or emit access logs. Gateway remains the gatekeeper.
+applies gRPC message limits to the generated server wrapper and passes
+the configured auth policy into implemented scan calls, but still does
+not bind a socket, start a daemon, implement TLS/external identity,
+schedule requests, or emit access logs. Gateway remains the gatekeeper.
+
+The reference `HeaderToken` auth policy is intentionally small. It
+validates a lowercase ASCII metadata header name, rejects binary
+metadata headers, requires a non-empty non-control-character token, and
+returns `UNAUTHENTICATED` for missing or mismatched scan request
+metadata. This is an auth-boundary contract for local harnesses and
+future adapters; it is not production tenant identity, ACL enforcement,
+TLS termination, or permission for gateway direct reads.
 
 `LocalArrowFlightListener` is the first bound reference harness, but it
 is deliberately loopback-only. It binds a configured or ephemeral
 loopback socket, reports the actual local address, serves the generated
 Flight service with configured message limits, and terminates through an
 explicit shutdown future. This is for local reference validation only:
-non-loopback exposure, TLS/auth implementation, request scheduling,
+non-loopback exposure, production TLS/identity, request scheduling,
 gateway integration, SQL planning, predicate pushdown, and distributed
 execution remain future work.
 
@@ -280,8 +290,10 @@ The loopback client smoke path proves the harness over real gRPC
 transport. It starts the local listener, connects an Arrow Flight client,
 calls `get_flight_info` with the existing scan command descriptor,
 follows the returned endpoint ticket with `do_get`, and decodes Arrow
-record batches. It is a local-reference verification path only, not a
-gateway integration or platform exposure boundary.
+record batches. The authenticated smoke variant proves the same path
+with the header-token metadata policy enabled. It is a local-reference
+verification path only, not a gateway integration or platform exposure
+boundary.
 
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the

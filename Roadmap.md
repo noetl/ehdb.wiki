@@ -94,6 +94,7 @@ Current local reference:
 - Follow-up issue: [#52 Add bounded Arrow Flight server lifecycle config](https://github.com/noetl/ehdb/issues/52)
 - Follow-up issue: [#54 Add loopback Arrow Flight listener harness](https://github.com/noetl/ehdb/issues/54)
 - Follow-up issue: [#56 Add loopback Arrow Flight client smoke test](https://github.com/noetl/ehdb/issues/56)
+- Follow-up issue: [#58 Add Arrow Flight auth header policy contract](https://github.com/noetl/ehdb/issues/58)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -129,13 +130,16 @@ Current local reference:
   `do_get` behavior over the scan ticket, info, and result codecs.
 - `LocalArrowFlightServer` implements the generated Arrow Flight service
   trait for scan `get_flight_info` and `do_get`, with deterministic gRPC
-  statuses and no bound network listener.
+  statuses, configured request metadata auth, and no bound network
+  listener.
 - `LocalArrowFlightServerConfig` validates bind, message-size,
-  concurrency, auth, and access-log policy before any listener exists.
+  concurrency, header-token auth, and access-log policy before any
+  listener exists.
 - `LocalArrowFlightListener` binds loopback-only reference listeners and
   shuts them down through an explicit future.
 - The loopback client smoke path validates `get_flight_info` and
-  `do_get` over real tonic/gRPC transport.
+  `do_get` over real tonic/gRPC transport, including the optional
+  header-token auth policy.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -271,6 +275,7 @@ Current local reference:
 - Follow-up issue: [#52 Add bounded Arrow Flight server lifecycle config](https://github.com/noetl/ehdb/issues/52)
 - Follow-up issue: [#54 Add loopback Arrow Flight listener harness](https://github.com/noetl/ehdb/issues/54)
 - Follow-up issue: [#56 Add loopback Arrow Flight client smoke test](https://github.com/noetl/ehdb/issues/56)
+- Follow-up issue: [#58 Add Arrow Flight auth header policy contract](https://github.com/noetl/ehdb/issues/58)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -286,16 +291,20 @@ Current local reference:
   `do_get` paths without opening a network listener.
 - `LocalArrowFlightServer` adapts the local facade to the generated
   Arrow Flight service trait for `get_flight_info` and `do_get`; all
-  other Flight methods return explicit unimplemented statuses.
+  other Flight methods return explicit unimplemented statuses. The
+  implemented scan methods enforce the configured request metadata auth
+  policy.
 - `LocalArrowFlightServerConfig` validates lifecycle guardrails and
-  applies message limits when constructing the generated service wrapper.
+  applies message limits and the reference header-token auth policy when
+  constructing the generated service wrapper.
 - `LocalArrowFlightListener` binds a loopback-only reference listener,
   exposes the actual bound local address, and shuts down through an
   explicit future.
 - The loopback client smoke path uses Arrow Flight client calls over
-  tonic/gRPC transport to validate `get_flight_info` plus `do_get`.
+  tonic/gRPC transport to validate `get_flight_info` plus `do_get`,
+  including the optional header-token auth policy.
 - This remains a local-reference network boundary: no non-loopback
-  exposure, server daemon manager, TLS/auth implementation, request
+  exposure, server daemon manager, production TLS/identity, request
   scheduler, SQL planner, predicate pushdown, distributed execution, or
   gateway direct reads are introduced yet.
 
