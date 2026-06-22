@@ -965,3 +965,47 @@ Benchmark baseline:
 This adds a first local predicate path while keeping SQL planning,
 predicate pushdown, Flight, distributed execution, and gateway reads out
 of scope.
+
+## 2026-06-22: Arrow Scan Service Boundary
+
+Implementation branch:
+
+- `kadyapam/ehdb-arrow-scan-service-boundary`
+
+Design target:
+
+- Add the first Phase 4 service-facing scan API boundary.
+- Create `ehdb-service` with typed latest-table scan request/result
+  structures.
+- Wrap `LocalArrowSnapshotScanner` in `LocalArrowScanService`.
+- Return Arrow schema, batches, and row count from scan results.
+- Preserve projection and equality-filter behavior from the local
+  scanner.
+- Keep Arrow Flight networking, SQL planning, predicate pushdown,
+  distributed execution, and gateway direct data access out of scope.
+
+Tracking issue:
+
+- [#40 Add Arrow scan service API boundary](https://github.com/noetl/ehdb/issues/40)
+
+Validation:
+
+- `cargo fmt --all`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-service --bench local_scan_service`
+
+Coverage snapshot:
+
+- 76 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `local_arrow_scan_service/filter_project_latest_100` | 100 service-boundary latest-snapshot scans with equality filter and two-column projection | ~12.0 ms |
+
+This establishes the service API shape that a future Arrow Flight server
+can expose while keeping data-touch work behind EHDB-owned APIs and out
+of the NoETL gateway.

@@ -209,6 +209,14 @@ verified reads and before projection, initially for UTF-8 and Int64
 columns. This is not predicate pushdown: no object statistics,
 partition pruning, SQL planner, or gateway read path is introduced.
 
+`ehdb-service` introduces the first service-facing read boundary without
+starting a network service. `LocalArrowScanService` accepts a typed
+latest-table scan request, delegates to the local scanner, and returns
+an `ArrowScanResult` containing the Arrow schema, batches, and row
+count. This is the API seam for the future Arrow Flight read path; it is
+not a gateway shortcut, SQL planner, distributed executor, or predicate
+pushdown layer.
+
 Geo placement identifies the provider, region, and optional zone where
 the object currently belongs. Data-gravity shard identifies the
 tenant/workload/data-domain gravity center that should influence

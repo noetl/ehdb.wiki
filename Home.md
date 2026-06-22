@@ -125,6 +125,11 @@ system reaches its self-hosting milestone.
   playbook functionality can be hot-replaced by digest/revision without
   forcing Rust crate semantic-version churn. The local JSONL journal
   preserves those manifests and bindings across restart.
+- `ehdb-service` now defines the first service-facing latest-table scan
+  request/result boundary over the local Arrow scanner. It returns
+  schema, batches, and row count while keeping Arrow Flight networking,
+  SQL planning, distributed execution, and gateway direct reads out of
+  scope.
 
 ## Core Pages
 

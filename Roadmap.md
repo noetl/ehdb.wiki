@@ -85,6 +85,7 @@ Current local reference:
 - Follow-up issue: [#34 Add Arrow IPC table write/read fixture](https://github.com/noetl/ehdb/issues/34)
 - Follow-up issue: [#36 Add Arrow snapshot scan fixture](https://github.com/noetl/ehdb/issues/36)
 - Follow-up issue: [#38 Add Arrow equality filter fixture](https://github.com/noetl/ehdb/issues/38)
+- Follow-up issue: [#40 Add Arrow scan service API boundary](https://github.com/noetl/ehdb/issues/40)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
@@ -105,6 +106,9 @@ Current local reference:
 - The local equality filter fixture applies single-column UTF-8 and
   Int64 equality predicates after verified Arrow decode and before
   projection.
+- `ehdb-service` exposes a local service-facing latest-table scan
+  request/result boundary over the scanner, returning schema, batches,
+  and row count before Arrow Flight networking exists.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -228,6 +232,16 @@ Acceptance:
   Arrow stream.
 - Flight endpoint has bounded logging and avoids high-frequency INFO
   noise.
+
+Current local reference:
+
+- Follow-up issue: [#40 Add Arrow scan service API boundary](https://github.com/noetl/ehdb/issues/40)
+- `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
+  latest-table scan request and `ArrowScanResult` containing schema,
+  batches, and row count.
+- This is a pre-network service boundary: no Arrow Flight server, SQL
+  planner, predicate pushdown, distributed execution, or gateway direct
+  reads are introduced yet.
 
 ## Phase 4.5: RAG And Retrieval Primitives
 
