@@ -80,12 +80,15 @@ Current local reference:
 - Follow-up issue: [#24 Add geo placement and data-gravity shard pointers](https://github.com/noetl/ehdb/issues/24)
 - Follow-up issue: [#26 Add storage placement policy model](https://github.com/noetl/ehdb/issues/26)
 - Follow-up issue: [#28 Add deterministic replication planning model](https://github.com/noetl/ehdb/issues/28)
+- Follow-up issue: [#30 Add durable object replica registry](https://github.com/noetl/ehdb/issues/30)
 - `ObjectRef` carries path, byte length, SHA-256 digest, geo placement,
   and data-gravity shard pointer.
 - `PlacementPolicy` validates exactly one primary, minimum copy count,
   shared data-gravity shard, and no duplicate geo/shard targets.
 - `plan_replication` emits already-satisfied and copy-needed actions
   from current replicas plus placement policy.
+- `ObjectReplicaRegistry` records durable replica inventory and can feed
+  replication planning from replayed EHDB metadata.
 - `ImmutableObjectStore::get_verified` rejects length or digest
   mismatches.
 - Table data paths follow

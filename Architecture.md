@@ -208,6 +208,15 @@ compares the current object and known replicas to the policy and returns
 copy-needed or already-satisfied actions. It does not execute copies;
 future bounded replicator workers can consume the plan behind EHDB APIs.
 
+The object replica registry is the durable metadata source for those
+known replicas. It records object path, byte length, digest, placement,
+and data-gravity shard for each available copy, and rejects conflicting
+metadata for the same object. Registry mutations are replayable through
+the transaction log so local reference state can rebuild replica
+inventory before producing a replication plan. The registry remains
+metadata: actual copy execution belongs to bounded worker/playbook
+steps, never to gateway data-touch logic.
+
 ## Replay Reference Model
 
 The transaction log must be reconstructive, not merely descriptive. A
@@ -227,6 +236,9 @@ Replay-complete mutation domains:
 - System library publish mutations include the full WASM manifest:
   entry export, target, object path, byte length, capabilities, revision,
   and digest.
+- Storage mutations include registered object replica metadata so
+  placement inventory and replication planning can be reconstructed from
+  log replay.
 
 `ehdb-reference` applies replayed transaction records into the local
 catalog, stream, retrieval, and system-library catalogs. It validates

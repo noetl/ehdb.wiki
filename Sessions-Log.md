@@ -673,3 +673,60 @@ Benchmark baseline:
 This gives EHDB a planner-level contract for future bounded replication
 workers while keeping object copy execution out of the gateway and out of
 this reference model.
+
+## 2026-06-22: Durable Object Replica Registry
+
+Implementation branch:
+
+- `kadyapam/ehdb-replica-registry`
+
+Design target:
+
+- Add an EHDB-owned object replica registry so replication plans are
+  derived from durable metadata instead of caller-supplied arrays.
+- Record object path, byte length, digest, placement, and
+  data-gravity shard for each available copy.
+- Reject conflicting digest, length, or shard metadata for the same
+  object.
+- Make replica registration replayable through the transaction log and
+  local reference runtime.
+- Keep copy execution out of the registry. Replication remains a future
+  bounded worker/playbook operation, not gateway behavior.
+
+Tracking issue:
+
+- [#30 Add durable object replica registry](https://github.com/noetl/ehdb/issues/30)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+- `cargo bench -p ehdb-storage --bench local_store`
+- `cargo bench -p ehdb-catalog --bench snapshots`
+- `cargo bench -p ehdb-reference --bench local_runtime`
+- `cargo bench -p ehdb-transaction --bench reference_models`
+
+Coverage snapshot:
+
+- 61 Rust tests across unit, integration, and doc-test targets.
+
+Benchmark baseline:
+
+| Benchmark | Workload | Baseline |
+|---|---|---|
+| `replication_plan_from_registry_1000` | 1000 three-target replication plans from registry state | ~3.82 ms |
+| `replication_plan_1000` | 1000 three-target replication plans | ~2.95 ms |
+| `replica_registry_register_1000` | 1000 object replica registrations | ~1.10 ms |
+| `placement_policy_validate_1000` | 1000 three-target placement policy validations | ~1.17 ms |
+| `catalog_commit_snapshots_1000` | 1000 catalog snapshot commits + latest lookup | ~1.98 ms |
+| `local_object_store/put_get_verified_100` | 100 immutable 4 KiB local object puts + verified reads | ~16.0 ms |
+| `stream_publish_replay_1000` | 1000 stream publishes + full replay | ~635 us |
+| `transaction_append_replay_1000` | 1000 replay-complete transaction appends + full replay | ~1.16 ms |
+| `local_reference_runtime/append_reopen_100` | create stream + 100 projection-validated fsynced transaction appends + reopen + replay | ~509 ms |
+| `local_transaction_jsonl/append_reopen_100` | 100 fsynced replay-complete JSONL appends + reopen + full replay | ~507 ms |
+| `local_stream_jsonl/publish_reopen_100` | 100 fsynced stream publishes + reopen + full replay | ~516 ms |
+
+This makes replica inventory replayable EHDB metadata while keeping
+object-copy execution out of gateway request handling.
