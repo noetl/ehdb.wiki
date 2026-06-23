@@ -390,11 +390,13 @@ Acceptance:
   request payload, assembles context from replayed local retrieval
   state, and returns an encoded result payload for worker/playbook
   tests.
+- `RetrievalContextPayloadExecutorConfig` bounds local request/result
+  payload bytes and rejects oversized payloads deterministically.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query
-  planner, Qdrant/search adapter, production IAM, or distributed query
-  engine.
+  planner, Qdrant/search adapter, production IAM, scheduler, or
+  distributed query engine.
 
 ## Phase 5: NoETL Integration Prototype
 

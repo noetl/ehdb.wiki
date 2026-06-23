@@ -166,6 +166,11 @@ payload, assembles context from replayed local retrieval state, and
 encodes the result payload. This gives worker/playbook tests a complete
 in-process handoff loop without introducing a daemon, network endpoint,
 gateway data path, or persistent tenant process.
+`RetrievalContextPayloadExecutorConfig` adds positive request/result byte
+limits to that local handoff. Oversized request payloads fail before
+decode, and oversized encoded result payloads fail before returning
+bytes. These are local reference guardrails, not a scheduler, quota
+system, or production admission controller.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

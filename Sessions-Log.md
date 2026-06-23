@@ -1905,3 +1905,44 @@ Coverage snapshot:
 
 This gives NoETL RAG context assembly a complete local payload-in /
 payload-out handoff without moving retrieval into a standalone service.
+
+## 2026-06-22: Bounded Local Retrieval Context Payload Execution
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-bounds`
+
+Design target:
+
+- Add `RetrievalContextPayloadExecutorConfig` to `ehdb-service`.
+- Validate positive max request and max result payload byte limits.
+- Keep `LocalRetrievalSearchService::execute_context_payload` on a
+  conservative default config.
+- Add config-aware local payload execution for worker/playbook tests.
+- Reject oversized request payloads before JSON decode.
+- Reject oversized encoded result payloads before returning bytes.
+- Cover default config, invalid config, oversized request payloads,
+  oversized result payloads, and happy-path configured execution.
+- Keep this as an in-process worker/playbook payload guard only: no
+  network API, Arrow Flight retrieval endpoint, prompt template engine,
+  LLM invocation, ANN index, BM25 engine, learned ranker, gateway route,
+  production IAM, retrieval daemon, distributed query engine, gateway
+  direct data path, scheduler, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#86 Add bounded local retrieval context payload execution](https://github.com/noetl/ehdb/issues/86)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 150 Rust tests across unit, integration, and doc-test targets.
+
+This bounds the local RAG payload handoff without making retrieval a
+service or moving data access into the gateway.
