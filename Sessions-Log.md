@@ -2799,6 +2799,39 @@ Coverage snapshot:
 
 - 212 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-23: Arrow Flight Scan Ticket Identifier Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-ticket-identifier-validation`
+
+Design target:
+
+- Revalidate decoded `ScanFlightTicket` tenant, namespace, and table-name
+  identifiers.
+- Validate the same identifiers on encode, Arrow `Ticket`, and
+  command-descriptor paths.
+- Preserve valid scan-ticket round trips.
+- Keep this as local Arrow Flight scan ticket codec validation only: no
+  SQL planner, predicate pushdown, distributed execution, gateway direct
+  reads, non-loopback exposure, production auth/IAM, background
+  processing, or persistent per-tenant service process.
+
+Tracking issue:
+
+- [#134 Validate Arrow Flight scan ticket identifiers during decode](https://github.com/noetl/ehdb/issues/134)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 213 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:

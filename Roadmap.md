@@ -334,7 +334,9 @@ Current local reference:
   batches, and row count.
 - `ScanFlightTicket` round-trips requests through versioned Arrow Flight
   `Ticket` bytes and command descriptors, with unsupported versions and
-  malformed payloads rejected before scan execution.
+  malformed payloads rejected before scan execution; decoded tenant,
+  namespace, and table identifiers are revalidated before
+  execution/handoff.
 - `ArrowScanResult` round-trips through Arrow Flight `FlightData`
   messages, preserving schema and row counts while rejecting empty or
   malformed streams.

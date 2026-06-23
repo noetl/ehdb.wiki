@@ -348,9 +348,11 @@ The Arrow Flight scan ticket codec is the next contract layer. A
 `ScanFlightTicket` wraps a latest-table scan request in a versioned
 payload, round-trips through Arrow Flight `Ticket` bytes, and can produce
 a command `FlightDescriptor`. The version check makes incompatible
-request payloads fail before execution. The codec does not start a
-Flight server, allocate persistent tenant processes, or authorize the
-gateway to read storage internals directly.
+request payloads fail before execution, and identifier validation keeps
+decoded tenant, namespace, and table names inside the same typed
+boundary before ticket bytes are produced or accepted. The codec does
+not start a Flight server, allocate persistent tenant processes, or
+authorize the gateway to read storage internals directly.
 
 The result stream codec completes the local request/response contract
 for this phase. `ArrowScanResult` encodes schema and batches into Arrow
