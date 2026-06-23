@@ -1987,3 +1987,51 @@ Coverage snapshot:
 
 This adds local tenant/namespace guardrails for RAG context payload
 execution without turning them into production authorization.
+
+## 2026-06-22: Redacted Local Retrieval Context Execution Summaries
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-summary`
+
+Design target:
+
+- Add `RetrievalContextPayloadExecutionSummary` to `ehdb-service`.
+- Add `RetrievalContextPayloadExecution` for summary-returning local
+  payload execution APIs.
+- Keep existing byte-returning default, config-aware, and scope-aware
+  execution APIs behavior-compatible by delegating through the summary
+  path.
+- Report request/result byte counts, context block count, total text
+  chars, truncation status, and whether a local scope guard was
+  required.
+- Explicitly exclude tenant IDs, namespace values, query text, chunk
+  text, tokens, vectors, payload bytes, object paths, and principals
+  from the summary.
+- Cover happy path, truncation metadata, scoped execution metadata, and
+  request/result bound propagation.
+- Keep this as redacted metrics/audit metadata for local
+  worker/playbook tests only: no logging sink, network API, Arrow Flight
+  retrieval endpoint, prompt template engine, LLM invocation, ANN index,
+  BM25 engine, learned ranker, gateway route, production IAM, ACL
+  integration, retrieval daemon, distributed query engine, gateway
+  direct data path, scheduler, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#90 Add redacted local retrieval context execution summaries](https://github.com/noetl/ehdb/issues/90)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 157 Rust tests across unit, integration, and doc-test targets.
+
+This gives the local RAG payload handoff a safe summary shape for
+future audit/metrics plumbing without exposing retrieval-sensitive
+content or creating a service boundary.

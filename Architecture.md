@@ -177,6 +177,14 @@ request payloads whose embedded tenant or namespace differs from the
 expected worker/playbook execution scope. This is a correctness fixture,
 not production IAM, ACL integration, gateway authorization, or a policy
 engine.
+`RetrievalContextPayloadExecutionSummary` adds redacted metrics/audit
+metadata for the same local worker/playbook handoff. Summary-returning
+execution APIs report request/result byte counts, context block count,
+total text chars, truncation status, and whether an execution scope was
+required. They deliberately exclude tenant IDs, namespace values, query
+text, chunk text, tokens, embedding vectors, payload bytes, object
+paths, and principals. This is not a logging sink, production policy
+surface, network API, retrieval daemon, or gateway data path.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

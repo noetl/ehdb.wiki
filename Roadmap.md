@@ -395,6 +395,11 @@ Acceptance:
 - `RetrievalContextPayloadScope` optionally guards local payload
   execution by matching decoded request tenant/namespace to the expected
   worker/playbook execution scope.
+- `RetrievalContextPayloadExecutionSummary` reports redacted local
+  execution metadata: request/result byte counts, context block count,
+  total text chars, truncation status, and whether scope was required,
+  while excluding tenant IDs, namespace values, query text, chunk text,
+  tokens, vectors, payload bytes, object paths, and principals.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query
