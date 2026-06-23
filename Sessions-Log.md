@@ -2549,3 +2549,39 @@ Validation:
 Coverage snapshot:
 
 - 191 Rust tests across unit, integration, and doc-test targets.
+
+## 2026-06-23: Stream Subject-Filtered Replay
+
+Implementation branch:
+
+- `kadyapam/ehdb-stream-subject-filtered-replay`
+
+Design target:
+
+- Add subject matching for exact subjects, single-token `*` wildcards,
+  and terminal `>` tail wildcards.
+- Keep misplaced `>` filters from matching unrelated subjects.
+- Add explicit subject-filtered replay for `InMemoryStreamLog`.
+- Add matching delegated subject-filtered replay for
+  `LocalJsonlStreamLog`.
+- Cover exact matching, wildcard matching, cursor behavior, and JSONL
+  reopen behavior.
+- Keep this as local explicit stream-log replay only: no durable subject
+  subscription, scheduler, background stream processing, NATS bridge,
+  network API, gateway route, distributed stream storage, production
+  replication, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#116 Add subject-filtered stream replay](https://github.com/noetl/ehdb/issues/116)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 194 Rust tests across unit, integration, and doc-test targets.

@@ -237,6 +237,9 @@ Current local reference:
   consumer cursors, and rejects corrupt journal entries.
 - Stream logs reject zero max-record retention before creating or
   journaling streams.
+- Stream replay can explicitly filter retained records by subject using
+  exact matches, single-token `*` wildcards, and terminal `>` tail
+  wildcards.
 
 ## Phase 3.75: System WASM Library Registry
 
