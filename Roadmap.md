@@ -422,6 +422,11 @@ Acceptance:
   `RetrievalContextReceiptEventStreamLog` explicitly publish that event
   envelope to caller-supplied local stream logs, requiring caller-owned
   tenant, namespace, stream, mutable log, and transaction id.
+- `RetrievalContextReceiptEventStreamRecord` and
+  `RetrievalContextReceiptEventStreamReadLog` explicitly replay and
+  decode receipt event records from caller-supplied local stream logs,
+  validating stable subject and payload while preserving sequence and
+  transaction id for audit assertions.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query

@@ -217,6 +217,13 @@ event envelope to an EHDB stream log. The caller provides tenant,
 namespace, stream name, mutable stream log, and transaction id; there is
 still no automatic publication, background task, gateway data path, or
 persistent service process.
+`RetrievalContextReceiptEventStreamRecord` and
+`RetrievalContextReceiptEventStreamReadLog` add the matching explicit
+local read path. Worker/playbook audit tests can replay receipt event
+records from caller-supplied local logs, validating the stable subject
+and event payload while preserving stream sequence and transaction id.
+This is not a background consumer, subscription loop, network API,
+gateway data path, or persistent service process.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

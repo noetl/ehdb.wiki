@@ -2346,3 +2346,49 @@ Coverage snapshot:
 This gives worker/playbook tests an explicit path to append redacted
 retrieval receipt events into EHDB streams without making publication
 implicit or gateway-driven.
+
+## 2026-06-23: Retrieval Receipt Event Stream Replay
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-receipt-event-replay`
+
+Design target:
+
+- Add `RetrievalContextReceiptEventStreamRecord`.
+- Add `RetrievalContextReceiptEventStreamReadLog`.
+- Decode receipt event stream records by validating the stable subject
+  `ehdb.retrieval.context.execution.receipt`.
+- Validate payloads through
+  `RetrievalContextPayloadExecutionReceiptEventPayload`.
+- Preserve stream sequence and transaction id for local audit
+  assertions.
+- Replay from caller-supplied `InMemoryStreamLog` and
+  `LocalJsonlStreamLog` instances, including cursor replay.
+- Cover ordered replay, cursor replay, JSONL reopen/replay, wrong
+  subject rejection, and malformed payload rejection.
+- Keep this as explicit local worker/playbook replay only: no
+  background consumer, subscription loop, automatic processing, logging
+  sink, network API, Arrow Flight retrieval endpoint, prompt engine, LLM
+  invocation, ANN index, BM25 engine, learned ranker, gateway route,
+  production IAM, ACL integration, retrieval daemon, distributed query
+  engine, gateway direct data path, scheduler, or persistent per-tenant
+  process.
+
+Tracking issue:
+
+- [#106 Add retrieval receipt event stream replay decoder](https://github.com/noetl/ehdb/issues/106)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 180 Rust tests across unit, integration, and doc-test targets.
+
+This gives local audit tests the matching read side for explicit
+receipt event publication while keeping consumption caller-controlled.
