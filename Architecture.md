@@ -581,7 +581,9 @@ Journaled operations:
 The adapter rebuilds retained records, durable consumer ack state, and
 the next stream sequence on open. Retention is replayed from the journal
 so restart behavior matches the in-memory stream model. Corrupt JSONL
-entries fail open instead of being skipped silently.
+entries fail open instead of being skipped silently. Keep-all retention
+is supported, and bounded max-record retention must be positive before
+any stream is created or journaled.
 
 This is a local developer and test boundary, not the final distributed
 stream log. Production stream replication and any NATS compatibility

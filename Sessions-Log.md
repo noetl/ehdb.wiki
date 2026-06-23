@@ -2515,3 +2515,37 @@ Validation:
 Coverage snapshot:
 
 - 189 Rust tests across unit, integration, and doc-test targets.
+
+## 2026-06-23: Stream Positive Retention Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-stream-positive-retention`
+
+Design target:
+
+- Reject `RetentionPolicy::MaxRecords(0)` at the stream log boundary.
+- Keep in-memory and JSONL stream creation aligned on the same config
+  validation.
+- Reject zero max-record retention before JSONL stream setup writes a
+  journal entry.
+- Preserve keep-all retention and positive bounded retention behavior.
+- Keep this as local stream log validation only: no scheduler,
+  background stream processing, NATS bridge, network API, gateway route,
+  distributed stream storage, production replication, or persistent
+  per-tenant process.
+
+Tracking issue:
+
+- [#114 Reject zero max-record stream retention](https://github.com/noetl/ehdb/issues/114)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 191 Rust tests across unit, integration, and doc-test targets.

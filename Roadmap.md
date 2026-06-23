@@ -235,6 +235,8 @@ Current local reference:
   creation, consumer creation, publish, and ack operations.
 - Local open rebuilds retained records, next sequence, and durable
   consumer cursors, and rejects corrupt journal entries.
+- Stream logs reject zero max-record retention before creating or
+  journaling streams.
 
 ## Phase 3.75: System WASM Library Registry
 
