@@ -200,6 +200,8 @@ Current local reference:
   `TransactionRecord` per append and rebuilds replay state on open.
 - Local open rejects corrupt records, duplicate transaction IDs, and
   sequence gaps instead of silently repairing the log.
+- Local open revalidates transaction envelope and mutation identifiers
+  before accepting persisted records back into ordered replay state.
 - `ehdb-reference` applies replayed `TransactionRecord` values into the
   local reference catalogs and rejects mismatches such as unexpected
   stream sequence values.

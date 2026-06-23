@@ -2693,6 +2693,41 @@ Coverage snapshot:
 
 - 202 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-23: Transaction Journal Identifier Replay Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-transaction-journal-identifier-validation`
+
+Design target:
+
+- Revalidate persisted transaction record transaction ID, tenant, and
+  namespace identifiers during JSONL replay.
+- Revalidate catalog, stream, retrieval, system-library, and storage
+  mutation identifiers before inserting replayed records.
+- Revalidate stream publish subjects in transaction mutations as
+  concrete subjects.
+- Preserve valid JSONL transaction-log replay behavior.
+- Keep this as local transaction-log replay validation only: no
+  consensus engine, background processing, network API, gateway
+  data-touch behavior, production replication, scheduler behavior, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#128 Validate transaction log identifiers during replay](https://github.com/noetl/ehdb/issues/128)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 208 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:
