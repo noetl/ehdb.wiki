@@ -2764,6 +2764,41 @@ Coverage snapshot:
 
 - 210 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-23: Retrieval Context Payload Identifier Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-payload-identifier-validation`
+
+Design target:
+
+- Revalidate decoded `RetrievalContextRequestPayload` identifiers:
+  tenant, namespace, and embedding model.
+- Revalidate decoded `RetrievalContextResultPayload` context-block
+  identifiers: chunk, document, and embedding model.
+- Validate identifiers on encode as well as decode.
+- Preserve valid request/result payload round trips.
+- Keep this as local RAG payload codec validation only: no ANN index,
+  retrieval daemon, RPC protocol, Arrow Flight retrieval endpoint,
+  gateway data-touch behavior, prompt/LLM invocation, background
+  processing, scheduler behavior, or persistent per-tenant service
+  process.
+
+Tracking issue:
+
+- [#132 Validate retrieval context payload identifiers during decode](https://github.com/noetl/ehdb/issues/132)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 212 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:

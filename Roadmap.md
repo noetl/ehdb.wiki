@@ -405,7 +405,8 @@ Acceptance:
   clipped text, score metadata, and total text budget accounting.
 - `RetrievalContextRequestPayload` and `RetrievalContextResultPayload`
   provide versioned local JSON byte codecs for context assembly
-  request/result handoff.
+  request/result handoff, rejecting invalid decoded identifiers before
+  execution or handoff.
 - `LocalRetrievalSearchService::execute_context_payload` decodes a
   request payload, assembles context from replayed local retrieval
   state, and returns an encoded result payload for worker/playbook

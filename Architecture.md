@@ -157,10 +157,11 @@ template rendering, LLM invocation, a network service, gateway route,
 retrieval daemon, or persistent per-tenant process.
 `RetrievalContextRequestPayload` and `RetrievalContextResultPayload`
 wrap context assembly requests/results in explicit versioned JSON byte
-payloads. Malformed JSON and unsupported versions are rejected
-deterministically before execution or handoff. This is a local
-worker/playbook payload boundary, not an RPC protocol, Arrow Flight
-endpoint, gateway route, prompt engine, or production retrieval API.
+payloads. Malformed JSON, unsupported versions, and invalid decoded
+identifiers are rejected deterministically before execution or handoff.
+This is a local worker/playbook payload boundary, not an RPC protocol,
+Arrow Flight endpoint, gateway route, prompt engine, or production
+retrieval API.
 `LocalRetrievalSearchService::execute_context_payload` decodes a request
 payload, assembles context from replayed local retrieval state, and
 encodes the result payload. This gives worker/playbook tests a complete
