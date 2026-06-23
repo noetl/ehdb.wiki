@@ -427,6 +427,10 @@ Acceptance:
   decode receipt event records from caller-supplied local stream logs,
   validating stable subject and payload while preserving sequence and
   transaction id for audit assertions.
+- `RetrievalContextReceiptEventDurableConsumerLog` explicitly creates
+  local durable consumers, replays pending validated receipt events for
+  a consumer, and acks receipt event sequences without a background
+  subscription loop.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query

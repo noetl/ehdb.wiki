@@ -2392,3 +2392,47 @@ Coverage snapshot:
 
 This gives local audit tests the matching read side for explicit
 receipt event publication while keeping consumption caller-controlled.
+
+## 2026-06-23: Retrieval Receipt Event Durable Consumers
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-receipt-event-consumer`
+
+Design target:
+
+- Add `RetrievalContextReceiptEventDurableConsumerLog`.
+- Add explicit target helpers to create durable consumers, replay
+  pending validated receipt events for a consumer, and ack receipt event
+  sequences.
+- Support caller-supplied `InMemoryStreamLog` and `LocalJsonlStreamLog`
+  instances.
+- Keep replay validation on the stable subject
+  `ehdb.retrieval.context.execution.receipt` and receipt event payload.
+- Cover consumer resume/ack behavior, ack rollback rejection, missing
+  consumer rejection, and JSONL reopen cursor behavior.
+- Keep this as explicit local worker/playbook consumer control only: no
+  background consumer, subscription loop, scheduler, automatic
+  processing, logging sink, network API, Arrow Flight retrieval
+  endpoint, prompt engine, LLM invocation, ANN index, BM25 engine,
+  learned ranker, gateway route, production IAM, ACL integration,
+  retrieval daemon, distributed query engine, gateway direct data path,
+  or persistent per-tenant process.
+
+Tracking issue:
+
+- [#108 Add explicit retrieval receipt event durable consumer helpers](https://github.com/noetl/ehdb/issues/108)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 183 Rust tests across unit, integration, and doc-test targets.
+
+This gives local audit tests resumable receipt event consumption while
+keeping cursor advancement under explicit caller control.

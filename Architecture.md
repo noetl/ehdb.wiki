@@ -224,6 +224,12 @@ records from caller-supplied local logs, validating the stable subject
 and event payload while preserving stream sequence and transaction id.
 This is not a background consumer, subscription loop, network API,
 gateway data path, or persistent service process.
+`RetrievalContextReceiptEventDurableConsumerLog` adds caller-controlled
+durable-consumer helpers for receipt event streams: create a consumer,
+replay pending validated receipt events for that consumer, and ack a
+receipt event sequence. The cursor belongs to the local stream log and
+is only advanced by explicit caller action; there is no scheduler,
+subscription loop, gateway data path, or persistent service process.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution
