@@ -267,7 +267,9 @@ System library domains:
   chase semantic version bumps.
 - Local restartability: the `LocalJsonlSystemLibraryCatalog` journal
   persists publish and bind operations, then rebuilds manifests and
-  environment/channel bindings on open.
+  environment/channel bindings on open. Replay revalidates persisted
+  manifest and binding identifiers before rebuilding system-library
+  state.
 
 This model keeps the execution boundary intact. Workers remain atomic
 compute, gateway remains a gatekeeper, and EHDB stores the authoritative

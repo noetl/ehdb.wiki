@@ -2728,6 +2728,42 @@ Coverage snapshot:
 
 - 208 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-23: System Library Journal Identifier Replay Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-system-journal-identifier-validation`
+
+Design target:
+
+- Revalidate persisted system-library publish entries during JSONL
+  replay: library path, revision, digest, object path, and transaction
+  ID.
+- Revalidate persisted system-library bind entries during JSONL replay:
+  tenant, namespace, environment, channel, path, revision, digest, and
+  transaction ID.
+- Preserve valid publish/bind replay behavior and hot-replacement
+  bindings.
+- Keep this as local system-library journal replay validation only: no
+  WASM execution, background processing, network API, gateway
+  data-touch behavior, production replication, scheduler behavior, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#130 Validate system library journal identifiers during replay](https://github.com/noetl/ehdb/issues/130)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 210 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:

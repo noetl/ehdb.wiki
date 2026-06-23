@@ -294,6 +294,8 @@ Current local reference:
   publish and bind operations.
 - Local open rebuilds immutable manifests, environment/channel bindings,
   and hot-replacement state, and rejects corrupt journal entries.
+- Local open revalidates persisted manifest and binding identifiers
+  before rebuilding system-library state.
 
 ## Phase 4: Arrow Flight Read Path
 
