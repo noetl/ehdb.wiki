@@ -242,6 +242,8 @@ Current local reference:
   wildcards.
 - Durable consumer replay can explicitly filter pending records by
   subject after the consumer ack cursor without moving that cursor.
+- Concrete published stream subjects reject wildcard tokens; wildcard
+  selectors live in explicit subject filters used by replay APIs.
 
 ## Phase 3.75: System WASM Library Registry
 

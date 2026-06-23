@@ -2622,3 +2622,42 @@ Validation:
 Coverage snapshot:
 
 - 196 Rust tests across unit, integration, and doc-test targets.
+
+## 2026-06-23: Stream Subject Filter Type
+
+Implementation branch:
+
+- `kadyapam/ehdb-stream-subject-filters`
+
+Design target:
+
+- Keep `Subject` concrete for published stream record subjects.
+- Reject wildcard tokens `*` and `>` in `Subject::new`.
+- Add `SubjectFilter` for replay selectors.
+- Accept exact filters, single-token `*` wildcards, and terminal `>`
+  tail wildcards in `SubjectFilter`.
+- Reject misplaced `>` and partial wildcard tokens in
+  `SubjectFilter::new`.
+- Move filtered replay APIs to `SubjectFilter`.
+- Cover concrete wildcard rejection, valid wildcard filters, invalid
+  filter placement, filtered replay, filtered durable consumer replay,
+  and JSONL reopen behavior.
+- Keep this as local stream log validation and replay only: no durable
+  subject subscription, scheduler, background stream processing, NATS
+  bridge, network API, gateway route, distributed stream storage,
+  production replication, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#120 Separate concrete stream subjects from subject filters](https://github.com/noetl/ehdb/issues/120)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 196 Rust tests across unit, integration, and doc-test targets.
