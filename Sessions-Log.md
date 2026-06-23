@@ -1821,3 +1821,45 @@ Coverage snapshot:
 
 This gives NoETL RAG tests a deterministic local context shape without
 moving retrieval state or data access into the gateway.
+
+## 2026-06-22: Local Retrieval Context Payload Codec
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-codec`
+
+Design target:
+
+- Add versioned `RetrievalContextRequestPayload` and
+  `RetrievalContextResultPayload` wrappers to `ehdb-service`.
+- Encode and decode local retrieval context assembly requests/results
+  as deterministic JSON bytes.
+- Reject malformed JSON and unsupported request/result payload versions
+  before execution or handoff.
+- Derive serialization for `AssembleRetrievalContextRequest`,
+  `RetrievalContextBlock`, and `RetrievalContext`.
+- Cover request payload round-trip, assembled result payload
+  round-trip, malformed payloads, and unsupported versions.
+- Keep this as a local worker/playbook payload boundary only: no
+  network API, Arrow Flight retrieval endpoint, prompt template engine,
+  LLM invocation, ANN index, BM25 engine, learned ranker, gateway route,
+  production IAM, retrieval daemon, distributed query engine, gateway
+  direct data path, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#82 Add local retrieval context payload codec](https://github.com/noetl/ehdb/issues/82)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 143 Rust tests across unit, integration, and doc-test targets.
+
+This gives NoETL RAG context assembly a stable local serialization
+boundary without turning retrieval into a standalone service.

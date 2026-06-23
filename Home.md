@@ -116,8 +116,8 @@ system reaches its self-hosting milestone.
   embedding model.
 - `ehdb-service` now wraps replayed retrieval state with
   `LocalRetrievalSearchService`, returning ranked vector, text, and
-  hybrid chunk hits plus bounded RAG context blocks without exposing raw
-  embedding vectors.
+  hybrid chunk hits plus bounded RAG context blocks and versioned local
+  context payload codecs without exposing raw embedding vectors.
 - `LocalReferenceRuntime` now combines the local JSONL transaction log
   with the replay applier, validating projected reference state before
   durable append and rebuilding that state from replay on reopen.

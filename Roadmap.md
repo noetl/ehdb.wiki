@@ -383,10 +383,14 @@ Acceptance:
 - `AssembleRetrievalContextRequest` builds bounded local RAG context
   blocks from replayed hybrid search hits, preserving citation metadata,
   clipped text, score metadata, and total text budget accounting.
+- `RetrievalContextRequestPayload` and `RetrievalContextResultPayload`
+  provide versioned local JSON byte codecs for context assembly
+  request/result handoff.
 - This remains a local reference fixture: no ANN index, full-text index,
-  retrieval service, prompt template engine, LLM invocation, gateway
-  data path, query planner, Qdrant/search adapter, production IAM, or
-  distributed query engine.
+  retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
+  prompt template engine, LLM invocation, gateway data path, query
+  planner, Qdrant/search adapter, production IAM, or distributed query
+  engine.
 
 ## Phase 5: NoETL Integration Prototype
 
