@@ -403,7 +403,9 @@ Acceptance:
 - `RetrievalContextPayloadExecutionReceiptPayload` provides a versioned
   JSON byte codec for those redacted summaries, giving future
   event-log/audit plumbing a durable receipt shape without event
-  publication or sensitive retrieval content.
+  publication or sensitive retrieval content. Receipt encode/decode
+  validates positive payload byte counts and rejects text chars without
+  context blocks.
 - `RetrievalContextPayloadExecution::encode_receipt_payload` emits that
   receipt directly from a local execution result for worker/playbook
   tests.

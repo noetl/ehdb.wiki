@@ -2124,3 +2124,48 @@ Coverage snapshot:
 This lets a local retrieval context execution return result bytes and
 receipt bytes from one execution object while preserving the redacted
 receipt boundary.
+
+## 2026-06-22: Retrieval Context Receipt Summary Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-receipt-validation`
+
+Design target:
+
+- Add `RetrievalContextPayloadExecutionSummary::validate`.
+- Require positive request and result payload byte counts in receipt
+  summaries.
+- Reject non-zero total text chars when context block count is zero.
+- Apply summary validation during
+  `RetrievalContextPayloadExecutionReceiptPayload::encode` and
+  `decode`.
+- Keep execution-produced receipts and helper-produced receipts
+  behavior-compatible.
+- Cover valid empty-context receipts, invalid counter combinations,
+  decode-time validation, and helper-produced receipt compatibility.
+- Keep this as local receipt contract hardening only: no event
+  publication, stream mutation, logging sink, network API, Arrow Flight
+  retrieval endpoint, prompt engine, LLM invocation, ANN index, BM25
+  engine, learned ranker, gateway route, production IAM, ACL
+  integration, retrieval daemon, distributed query engine, gateway
+  direct data path, scheduler, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#96 Validate retrieval context execution receipt summaries](https://github.com/noetl/ehdb/issues/96)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 165 Rust tests across unit, integration, and doc-test targets.
+
+This prevents malformed hand-built receipt summaries from becoming
+durable fixtures while preserving the redacted local worker/playbook
+receipt boundary.
