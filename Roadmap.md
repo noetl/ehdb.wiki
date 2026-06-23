@@ -246,6 +246,8 @@ Current local reference:
   selectors live in explicit subject filters used by replay APIs.
 - Concrete stream subjects and subject filters reject empty
   dot-delimited tokens.
+- JSONL stream replay revalidates persisted record subjects before
+  rebuilding retained stream state.
 
 ## Phase 3.75: System WASM Library Registry
 

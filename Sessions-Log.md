@@ -2623,6 +2623,41 @@ Coverage snapshot:
 
 - 196 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-23: Stream Journal Subject Replay Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-stream-journal-subject-validation`
+
+Design target:
+
+- Validate `StreamRecord.subject` before inserting replayed journal
+  records.
+- Reject persisted publish entries with wildcard concrete subjects on
+  JSONL reopen.
+- Reject persisted publish entries with empty-token concrete subjects on
+  JSONL reopen.
+- Preserve valid JSONL replay behavior.
+- Keep this as local stream journal replay validation only: no durable
+  subject subscription, scheduler, background stream processing, NATS
+  bridge, network API, gateway route, distributed stream storage,
+  production replication, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#124 Validate stream record subjects during journal replay](https://github.com/noetl/ehdb/issues/124)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 198 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:
