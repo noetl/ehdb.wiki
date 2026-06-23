@@ -213,7 +213,9 @@ retrieval service, or carrying result payload/context bytes.
 `RetrievalContextReceiptEventStreamTarget` can build the local stream
 configuration and explicitly create the receipt event stream with
 caller-selected retention. Setup is caller-driven, and publishing does
-not auto-create streams.
+not auto-create streams. Convenience helpers create keep-all streams or
+positive bounded-retention streams; zero bounded retention is rejected
+before touching the stream log.
 `RetrievalContextReceiptEventStreamTarget` and
 `RetrievalContextReceiptEventStreamLog` define the explicit local
 publisher contract for worker/playbook code that chooses to append that

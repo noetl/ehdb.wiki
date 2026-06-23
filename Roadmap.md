@@ -421,6 +421,9 @@ Acceptance:
 - `RetrievalContextReceiptEventStreamTarget` explicitly builds and
   creates the receipt event stream with caller-selected retention;
   publish helpers do not auto-create streams.
+- Keep-all and positive bounded-retention setup helpers make receipt
+  event stream retention explicit; zero bounded retention is rejected
+  before stream creation.
 - `RetrievalContextReceiptEventStreamTarget` and
   `RetrievalContextReceiptEventStreamLog` explicitly publish that event
   envelope to caller-supplied local stream logs, requiring caller-owned

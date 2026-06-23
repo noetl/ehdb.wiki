@@ -2478,3 +2478,40 @@ Coverage snapshot:
 
 This gives worker/playbook tests an explicit setup step for receipt
 event streams before publication.
+
+## 2026-06-23: Retrieval Receipt Event Stream Retention Setup
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-receipt-stream-retention`
+
+Design target:
+
+- Add `create_keep_all_stream` to
+  `RetrievalContextReceiptEventStreamTarget`.
+- Add `create_bounded_stream` to
+  `RetrievalContextReceiptEventStreamTarget`.
+- Reject zero bounded retention before touching the stream log.
+- Cover bounded retention replay behavior, zero-bound rejection, and
+  JSONL bounded stream reopen behavior.
+- Keep this as explicit local worker/playbook stream setup only: no
+  auto-create-on-publish, scheduler, automatic processing, logging
+  sink, network API, Arrow Flight retrieval endpoint, prompt engine, LLM
+  invocation, ANN index, BM25 engine, learned ranker, gateway route,
+  production IAM, ACL integration, retrieval daemon, distributed query
+  engine, gateway direct data path, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#112 Add bounded retrieval receipt event stream setup helper](https://github.com/noetl/ehdb/issues/112)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 189 Rust tests across unit, integration, and doc-test targets.
