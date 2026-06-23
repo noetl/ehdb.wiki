@@ -185,6 +185,12 @@ required. They deliberately exclude tenant IDs, namespace values, query
 text, chunk text, tokens, embedding vectors, payload bytes, object
 paths, and principals. This is not a logging sink, production policy
 surface, network API, retrieval daemon, or gateway data path.
+`RetrievalContextPayloadExecutionReceiptPayload` wraps that redacted
+summary in a versioned JSON byte codec. The receipt is the local durable
+shape future event-log/audit plumbing can store or route while still
+excluding retrieval-sensitive content. It does not publish an event,
+write a stream record, emit logs, open a network API, or create a
+retrieval service.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

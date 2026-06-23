@@ -400,6 +400,10 @@ Acceptance:
   total text chars, truncation status, and whether scope was required,
   while excluding tenant IDs, namespace values, query text, chunk text,
   tokens, vectors, payload bytes, object paths, and principals.
+- `RetrievalContextPayloadExecutionReceiptPayload` provides a versioned
+  JSON byte codec for those redacted summaries, giving future
+  event-log/audit plumbing a durable receipt shape without event
+  publication or sensitive retrieval content.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query

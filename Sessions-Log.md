@@ -2035,3 +2035,49 @@ Coverage snapshot:
 This gives the local RAG payload handoff a safe summary shape for
 future audit/metrics plumbing without exposing retrieval-sensitive
 content or creating a service boundary.
+
+## 2026-06-22: Redacted Retrieval Context Execution Receipt Codec
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-receipt`
+
+Design target:
+
+- Add `RETRIEVAL_CONTEXT_EXECUTION_RECEIPT_VERSION`.
+- Add `RetrievalContextPayloadExecutionReceiptPayload` to wrap
+  `RetrievalContextPayloadExecutionSummary` in a versioned JSON byte
+  codec.
+- Derive serialization for the redacted summary only.
+- Reject malformed receipt JSON and unsupported receipt versions
+  deterministically.
+- Prove encoded receipts exclude tenant IDs, namespace values, query
+  text, chunk text, tokens, vectors, payload bytes, object paths, and
+  principals.
+- Keep existing retrieval context payload executor behavior unchanged.
+- Keep this as a durable receipt shape for future event-log/audit
+  plumbing only: no event publication, stream mutation, logging sink,
+  network API, Arrow Flight retrieval endpoint, prompt engine, LLM
+  invocation, ANN index, BM25 engine, learned ranker, gateway route,
+  production IAM, ACL integration, retrieval daemon, distributed query
+  engine, gateway direct data path, scheduler, or persistent per-tenant
+  process.
+
+Tracking issue:
+
+- [#92 Add redacted retrieval context execution receipt codec](https://github.com/noetl/ehdb/issues/92)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 160 Rust tests across unit, integration, and doc-test targets.
+
+This makes the local RAG payload summary durable and replay-friendly
+without turning it into logging, event publication, or a service
+boundary.
