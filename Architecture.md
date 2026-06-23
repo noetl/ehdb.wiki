@@ -210,6 +210,13 @@ receipt bytes in a versioned JSON event envelope with the stable subject
 stream/audit plumbing a local stream-ready payload shape without
 publishing to streams, logging, opening a network API, creating a
 retrieval service, or carrying result payload/context bytes.
+`RetrievalContextReceiptEventStreamTarget` and
+`RetrievalContextReceiptEventStreamLog` define the explicit local
+publisher contract for worker/playbook code that chooses to append that
+event envelope to an EHDB stream log. The caller provides tenant,
+namespace, stream name, mutable stream log, and transaction id; there is
+still no automatic publication, background task, gateway data path, or
+persistent service process.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

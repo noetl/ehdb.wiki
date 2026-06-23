@@ -418,6 +418,10 @@ Acceptance:
   `ehdb.retrieval.context.execution.receipt`, giving future stream/audit
   plumbing a local payload shape without automatic publication or
   result/context bytes.
+- `RetrievalContextReceiptEventStreamTarget` and
+  `RetrievalContextReceiptEventStreamLog` explicitly publish that event
+  envelope to caller-supplied local stream logs, requiring caller-owned
+  tenant, namespace, stream, mutable log, and transaction id.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query

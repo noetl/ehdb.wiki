@@ -2302,3 +2302,47 @@ Coverage snapshot:
 
 This gives future EHDB stream/audit plumbing a stable local payload
 shape while keeping publication under explicit worker/playbook control.
+
+## 2026-06-23: Retrieval Receipt Event Stream Publisher
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-receipt-event-publisher`
+
+Design target:
+
+- Add `RetrievalContextReceiptEventStreamTarget`.
+- Add `RetrievalContextReceiptEventStreamLog`.
+- Implement explicit local publisher support for `InMemoryStreamLog`
+  and `LocalJsonlStreamLog`.
+- Publish only caller-supplied validated receipt event payloads to the
+  stable subject `ehdb.retrieval.context.execution.receipt`.
+- Require caller-owned tenant, namespace, stream name, mutable stream
+  log, and transaction id.
+- Cover in-memory publish/replay, JSONL persist/reopen/replay, missing
+  stream errors, and malformed artifact rejection.
+- Keep this as explicit local worker/playbook publication only: no
+  automatic stream publication, background task, logging sink, network
+  API, Arrow Flight retrieval endpoint, prompt engine, LLM invocation,
+  ANN index, BM25 engine, learned ranker, gateway route, production IAM,
+  ACL integration, retrieval daemon, distributed query engine, gateway
+  direct data path, scheduler, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#104 Add explicit retrieval receipt event stream publisher](https://github.com/noetl/ehdb/issues/104)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 177 Rust tests across unit, integration, and doc-test targets.
+
+This gives worker/playbook tests an explicit path to append redacted
+retrieval receipt events into EHDB streams without making publication
+implicit or gateway-driven.
