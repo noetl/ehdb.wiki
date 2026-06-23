@@ -161,6 +161,11 @@ payloads. Malformed JSON and unsupported versions are rejected
 deterministically before execution or handoff. This is a local
 worker/playbook payload boundary, not an RPC protocol, Arrow Flight
 endpoint, gateway route, prompt engine, or production retrieval API.
+`LocalRetrievalSearchService::execute_context_payload` decodes a request
+payload, assembles context from replayed local retrieval state, and
+encodes the result payload. This gives worker/playbook tests a complete
+in-process handoff loop without introducing a daemon, network endpoint,
+gateway data path, or persistent tenant process.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

@@ -386,6 +386,10 @@ Acceptance:
 - `RetrievalContextRequestPayload` and `RetrievalContextResultPayload`
   provide versioned local JSON byte codecs for context assembly
   request/result handoff.
+- `LocalRetrievalSearchService::execute_context_payload` decodes a
+  request payload, assembles context from replayed local retrieval
+  state, and returns an encoded result payload for worker/playbook
+  tests.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query

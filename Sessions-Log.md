@@ -1863,3 +1863,45 @@ Coverage snapshot:
 
 This gives NoETL RAG context assembly a stable local serialization
 boundary without turning retrieval into a standalone service.
+
+## 2026-06-22: Local Retrieval Context Payload Executor
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-executor`
+
+Design target:
+
+- Add `LocalRetrievalSearchService::execute_context_payload`.
+- Decode versioned retrieval context request payload bytes.
+- Assemble context from replayed `LocalReferenceRuntime` retrieval
+  state using the existing local context assembly boundary.
+- Encode the assembled context as a versioned result payload.
+- Propagate malformed payload, unsupported version, and invalid
+  search/budget errors deterministically.
+- Cover happy-path payload execution, malformed request payloads,
+  unsupported request versions, invalid assembly inputs, and empty
+  result payloads.
+- Keep this as an in-process worker/playbook payload executor only: no
+  network API, Arrow Flight retrieval endpoint, prompt template engine,
+  LLM invocation, ANN index, BM25 engine, learned ranker, gateway route,
+  production IAM, retrieval daemon, distributed query engine, gateway
+  direct data path, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#84 Add local retrieval context payload executor](https://github.com/noetl/ehdb/issues/84)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 146 Rust tests across unit, integration, and doc-test targets.
+
+This gives NoETL RAG context assembly a complete local payload-in /
+payload-out handoff without moving retrieval into a standalone service.
