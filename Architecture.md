@@ -171,6 +171,12 @@ limits to that local handoff. Oversized request payloads fail before
 decode, and oversized encoded result payloads fail before returning
 bytes. These are local reference guardrails, not a scheduler, quota
 system, or production admission controller.
+`RetrievalContextPayloadScope` adds an optional local tenant/namespace
+guard before context assembly. The scope-aware executor rejects decoded
+request payloads whose embedded tenant or namespace differs from the
+expected worker/playbook execution scope. This is a correctness fixture,
+not production IAM, ACL integration, gateway authorization, or a policy
+engine.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

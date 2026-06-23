@@ -392,11 +392,14 @@ Acceptance:
   tests.
 - `RetrievalContextPayloadExecutorConfig` bounds local request/result
   payload bytes and rejects oversized payloads deterministically.
+- `RetrievalContextPayloadScope` optionally guards local payload
+  execution by matching decoded request tenant/namespace to the expected
+  worker/playbook execution scope.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query
-  planner, Qdrant/search adapter, production IAM, scheduler, or
-  distributed query engine.
+  planner, Qdrant/search adapter, production IAM, ACL engine,
+  scheduler, or distributed query engine.
 
 ## Phase 5: NoETL Integration Prototype
 

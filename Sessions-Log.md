@@ -1946,3 +1946,44 @@ Coverage snapshot:
 
 This bounds the local RAG payload handoff without making retrieval a
 service or moving data access into the gateway.
+
+## 2026-06-22: Local Retrieval Context Payload Scope Guard
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-scope`
+
+Design target:
+
+- Add `RetrievalContextPayloadScope` to `ehdb-service`.
+- Validate decoded context assembly requests against an expected tenant
+  and namespace before context assembly.
+- Add `LocalRetrievalSearchService::execute_context_payload_with_scope`
+  that composes existing byte bounds with the local scope check.
+- Keep default and config-aware payload execution unchanged.
+- Cover matching scope, tenant mismatch, namespace mismatch, malformed
+  payload propagation, and oversized request propagation.
+- Keep this as an in-process worker/playbook correctness guard only: no
+  production IAM, policy engine, ACL integration, network API, Arrow
+  Flight retrieval endpoint, prompt template engine, LLM invocation,
+  ANN index, BM25 engine, learned ranker, gateway route, retrieval
+  daemon, distributed query engine, gateway direct data path, scheduler,
+  or persistent per-tenant process.
+
+Tracking issue:
+
+- [#88 Add local retrieval context payload scope guard](https://github.com/noetl/ehdb/issues/88)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 153 Rust tests across unit, integration, and doc-test targets.
+
+This adds local tenant/namespace guardrails for RAG context payload
+execution without turning them into production authorization.
