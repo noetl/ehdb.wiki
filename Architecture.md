@@ -204,6 +204,12 @@ payload byte limit that artifact helpers enforce before returning.
 Artifact validation decodes and validates the receipt, rejects empty
 payload arrays, and verifies the receipt summary result byte count
 matches the actual result payload length.
+`RetrievalContextPayloadExecutionReceiptEventPayload` wraps validated
+receipt bytes in a versioned JSON event envelope with the stable subject
+`ehdb.retrieval.context.execution.receipt`. This gives future EHDB
+stream/audit plumbing a local stream-ready payload shape without
+publishing to streams, logging, opening a network API, creating a
+retrieval service, or carrying result payload/context bytes.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

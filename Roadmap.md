@@ -413,6 +413,11 @@ Acceptance:
   bytes together with bounded redacted receipt payload bytes for local
   worker/playbook handoff tests, and validates receipt/result
   consistency before callers treat the artifact pair as coherent.
+- `RetrievalContextPayloadExecutionReceiptEventPayload` wraps validated
+  receipt bytes in a versioned JSON event envelope with stable subject
+  `ehdb.retrieval.context.execution.receipt`, giving future stream/audit
+  plumbing a local payload shape without automatic publication or
+  result/context bytes.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query

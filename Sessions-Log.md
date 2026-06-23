@@ -2258,3 +2258,47 @@ Coverage snapshot:
 
 This makes the local result+receipt artifact pair self-checking before
 future audit/event plumbing treats it as a coherent handoff.
+
+## 2026-06-23: Retrieval Context Receipt Event Payload
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-receipt-event`
+
+Design target:
+
+- Add `RetrievalContextPayloadExecutionReceiptEventPayload`.
+- Add the stable subject
+  `ehdb.retrieval.context.execution.receipt`.
+- Encode and decode a versioned JSON event envelope containing only
+  validated redacted receipt bytes.
+- Build event payloads from validated
+  `RetrievalContextPayloadExecutionArtifacts`.
+- Reject empty receipt payloads, malformed receipts, and unsupported
+  event envelope versions.
+- Preserve the redaction boundary by excluding result payload/context
+  bytes from the event envelope.
+- Keep this as local stream-ready payload modeling only: no automatic
+  stream publication, stream mutation, logging sink, network API, Arrow
+  Flight retrieval endpoint, prompt engine, LLM invocation, ANN index,
+  BM25 engine, learned ranker, gateway route, production IAM, ACL
+  integration, retrieval daemon, distributed query engine, gateway
+  direct data path, scheduler, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#102 Add retrieval context receipt stream event payload](https://github.com/noetl/ehdb/issues/102)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 174 Rust tests across unit, integration, and doc-test targets.
+
+This gives future EHDB stream/audit plumbing a stable local payload
+shape while keeping publication under explicit worker/playbook control.
