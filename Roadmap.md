@@ -411,7 +411,8 @@ Acceptance:
   tests.
 - `RetrievalContextPayloadExecutionArtifacts` returns result payload
   bytes together with bounded redacted receipt payload bytes for local
-  worker/playbook handoff tests.
+  worker/playbook handoff tests, and validates receipt/result
+  consistency before callers treat the artifact pair as coherent.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query

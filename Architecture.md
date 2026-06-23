@@ -201,6 +201,9 @@ duplicating wrapper construction or widening the data boundary.
 artifact shape for that handoff: result payload bytes plus redacted
 receipt payload bytes. The executor config now includes a receipt
 payload byte limit that artifact helpers enforce before returning.
+Artifact validation decodes and validates the receipt, rejects empty
+payload arrays, and verifies the receipt summary result byte count
+matches the actual result payload length.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

@@ -2214,3 +2214,47 @@ Coverage snapshot:
 This gives local worker/playbook tests one bounded artifact object for
 result bytes and redacted receipt bytes without publishing events or
 opening a service boundary.
+
+## 2026-06-23: Retrieval Context Execution Artifact Consistency
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-artifact-validation`
+
+Design target:
+
+- Add `RetrievalContextPayloadExecutionArtifacts::receipt_summary`.
+- Add `RetrievalContextPayloadExecutionArtifacts::validate`.
+- Decode and validate the redacted receipt payload through the existing
+  receipt codec.
+- Reject empty result payload bytes and empty receipt payload bytes.
+- Reject artifacts whose receipt summary result byte count does not
+  match the actual result payload length.
+- Ensure artifact helpers return artifacts that pass consistency
+  validation.
+- Cover valid helper artifacts, malformed receipts, empty payloads, and
+  result-length mismatches.
+- Keep this as local artifact contract hardening only: no event
+  publication, stream mutation, logging sink, network API, Arrow Flight
+  retrieval endpoint, prompt engine, LLM invocation, ANN index, BM25
+  engine, learned ranker, gateway route, production IAM, ACL
+  integration, retrieval daemon, distributed query engine, gateway
+  direct data path, scheduler, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#100 Validate retrieval context execution artifact consistency](https://github.com/noetl/ehdb/issues/100)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 171 Rust tests across unit, integration, and doc-test targets.
+
+This makes the local result+receipt artifact pair self-checking before
+future audit/event plumbing treats it as a coherent handoff.
