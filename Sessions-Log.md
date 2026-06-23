@@ -1693,3 +1693,45 @@ Coverage snapshot:
 This gives NoETL a stable local RAG lookup boundary for future
 worker/playbook integration while preserving the gateway/worker/playbook
 execution model.
+
+## 2026-06-22: Local Retrieval Text Search Boundary
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-text-service`
+
+Design target:
+
+- Add typed `TextSearch` and `TextSearchHit` boundaries to
+  `ehdb-retrieval`.
+- Validate non-empty queries and positive limits.
+- Scope exact case-insensitive substring matching by tenant and
+  namespace.
+- Rank by match count with deterministic document/ordinal/chunk tie
+  ordering.
+- Add `SearchTextChunksRequest`, `SearchTextChunksHit`, and
+  `LocalRetrievalSearchService::search_text` in `ehdb-service`.
+- Cover local catalog search, replayed-state service search, limits,
+  empty results, and validation propagation.
+- Keep this as an in-process reference boundary only: no full-text
+  index, BM25 engine, network service, gateway route, production IAM,
+  external search adapter, distributed query engine, retrieval daemon,
+  or persistent per-tenant process.
+
+Tracking issue:
+
+- [#76 Add local retrieval text search service boundary](https://github.com/noetl/ehdb/issues/76)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 130 Rust tests across unit, integration, and doc-test targets.
+
+This complements exact vector lookup with text retrieval semantics while
+keeping the first RAG service surface local and worker/playbook-shaped.

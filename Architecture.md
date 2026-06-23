@@ -137,6 +137,11 @@ document identity, text, checksum, model, dimensions, and score while
 excluding raw embedding vectors from the response. This is the shape a
 future worker/playbook step can call; it is not a gateway route,
 networked retrieval API, persistent service, or tenant-side process.
+The same service now accepts `SearchTextChunksRequest` values for exact
+case-insensitive local substring matching, returning chunk hits with
+match counts and deterministic ordering. This remains a correctness
+fixture, not a full-text index, BM25 engine, external search adapter, or
+distributed search service.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution
@@ -420,6 +425,8 @@ Replay-complete mutation domains:
   not add a new durable index log or sidecar service.
 - Local retrieval service search reads replayed runtime state in process;
   it does not add network serving or gateway data-touch behavior.
+- Local text search is derived from replayed chunk text and does not add
+  a side index, search daemon, or external adapter.
 - System library publish mutations include the full WASM manifest:
   entry export, target, object path, byte length, capabilities, revision,
   and digest.
