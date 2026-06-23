@@ -2661,3 +2661,38 @@ Validation:
 Coverage snapshot:
 
 - 196 Rust tests across unit, integration, and doc-test targets.
+
+## 2026-06-23: Stream Non-Empty Subject Tokens
+
+Implementation branch:
+
+- `kadyapam/ehdb-stream-nonempty-subject-tokens`
+
+Design target:
+
+- Reject leading, trailing, and double-dot empty tokens in
+  `Subject::new`.
+- Reject leading, trailing, and double-dot empty tokens in
+  `SubjectFilter::new`.
+- Preserve valid concrete subjects and valid exact/wildcard filters.
+- Cover concrete subject rejection, subject filter rejection, valid
+  exact/wildcard filters, and filtered replay behavior.
+- Keep this as local stream log validation only: no durable subject
+  subscription, scheduler, background stream processing, NATS bridge,
+  network API, gateway route, distributed stream storage, production
+  replication, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#122 Reject empty stream subject tokens](https://github.com/noetl/ehdb/issues/122)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 196 Rust tests across unit, integration, and doc-test targets.

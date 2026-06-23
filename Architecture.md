@@ -584,11 +584,12 @@ so restart behavior matches the in-memory stream model. Corrupt JSONL
 entries fail open instead of being skipped silently. Keep-all retention
 is supported, and bounded max-record retention must be positive before
 any stream is created or journaled. Published stream records use
-concrete `Subject` values that reject wildcard tokens; replay uses
-`SubjectFilter` values for exact matches, single-token `*` wildcards,
-and terminal `>` tail wildcards. Durable consumer replay can use the
-same filters over records pending after the consumer ack cursor without
-moving that cursor.
+concrete `Subject` values that reject wildcard tokens and empty
+dot-delimited tokens; replay uses `SubjectFilter` values for exact
+matches, single-token `*` wildcards, and terminal `>` tail wildcards.
+Subject filters also reject empty tokens. Durable consumer replay can
+use the same filters over records pending after the consumer ack cursor
+without moving that cursor.
 
 This is a local developer and test boundary, not the final distributed
 stream log. Production stream replication and any NATS compatibility
