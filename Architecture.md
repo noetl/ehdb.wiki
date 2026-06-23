@@ -142,6 +142,12 @@ case-insensitive local substring matching, returning chunk hits with
 match counts and deterministic ordering. This remains a correctness
 fixture, not a full-text index, BM25 engine, external search adapter, or
 distributed search service.
+`SearchHybridChunksRequest` combines exact cosine similarity and exact
+text match counts with caller-provided non-negative weights, producing a
+deterministic local score over model-scoped embeddings and replayed
+chunk text. This proves hybrid RAG semantics without adding a query
+planner, vector ANN index, full-text engine, gateway route, or
+distributed retrieval service.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution
@@ -427,6 +433,8 @@ Replay-complete mutation domains:
   it does not add network serving or gateway data-touch behavior.
 - Local text search is derived from replayed chunk text and does not add
   a side index, search daemon, or external adapter.
+- Local hybrid search is a weighted score over replayed embeddings and
+  chunk text; it does not add a planner, side index, or service process.
 - System library publish mutations include the full WASM manifest:
   entry export, target, object path, byte length, capabilities, revision,
   and digest.

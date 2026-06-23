@@ -115,8 +115,8 @@ system reaches its self-hosting milestone.
   over registered chunk embeddings, scoped by tenant, namespace, and
   embedding model.
 - `ehdb-service` now wraps replayed retrieval state with
-  `LocalRetrievalSearchService`, returning ranked vector and text chunk
-  hits without exposing raw embedding vectors.
+  `LocalRetrievalSearchService`, returning ranked vector, text, and
+  hybrid chunk hits without exposing raw embedding vectors.
 - `LocalReferenceRuntime` now combines the local JSONL transaction log
   with the replay applier, validating projected reference state before
   durable append and rebuilding that state from replay on reopen.

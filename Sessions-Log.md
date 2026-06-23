@@ -1735,3 +1735,46 @@ Coverage snapshot:
 
 This complements exact vector lookup with text retrieval semantics while
 keeping the first RAG service surface local and worker/playbook-shaped.
+
+## 2026-06-22: Local Hybrid Retrieval Search Boundary
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-hybrid-search`
+
+Design target:
+
+- Add typed `HybridSearch` and `HybridSearchHit` boundaries to
+  `ehdb-retrieval`.
+- Validate vector query, text query, positive limit, finite
+  non-negative weights, and at least one positive weight.
+- Scope candidates by tenant, namespace, embedding model, and vector
+  dimension.
+- Combine exact cosine similarity and exact text match counts with
+  caller-provided weights.
+- Add `SearchHybridChunksRequest`, `SearchHybridChunksHit`, and
+  `LocalRetrievalSearchService::search_hybrid` in `ehdb-service`.
+- Cover local catalog search, replayed-state service search, limits,
+  empty results, deterministic ordering, and validation propagation.
+- Keep this as an in-process reference boundary only: no ANN index,
+  full-text index, BM25 engine, query planner, network service, gateway
+  route, production IAM, external Qdrant/search adapter, distributed
+  query engine, retrieval daemon, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#78 Add local hybrid retrieval search boundary](https://github.com/noetl/ehdb/issues/78)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 135 Rust tests across unit, integration, and doc-test targets.
+
+This gives the local RAG surface a deterministic hybrid scoring fixture
+without changing the NoETL execution-model boundary.

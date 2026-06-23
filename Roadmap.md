@@ -377,9 +377,12 @@ Acceptance:
 - `SearchTextChunksRequest` adds exact local text matching with
   tenant/namespace scoping, match counts, deterministic ordering, and
   validation.
+- `SearchHybridChunksRequest` adds weighted exact hybrid scoring over
+  vector cosine similarity and text match counts, scoped by tenant,
+  namespace, and embedding model.
 - This remains a local reference fixture: no ANN index, full-text index,
-  retrieval service, gateway data path, Qdrant/search adapter,
-  production IAM, or distributed query engine.
+  retrieval service, gateway data path, query planner,
+  Qdrant/search adapter, production IAM, or distributed query engine.
 
 ## Phase 5: NoETL Integration Prototype
 
