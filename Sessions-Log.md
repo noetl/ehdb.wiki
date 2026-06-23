@@ -1778,3 +1778,46 @@ Coverage snapshot:
 
 This gives the local RAG surface a deterministic hybrid scoring fixture
 without changing the NoETL execution-model boundary.
+
+## 2026-06-22: Local Retrieval Context Assembly Boundary
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-assembly`
+
+Design target:
+
+- Add `AssembleRetrievalContextRequest`, `RetrievalContextBlock`, and
+  `RetrievalContext` to `ehdb-service`.
+- Build context blocks from the existing replayed local hybrid search
+  path, preserving ordering and score metadata.
+- Enforce positive hit limits through hybrid search plus positive
+  per-block and total text budgets at context assembly.
+- Return chunk id, document id, ordinal, checksum, model id,
+  dimensions, vector score, text match count, combined score, clipped
+  text, original text length, and truncation metadata.
+- Cover ordered assembly, budget clipping, empty results, validation,
+  and tenant/namespace scoping.
+- Keep this as an in-process worker/playbook-shaped boundary only: no
+  ANN index, BM25 engine, learned ranker, prompt template engine, LLM
+  invocation, network service, gateway route, production IAM, external
+  search adapter, distributed query engine, retrieval daemon, gateway
+  direct data path, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#80 Add local retrieval context assembly boundary](https://github.com/noetl/ehdb/issues/80)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 139 Rust tests across unit, integration, and doc-test targets.
+
+This gives NoETL RAG tests a deterministic local context shape without
+moving retrieval state or data access into the gateway.

@@ -380,9 +380,13 @@ Acceptance:
 - `SearchHybridChunksRequest` adds weighted exact hybrid scoring over
   vector cosine similarity and text match counts, scoped by tenant,
   namespace, and embedding model.
+- `AssembleRetrievalContextRequest` builds bounded local RAG context
+  blocks from replayed hybrid search hits, preserving citation metadata,
+  clipped text, score metadata, and total text budget accounting.
 - This remains a local reference fixture: no ANN index, full-text index,
-  retrieval service, gateway data path, query planner,
-  Qdrant/search adapter, production IAM, or distributed query engine.
+  retrieval service, prompt template engine, LLM invocation, gateway
+  data path, query planner, Qdrant/search adapter, production IAM, or
+  distributed query engine.
 
 ## Phase 5: NoETL Integration Prototype
 

@@ -148,6 +148,13 @@ deterministic local score over model-scoped embeddings and replayed
 chunk text. This proves hybrid RAG semantics without adding a query
 planner, vector ANN index, full-text engine, gateway route, or
 distributed retrieval service.
+`AssembleRetrievalContextRequest` builds on the hybrid search boundary
+to assemble bounded `RetrievalContextBlock` values with chunk identity,
+document identity, ordinal, checksum, score metadata, clipped text, and
+total text budget accounting. This gives NoETL workers/playbooks a
+deterministic local context shape for RAG tests without adding prompt
+template rendering, LLM invocation, a network service, gateway route,
+retrieval daemon, or persistent per-tenant process.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution
