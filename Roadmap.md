@@ -248,6 +248,9 @@ Current local reference:
   dot-delimited tokens.
 - JSONL stream replay revalidates persisted record subjects before
   rebuilding retained stream state.
+- JSONL stream replay revalidates persisted stream coordinates,
+  consumer names, and stream record transaction IDs before applying
+  journal entries.
 
 ## Phase 3.75: System WASM Library Registry
 

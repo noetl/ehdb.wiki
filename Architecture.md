@@ -591,7 +591,9 @@ Subject filters also reject empty tokens. Durable consumer replay can
 use the same filters over records pending after the consumer ack cursor
 without moving that cursor.
 JSONL replay revalidates persisted stream record subjects before
-rebuilding state.
+rebuilding state. It also revalidates persisted stream coordinates,
+consumer names, and stream record transaction IDs before applying
+journal entries.
 
 This is a local developer and test boundary, not the final distributed
 stream log. Production stream replication and any NATS compatibility

@@ -2658,6 +2658,41 @@ Coverage snapshot:
 
 - 198 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-23: Stream Journal Identifier Replay Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-stream-journal-identifier-validation`
+
+Design target:
+
+- Revalidate persisted stream config tenant, namespace, and stream
+  identifiers during JSONL replay.
+- Revalidate create-consumer, publish, and ack tenant/namespace/stream
+  coordinates before applying journal entries.
+- Revalidate persisted consumer names and stream record transaction IDs
+  before rebuilding consumer cursor or retained-record state.
+- Preserve valid JSONL replay behavior.
+- Keep this as local stream journal replay validation only: no durable
+  subject subscription, scheduler, background stream processing, NATS
+  bridge, network API, gateway route, distributed stream storage,
+  production replication, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#126 Validate stream journal identifiers during replay](https://github.com/noetl/ehdb/issues/126)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 202 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:
