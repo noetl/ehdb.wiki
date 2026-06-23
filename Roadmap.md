@@ -404,6 +404,9 @@ Acceptance:
   JSON byte codec for those redacted summaries, giving future
   event-log/audit plumbing a durable receipt shape without event
   publication or sensitive retrieval content.
+- `RetrievalContextPayloadExecution::encode_receipt_payload` emits that
+  receipt directly from a local execution result for worker/playbook
+  tests.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query

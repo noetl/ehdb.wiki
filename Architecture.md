@@ -191,6 +191,10 @@ shape future event-log/audit plumbing can store or route while still
 excluding retrieval-sensitive content. It does not publish an event,
 write a stream record, emit logs, open a network API, or create a
 retrieval service.
+`RetrievalContextPayloadExecution::encode_receipt_payload` keeps that
+receipt emission attached to the local execution result, so
+worker/playbook tests can return result bytes and receipt bytes without
+duplicating wrapper construction or widening the data boundary.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

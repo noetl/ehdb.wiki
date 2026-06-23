@@ -2081,3 +2081,46 @@ Coverage snapshot:
 This makes the local RAG payload summary durable and replay-friendly
 without turning it into logging, event publication, or a service
 boundary.
+
+## 2026-06-22: Local Retrieval Context Execution Receipt Helper
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-receipt-helper`
+
+Design target:
+
+- Add `RetrievalContextPayloadExecution::encode_receipt_payload`.
+- Produce versioned `RetrievalContextPayloadExecutionReceiptPayload`
+  bytes directly from the redacted execution summary.
+- Keep existing executor and receipt codec behavior unchanged.
+- Prove helper-produced receipts decode to the same summary returned by
+  execution.
+- Prove helper-produced receipt bytes exclude tenant IDs, namespace
+  values, query text, chunk text, tokens, vectors, payload bytes, object
+  paths, and principals.
+- Keep this as local worker/playbook helper wiring only: no event
+  publication, stream mutation, logging sink, network API, Arrow Flight
+  retrieval endpoint, prompt engine, LLM invocation, ANN index, BM25
+  engine, learned ranker, gateway route, production IAM, ACL
+  integration, retrieval daemon, distributed query engine, gateway
+  direct data path, scheduler, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#94 Add local retrieval context execution receipt helper](https://github.com/noetl/ehdb/issues/94)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 162 Rust tests across unit, integration, and doc-test targets.
+
+This lets a local retrieval context execution return result bytes and
+receipt bytes from one execution object while preserving the redacted
+receipt boundary.
