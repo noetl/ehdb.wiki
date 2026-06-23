@@ -210,6 +210,10 @@ receipt bytes in a versioned JSON event envelope with the stable subject
 stream/audit plumbing a local stream-ready payload shape without
 publishing to streams, logging, opening a network API, creating a
 retrieval service, or carrying result payload/context bytes.
+`RetrievalContextReceiptEventStreamTarget` can build the local stream
+configuration and explicitly create the receipt event stream with
+caller-selected retention. Setup is caller-driven, and publishing does
+not auto-create streams.
 `RetrievalContextReceiptEventStreamTarget` and
 `RetrievalContextReceiptEventStreamLog` define the explicit local
 publisher contract for worker/playbook code that chooses to append that

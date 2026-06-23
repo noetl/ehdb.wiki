@@ -2436,3 +2436,45 @@ Coverage snapshot:
 
 This gives local audit tests resumable receipt event consumption while
 keeping cursor advancement under explicit caller control.
+
+## 2026-06-23: Retrieval Receipt Event Stream Setup
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-receipt-stream-setup`
+
+Design target:
+
+- Add explicit stream setup helpers to
+  `RetrievalContextReceiptEventStreamTarget`.
+- Build `StreamConfig` from target tenant, namespace, stream, and
+  caller-selected retention policy.
+- Create receipt event streams through caller-supplied
+  `InMemoryStreamLog` and `LocalJsonlStreamLog` instances.
+- Keep setup explicit: publish helpers do not auto-create streams.
+- Cover setup plus publish/replay, duplicate stream rejection, and JSONL
+  stream persistence after reopen.
+- Keep this as explicit local worker/playbook stream setup only: no
+  auto-create-on-publish, scheduler, automatic processing, logging
+  sink, network API, Arrow Flight retrieval endpoint, prompt engine, LLM
+  invocation, ANN index, BM25 engine, learned ranker, gateway route,
+  production IAM, ACL integration, retrieval daemon, distributed query
+  engine, gateway direct data path, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#110 Add explicit retrieval receipt event stream setup helpers](https://github.com/noetl/ehdb/issues/110)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 186 Rust tests across unit, integration, and doc-test targets.
+
+This gives worker/playbook tests an explicit setup step for receipt
+event streams before publication.

@@ -418,6 +418,9 @@ Acceptance:
   `ehdb.retrieval.context.execution.receipt`, giving future stream/audit
   plumbing a local payload shape without automatic publication or
   result/context bytes.
+- `RetrievalContextReceiptEventStreamTarget` explicitly builds and
+  creates the receipt event stream with caller-selected retention;
+  publish helpers do not auto-create streams.
 - `RetrievalContextReceiptEventStreamTarget` and
   `RetrievalContextReceiptEventStreamLog` explicitly publish that event
   envelope to caller-supplied local stream logs, requiring caller-owned
