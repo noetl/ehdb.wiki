@@ -240,6 +240,8 @@ Current local reference:
 - Stream replay can explicitly filter retained records by subject using
   exact matches, single-token `*` wildcards, and terminal `>` tail
   wildcards.
+- Durable consumer replay can explicitly filter pending records by
+  subject after the consumer ack cursor without moving that cursor.
 
 ## Phase 3.75: System WASM Library Registry
 

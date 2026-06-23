@@ -585,7 +585,8 @@ entries fail open instead of being skipped silently. Keep-all retention
 is supported, and bounded max-record retention must be positive before
 any stream is created or journaled. Replay can be filtered by subject
 using exact matches, single-token `*` wildcards, and terminal `>` tail
-wildcards.
+wildcards. Durable consumer replay can use the same filters over records
+pending after the consumer ack cursor without moving that cursor.
 
 This is a local developer and test boundary, not the final distributed
 stream log. Production stream replication and any NATS compatibility

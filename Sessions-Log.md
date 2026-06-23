@@ -2585,3 +2585,40 @@ Validation:
 Coverage snapshot:
 
 - 194 Rust tests across unit, integration, and doc-test targets.
+
+## 2026-06-23: Stream Filtered Durable Consumer Replay
+
+Implementation branch:
+
+- `kadyapam/ehdb-stream-filtered-consumer-replay`
+
+Design target:
+
+- Add explicit subject-filtered durable consumer replay for
+  `InMemoryStreamLog`.
+- Add matching delegated subject-filtered durable consumer replay for
+  `LocalJsonlStreamLog`.
+- Filter records pending after the durable consumer ack cursor without
+  moving that cursor.
+- Preserve missing consumer `EhdbError::NotFound` behavior.
+- Cover wildcard filtering, cursor behavior, missing consumers, and
+  JSONL reopen behavior.
+- Keep this as local explicit stream-log replay only: no durable subject
+  subscription, scheduler, background stream processing, NATS bridge,
+  network API, gateway route, distributed stream storage, production
+  replication, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#118 Add subject-filtered durable consumer replay](https://github.com/noetl/ehdb/issues/118)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 196 Rust tests across unit, integration, and doc-test targets.
