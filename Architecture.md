@@ -197,6 +197,10 @@ context blocks.
 receipt emission attached to the local execution result, so
 worker/playbook tests can return result bytes and receipt bytes without
 duplicating wrapper construction or widening the data boundary.
+`RetrievalContextPayloadExecutionArtifacts` adds the bounded local
+artifact shape for that handoff: result payload bytes plus redacted
+receipt payload bytes. The executor config now includes a receipt
+payload byte limit that artifact helpers enforce before returning.
 
 The goal is to replace a permanent Qdrant dependency with EHDB-native
 retrieval primitives that preserve NoETL tenant, lineage, and execution

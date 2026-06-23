@@ -409,6 +409,9 @@ Acceptance:
 - `RetrievalContextPayloadExecution::encode_receipt_payload` emits that
   receipt directly from a local execution result for worker/playbook
   tests.
+- `RetrievalContextPayloadExecutionArtifacts` returns result payload
+  bytes together with bounded redacted receipt payload bytes for local
+  worker/playbook handoff tests.
 - This remains a local reference fixture: no ANN index, full-text index,
   retrieval service, RPC protocol, Arrow Flight retrieval endpoint,
   prompt template engine, LLM invocation, gateway data path, query

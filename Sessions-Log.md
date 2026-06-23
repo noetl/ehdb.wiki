@@ -2169,3 +2169,48 @@ Coverage snapshot:
 This prevents malformed hand-built receipt summaries from becoming
 durable fixtures while preserving the redacted local worker/playbook
 receipt boundary.
+
+## 2026-06-23: Bounded Retrieval Context Execution Artifacts
+
+Implementation branch:
+
+- `kadyapam/ehdb-retrieval-context-artifacts`
+
+Design target:
+
+- Add `DEFAULT_RETRIEVAL_CONTEXT_MAX_RECEIPT_PAYLOAD_BYTES`.
+- Add `max_receipt_payload_bytes` to
+  `RetrievalContextPayloadExecutorConfig` with positive validation.
+- Add `RetrievalContextPayloadExecutionArtifacts` carrying result
+  payload bytes and redacted receipt payload bytes.
+- Add artifact helpers for default, configured, and scope-aware local
+  retrieval context payload execution.
+- Keep existing byte-returning, summary-returning, scope, and receipt
+  APIs behavior-compatible.
+- Cover default config, invalid receipt limit, happy-path artifact
+  emission, scoped artifact emission, and oversized receipt rejection.
+- Keep this as a local worker/playbook handoff shape only: no event
+  publication, stream mutation, logging sink, network API, Arrow Flight
+  retrieval endpoint, prompt engine, LLM invocation, ANN index, BM25
+  engine, learned ranker, gateway route, production IAM, ACL
+  integration, retrieval daemon, distributed query engine, gateway
+  direct data path, scheduler, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#98 Add bounded retrieval context execution artifacts](https://github.com/noetl/ehdb/issues/98)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 168 Rust tests across unit, integration, and doc-test targets.
+
+This gives local worker/playbook tests one bounded artifact object for
+result bytes and redacted receipt bytes without publishing events or
+opening a service boundary.
