@@ -3105,6 +3105,40 @@ Coverage snapshot:
 
 - 221 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-24: Arrow Flight Scan Info Byte Count
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-info-byte-count`
+
+Design target:
+
+- Require positive `total_bytes` metadata in local scan `FlightInfo`
+  validation.
+- Reject zero byte-count metadata while preserving negative byte-count
+  rejection.
+- Preserve valid locally produced `FlightInfo` fixtures.
+- Keep this as local Arrow Flight scan `FlightInfo` fixture validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#152 Validate Arrow Flight scan info byte-count metadata](https://github.com/noetl/ehdb/issues/152)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 222 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:
