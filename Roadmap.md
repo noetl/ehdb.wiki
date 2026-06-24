@@ -344,8 +344,8 @@ Current local reference:
 - `ArrowScanResult` can produce and validate a single-endpoint ordered
   `FlightInfo` fixture from a scan ticket and result, including
   decodable schema IPC metadata, descriptor/ticket request consistency,
-  positive byte-count metadata, result/ticket consistency, and a
-  pre-network endpoint envelope.
+  positive byte-count metadata, result/ticket consistency, expected
+  ticket validation, and a pre-network endpoint envelope.
 - `LocalArrowFlightService` executes local `get_flight_info`,
   `get_schema`, and `do_get` paths without opening a network listener.
 - `LocalArrowFlightServer` adapts the local facade to the generated
@@ -369,9 +369,10 @@ Current local reference:
   exposes the actual bound local address, and shuts down through an
   explicit future.
 - The loopback client smoke path uses Arrow Flight client calls over
-  tonic/gRPC transport to validate `get_schema`, `get_flight_info`, and
-  `do_get`, including the optional header-token auth, tenant/namespace
-  scan scope, and catalog scan grant policies.
+  tonic/gRPC transport to validate `get_schema`, expected-ticket
+  `get_flight_info` validation, and `do_get`, including the optional
+  header-token auth, tenant/namespace scan scope, and catalog scan grant
+  policies.
 - This remains a local-reference network boundary: no non-loopback
   exposure, server daemon manager, production TLS/identity, request
   scheduler, SQL planner, predicate pushdown, distributed execution, or
