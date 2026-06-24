@@ -3039,6 +3039,39 @@ Coverage snapshot:
 
 - 219 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-24: Arrow Flight Scan Info Schema Metadata
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-info-schema-metadata`
+
+Design target:
+
+- Require non-empty schema IPC bytes in the local scan `FlightInfo`
+  validator.
+- Reject missing or empty schema metadata.
+- Preserve valid locally produced `FlightInfo` fixtures.
+- Keep this as local Arrow Flight scan `FlightInfo` fixture validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#148 Validate Arrow Flight scan info schema metadata](https://github.com/noetl/ehdb/issues/148)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 220 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:
