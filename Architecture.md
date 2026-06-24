@@ -360,11 +360,12 @@ The result stream codec completes the local request/response contract
 for this phase. `ArrowScanResult` encodes schema and batches into Arrow
 Flight `FlightData` messages and decodes them back into validated Arrow
 batches with row counts. Produced streams carry an EHDB scan-result
-stream version marker, and decode rejects empty streams, missing
-markers, unsupported markers, or malformed Arrow streams
-deterministically. This is the shape a future `do_get` implementation
-can return, but no network service, SQL planner, predicate pushdown, or
-distributed executor is introduced by the codec.
+stream version marker on the first message and keep later message
+metadata empty. Decode rejects empty streams, missing markers,
+unsupported markers, unexpected later metadata, or malformed Arrow
+streams deterministically. This is the shape a future `do_get`
+implementation can return, but no network service, SQL planner,
+predicate pushdown, or distributed executor is introduced by the codec.
 
 The pre-network `FlightInfo` fixture adds the discovery metadata shape.
 Given a `ScanFlightTicket` and an `ArrowScanResult`, EHDB can produce

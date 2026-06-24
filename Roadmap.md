@@ -339,7 +339,8 @@ Current local reference:
   are revalidated before execution/handoff.
 - `ArrowScanResult` round-trips through Arrow Flight `FlightData`
   messages, preserving schema and row counts while rejecting empty,
-  missing-version, unsupported-version, or malformed streams.
+  missing-version, unsupported-version, extra-metadata, or malformed
+  streams.
 - `ArrowScanResult` can produce a single-endpoint ordered `FlightInfo`
   fixture from a scan ticket and result.
 - `LocalArrowFlightService` executes local `get_flight_info`,
