@@ -340,7 +340,8 @@ Current local reference:
 - `ArrowScanResult` round-trips through Arrow Flight `FlightData`
   messages, preserving schema and row counts while rejecting empty,
   missing-version, unsupported-version, extra-metadata, or malformed
-  streams.
+  streams; receiver-side validation can compare returned data against
+  `FlightInfo` schema, row count, and byte-count metadata.
 - `ArrowScanResult` can produce and validate a single-endpoint ordered
   `FlightInfo` fixture from a scan ticket and result, including
   decodable schema IPC metadata, descriptor/ticket request consistency,
@@ -372,8 +373,9 @@ Current local reference:
 - The loopback client smoke path uses Arrow Flight client calls over
   tonic/gRPC transport to validate `get_schema`, expected-ticket
   `get_flight_info` validation, schema-response consistency, and
-  `do_get`, including the optional header-token auth, tenant/namespace
-  scan scope, and catalog scan grant policies.
+  `do_get` data/`FlightInfo` consistency, including the optional
+  header-token auth, tenant/namespace scan scope, and catalog scan grant
+  policies.
 - This remains a local-reference network boundary: no non-loopback
   exposure, server daemon manager, production TLS/identity, request
   scheduler, SQL planner, predicate pushdown, distributed execution, or

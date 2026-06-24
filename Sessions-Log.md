@@ -3247,6 +3247,40 @@ Coverage snapshot:
 
 - 225 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-24: Arrow Flight Scan Data Info Consistency
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-data-info-consistency`
+
+Design target:
+
+- Add receiver-side scan data validation against returned `FlightInfo`.
+- Accept matching `FlightData` streams and `FlightInfo` metadata.
+- Reject row-count, byte-count, and schema mismatches.
+- Validate decoded loopback client data against returned `FlightInfo`
+  before treating batches as coherent scan output.
+- Keep this as local Arrow Flight scan result receiver-side validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#160 Validate Arrow Flight scan data against FlightInfo](https://github.com/noetl/ehdb/issues/160)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 226 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:

@@ -366,6 +366,9 @@ unsupported markers, unexpected later metadata, or malformed Arrow
 streams deterministically. This is the shape a future `do_get`
 implementation can return, but no network service, SQL planner,
 predicate pushdown, or distributed executor is introduced by the codec.
+Receiver-side validation can also check a returned `FlightData` stream
+against `FlightInfo` schema, row count, and encoded byte-count metadata
+before accepting decoded batches.
 
 The pre-network `FlightInfo` fixture adds the discovery metadata shape.
 Given a `ScanFlightTicket` and an `ArrowScanResult`, EHDB can produce
@@ -473,11 +476,13 @@ transport. It starts the local listener, connects an Arrow Flight client,
 calls `get_schema` and `get_flight_info` with the existing scan command
 descriptor, validates returned `FlightInfo` against the expected scan
 ticket and the schema returned by `get_schema`, follows the returned
-endpoint ticket with `do_get`, and decodes Arrow record batches. The
-authenticated smoke variant proves the same path with the header-token
-metadata policy enabled, and the scoped smoke variant proves
-tenant/namespace metadata over the same transport. The grant-enforced
-smoke variant proves replayed catalog scan grants
+endpoint ticket with `do_get`, decodes Arrow record batches, and
+validates decoded data against the returned `FlightInfo` row count,
+schema, and encoded byte count. The authenticated smoke variant proves
+the same path with the header-token metadata policy enabled, and the
+scoped smoke variant proves tenant/namespace metadata over the same
+transport. The grant-enforced smoke variant proves replayed catalog scan
+grants
 through `x-ehdb-principal` metadata. It is a local-reference
 verification path only, not a gateway integration or platform exposure
 boundary.
