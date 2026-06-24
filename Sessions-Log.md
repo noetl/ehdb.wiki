@@ -2970,6 +2970,40 @@ Coverage snapshot:
 
 - 217 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-24: Arrow Flight Scan Info Descriptor-Ticket Consistency
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-info-ticket-consistency`
+
+Design target:
+
+- Decode scan `FlightInfo` command descriptors and endpoint tickets in
+  the local validator.
+- Reject a valid command descriptor paired with a valid but different
+  endpoint ticket.
+- Preserve valid locally produced `FlightInfo` fixtures.
+- Keep this as local Arrow Flight scan `FlightInfo` fixture validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#144 Validate Arrow Flight scan info descriptor-ticket consistency](https://github.com/noetl/ehdb/issues/144)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 218 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:
