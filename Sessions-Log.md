@@ -2935,6 +2935,41 @@ Coverage snapshot:
 
 - 216 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-24: Arrow Flight Scan Info Fixture Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-info-fixture-validation`
+
+Design target:
+
+- Add a local validator for EHDB-produced scan `FlightInfo` fixtures.
+- Accept valid locally produced scan `FlightInfo`.
+- Reject unsupported `FlightInfo` app metadata.
+- Reject unordered scan `FlightInfo`.
+- Reject negative record or byte counts.
+- Reject missing endpoint tickets and multiple endpoints.
+- Keep this as local Arrow Flight scan `FlightInfo` fixture validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#142 Validate Arrow Flight scan info fixture metadata](https://github.com/noetl/ehdb/issues/142)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 217 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:

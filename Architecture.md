@@ -370,10 +370,12 @@ predicate pushdown, or distributed executor is introduced by the codec.
 The pre-network `FlightInfo` fixture adds the discovery metadata shape.
 Given a `ScanFlightTicket` and an `ArrowScanResult`, EHDB can produce
 schema IPC bytes, a command descriptor, one endpoint ticket, ordered
-result metadata, total record count, and encoded byte count. This is the
-shape a future `get_flight_info` endpoint can return. It still does not
-start a network server, allocate persistent tenant processes, or let the
-gateway read data directly.
+result metadata, total record count, and encoded byte count. A local
+validator accepts that fixture shape and rejects unsupported fixture
+metadata, unordered results, negative counts, missing endpoint tickets,
+or multiple endpoints. This is the shape a future `get_flight_info`
+endpoint can return. It still does not start a network server, allocate
+persistent tenant processes, or let the gateway read data directly.
 
 `LocalArrowFlightService` is the in-process facade over those contracts.
 It provides local `get_flight_info`, `get_schema`, and `do_get` methods

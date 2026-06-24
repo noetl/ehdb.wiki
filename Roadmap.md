@@ -341,8 +341,8 @@ Current local reference:
   messages, preserving schema and row counts while rejecting empty,
   missing-version, unsupported-version, extra-metadata, or malformed
   streams.
-- `ArrowScanResult` can produce a single-endpoint ordered `FlightInfo`
-  fixture from a scan ticket and result.
+- `ArrowScanResult` can produce and validate a single-endpoint ordered
+  `FlightInfo` fixture from a scan ticket and result.
 - `LocalArrowFlightService` executes local `get_flight_info`,
   `get_schema`, and `do_get` paths without opening a network listener.
 - `LocalArrowFlightServer` adapts the local facade to the generated
