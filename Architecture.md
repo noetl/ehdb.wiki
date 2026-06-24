@@ -375,11 +375,12 @@ validator accepts that fixture shape and rejects unsupported fixture
 metadata, missing or malformed schema IPC bytes, unordered results,
 negative record counts, non-positive byte counts, missing endpoint
 tickets, multiple endpoints, or descriptor/ticket request mismatches.
-This is the shape a future `get_flight_info` endpoint can return, but
-the local endpoint envelope stays pre-network: no locations, expiration,
-or endpoint app metadata. It still does not start a network server,
-allocate persistent tenant processes, or let the gateway read data
-directly.
+Produced fixtures are also checked against the result schema, row count,
+encoded byte count, and expected scan ticket. This is the shape a future
+`get_flight_info` endpoint can return, but the local endpoint envelope
+stays pre-network: no locations, expiration, or endpoint app metadata.
+It still does not start a network server, allocate persistent tenant
+processes, or let the gateway read data directly.
 
 `LocalArrowFlightService` is the in-process facade over those contracts.
 It provides local `get_flight_info`, `get_schema`, and `do_get` methods
