@@ -343,8 +343,8 @@ Current local reference:
   streams.
 - `ArrowScanResult` can produce and validate a single-endpoint ordered
   `FlightInfo` fixture from a scan ticket and result, including
-  schema metadata, descriptor/ticket request consistency, and a
-  pre-network endpoint envelope.
+  decodable schema IPC metadata, descriptor/ticket request consistency,
+  and a pre-network endpoint envelope.
 - `LocalArrowFlightService` executes local `get_flight_info`,
   `get_schema`, and `do_get` paths without opening a network listener.
 - `LocalArrowFlightServer` adapts the local facade to the generated
