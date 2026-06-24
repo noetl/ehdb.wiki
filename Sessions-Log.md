@@ -2866,6 +2866,41 @@ Coverage snapshot:
 
 - 214 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-24: Arrow Flight Scan Result Stream Metadata Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-result-stream-metadata`
+
+Design target:
+
+- Mark locally produced `ArrowScanResult` `FlightData` streams with an
+  EHDB scan-result stream version.
+- Reject empty streams before Arrow decode.
+- Reject missing result-stream metadata before Arrow decode.
+- Reject unsupported result-stream metadata before Arrow decode.
+- Preserve valid result stream round trips, including projected schemas.
+- Keep this as local Arrow Flight scan result stream codec validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#138 Validate Arrow Flight scan result stream metadata during decode](https://github.com/noetl/ehdb/issues/138)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 215 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:

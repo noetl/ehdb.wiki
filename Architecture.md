@@ -359,7 +359,9 @@ processes, or authorize the gateway to read storage internals directly.
 The result stream codec completes the local request/response contract
 for this phase. `ArrowScanResult` encodes schema and batches into Arrow
 Flight `FlightData` messages and decodes them back into validated Arrow
-batches with row counts. Empty or malformed streams fail
+batches with row counts. Produced streams carry an EHDB scan-result
+stream version marker, and decode rejects empty streams, missing
+markers, unsupported markers, or malformed Arrow streams
 deterministically. This is the shape a future `do_get` implementation
 can return, but no network service, SQL planner, predicate pushdown, or
 distributed executor is introduced by the codec.

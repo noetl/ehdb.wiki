@@ -338,8 +338,8 @@ Current local reference:
   namespace, table, projection-column, and predicate-column identifiers
   are revalidated before execution/handoff.
 - `ArrowScanResult` round-trips through Arrow Flight `FlightData`
-  messages, preserving schema and row counts while rejecting empty or
-  malformed streams.
+  messages, preserving schema and row counts while rejecting empty,
+  missing-version, unsupported-version, or malformed streams.
 - `ArrowScanResult` can produce a single-endpoint ordered `FlightInfo`
   fixture from a scan ticket and result.
 - `LocalArrowFlightService` executes local `get_flight_info`,
