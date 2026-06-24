@@ -3210,6 +3210,43 @@ Coverage snapshot:
 
 - 224 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-24: Arrow Flight Scan Info Schema Response
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-info-schema-response`
+
+Design target:
+
+- Add receiver-side scan `FlightInfo` schema validation on
+  `ScanFlightTicket`.
+- Accept returned scan `FlightInfo` whose schema metadata matches the
+  expected Arrow schema.
+- Reject well-formed scan `FlightInfo` whose schema metadata differs
+  from the expected schema.
+- Validate `get_schema` and `get_flight_info` schema consistency in the
+  loopback client smoke path before following the endpoint ticket.
+- Keep this as local Arrow Flight scan `FlightInfo` receiver-side
+  validation only: no Flight protocol expansion, distributed execution,
+  SQL planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#158 Validate Arrow Flight scan info schema response consistency](https://github.com/noetl/ehdb/issues/158)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 225 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:
