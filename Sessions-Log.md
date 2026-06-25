@@ -2913,6 +2913,43 @@ Coverage snapshot:
 
 - 237 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Retrieval Receipt Event Payload Canonical Encoding
+
+Implementation branch:
+
+- `kadyapam/ehdb-canonical-retrieval-receipt-event-payload-encoding`
+
+Design target:
+
+- Require local retrieval context execution receipt event payload bytes
+  to match the canonical EHDB encoding produced by
+  `RetrievalContextPayloadExecutionReceiptEventPayload::encode`.
+- Reject pretty-printed or otherwise non-canonical event JSON bytes
+  before replay decode, publisher helper use, or consumer handoff.
+- Preserve valid event payload round trips from execution artifacts.
+- Keep nested receipt payload bytes on the existing strict canonical
+  receipt decoder.
+- Keep this as local retrieval context receipt event payload
+  byte-contract validation only: no stream publication behavior changes,
+  network API, gateway route, prompt engine, LLM invocation, retrieval
+  daemon, distributed search service, production IAM, background
+  processing, or persistent per-tenant service process.
+
+Tracking issue:
+
+- [#198 Require canonical retrieval receipt event payload encoding](https://github.com/noetl/ehdb/issues/198)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 238 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Retrieval Context Payload Unknown Field Rejection
 
 Implementation branch:
