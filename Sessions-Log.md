@@ -2977,6 +2977,43 @@ Coverage snapshot:
 
 - 247 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: System Library Metadata Unknown Field Decode Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-system-library-metadata-fields`
+
+Design target:
+
+- Reject unknown JSON fields when decoding resolved WASM system library
+  manifests.
+- Reject unknown JSON fields when decoding NoETL WASM plugin references
+  used for worker handoff metadata.
+- Reject unknown JSON fields when decoding environment/channel system
+  library bindings.
+- Preserve existing publish, bind, resolve, local JSONL replay, and hot
+  replacement behavior.
+- Keep this as system-library metadata JSON decoding validation only: no
+  WASM execution, background processing, network API, gateway data-touch
+  behavior, production replication, scheduler behavior, distributed
+  transaction coordinator, object transfer execution, or persistent
+  per-tenant service process.
+
+Tracking issue:
+
+- [#214 Reject unknown system library metadata fields during JSON decode](https://github.com/noetl/ehdb/issues/214)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 248 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:

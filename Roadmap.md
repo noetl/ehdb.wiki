@@ -321,6 +321,9 @@ Current local reference:
   before rebuilding system-library state.
 - Local open rejects unknown system-library journal, publish, and bind
   fields before rebuilding hot-replacement state.
+- System-library metadata JSON decoding rejects unknown resolved
+  manifest, plugin reference, and binding fields before worker handoff
+  metadata is accepted.
 
 ## Phase 4: Arrow Flight Read Path
 

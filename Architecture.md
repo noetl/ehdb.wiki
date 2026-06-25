@@ -291,6 +291,9 @@ System library domains:
   manifest and binding identifiers before rebuilding system-library
   state, and rejects unknown journal, publish, or bind fields instead of
   silently ignoring them.
+- Strict metadata decoding: resolved module manifests, NoETL WASM plugin
+  references, and environment/channel bindings reject unknown JSON fields
+  before metadata is accepted for a worker handoff.
 
 This model keeps the execution boundary intact. Workers remain atomic
 compute, gateway remains a gatekeeper, and EHDB stores the authoritative
