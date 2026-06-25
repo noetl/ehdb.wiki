@@ -475,7 +475,9 @@ Acceptance:
   receipt bytes in a versioned JSON event envelope with stable subject
   `ehdb.retrieval.context.execution.receipt`, giving future stream/audit
   plumbing a local payload shape without automatic publication or
-  result/context bytes.
+  result/context bytes. Event payload decoding rejects unknown envelope
+  fields before replay decode, publisher helper use, or consumer
+  handoff.
 - `RetrievalContextReceiptEventStreamTarget` explicitly builds and
   creates the receipt event stream with caller-selected retention;
   publish helpers do not auto-create streams.

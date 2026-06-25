@@ -216,7 +216,9 @@ receipt bytes in a versioned JSON event envelope with the stable subject
 `ehdb.retrieval.context.execution.receipt`. This gives future EHDB
 stream/audit plumbing a local stream-ready payload shape without
 publishing to streams, logging, opening a network API, creating a
-retrieval service, or carrying result payload/context bytes.
+retrieval service, or carrying result payload/context bytes. Event
+payload decoding rejects unknown envelope fields before replay decode,
+publisher helper use, or consumer handoff.
 `RetrievalContextReceiptEventStreamTarget` can build the local stream
 configuration and explicitly create the receipt event stream with
 caller-selected retention. Setup is caller-driven, and publishing does
