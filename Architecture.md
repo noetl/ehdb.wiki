@@ -400,11 +400,13 @@ trait adapter. It accepts tonic `FlightDescriptor` and `Ticket` requests,
 delegates to `LocalArrowFlightService`, returns schema-only
 `SchemaResult` values, streams `FlightData`, and maps EHDB errors to
 deterministic gRPC statuses. Unsupported Flight methods return explicit
-`UNIMPLEMENTED` statuses. This is still not a bound network daemon: port
-binding, runtime lifecycle, TLS/external identity, request concurrency,
-access-log policy, SQL planning, predicate pushdown, and distributed
-execution remain future work. Gateway remains the gatekeeper, not a
-storage reader.
+`UNIMPLEMENTED` statuses. Scan descriptor requests must be EHDB command
+descriptors with empty paths; path descriptors and command descriptors
+that carry path entries fail before local scan execution. This is still
+not a bound network daemon: port binding, runtime lifecycle,
+TLS/external identity, request concurrency, access-log policy, SQL
+planning, predicate pushdown, and distributed execution remain future
+work. Gateway remains the gatekeeper, not a storage reader.
 
 `LocalArrowFlightServerConfig` adds the lifecycle guardrail before a
 listener exists. The config records the intended bind address, maximum

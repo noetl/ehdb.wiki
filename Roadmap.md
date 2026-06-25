@@ -154,7 +154,7 @@ Current local reference:
   trait for scan `get_flight_info`, `get_schema`, and `do_get`, with
   deterministic gRPC statuses, configured request metadata auth,
   tenant/namespace scan scope metadata, catalog scan grant enforcement,
-  and no bound network listener.
+  scan command descriptor path rejection, and no bound network listener.
 - `FlightAccessLogPolicy` provides disabled and debug-only modes for
   bounded scan access summaries, excluding tokens, principals,
   tenant/table identifiers, object paths, predicate values, and Arrow
@@ -339,6 +339,7 @@ Current local reference:
 - Follow-up issue: [#66 Add bounded Flight scan access log policy](https://github.com/noetl/ehdb/issues/66)
 - Follow-up issue: [#68 Add Arrow Flight get_schema scan adapter](https://github.com/noetl/ehdb/issues/68)
 - Follow-up issue: [#70 Enforce bounded Flight scan request concurrency](https://github.com/noetl/ehdb/issues/70)
+- Follow-up issue: [#182 Validate Arrow Flight scan command descriptor path](https://github.com/noetl/ehdb/issues/182)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -348,6 +349,9 @@ Current local reference:
   namespace, table, projection-column, and predicate-column identifiers
   are revalidated before execution/handoff, and empty or duplicate
   projection selectors are rejected.
+- Local scan `get_flight_info` and `get_schema` request decoding rejects
+  path descriptors and command descriptors with non-empty paths before
+  scan execution.
 - `ArrowScanResult` round-trips through Arrow Flight `FlightData`
   messages, preserving schema and row counts while rejecting empty,
   missing-version, unsupported-version, extra-metadata, or malformed

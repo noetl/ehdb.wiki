@@ -3281,6 +3281,41 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Flight Scan Command Descriptor Path Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-descriptor-path-validation`
+
+Design target:
+
+- Tighten local Arrow Flight scan descriptor decoding so descriptor
+  shape fails before scan execution.
+- Reject direct scan `get_flight_info` and `get_schema` command
+  descriptors that carry non-empty path entries.
+- Preserve valid command descriptors produced by
+  `ScanFlightTicket::command_descriptor`.
+- Keep this as local Arrow Flight scan descriptor request validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#182 Validate Arrow Flight scan command descriptor path](https://github.com/noetl/ehdb/issues/182)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 229 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Arrow Scan Projection Selector Shape Validation
 
 Implementation branch:
