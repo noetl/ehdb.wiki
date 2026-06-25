@@ -118,6 +118,9 @@ Current local reference:
   replication planning from replayed EHDB metadata.
 - `LocalReplicationExecutor` verifies source bytes and records
   copy-needed replica registrations through transaction replay.
+- Storage metadata JSON decoding rejects unknown object ref, placement,
+  policy target, replica, action, and plan fields before replay or
+  planning.
 - `CatalogScanGrant` records replayable table scan grant metadata for
   principals before production ACL enforcement exists.
 - `FlightScanGrantPolicy` can require `x-ehdb-principal` metadata and

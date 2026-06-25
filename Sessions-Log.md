@@ -2867,6 +2867,41 @@ Coverage snapshot:
 
 - 244 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Storage Metadata Unknown Field Decode Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-storage-metadata-fields`
+
+Design target:
+
+- Reject unknown JSON fields when decoding object refs.
+- Reject unknown JSON fields in geo placements and placement policy
+  targets.
+- Reject unknown JSON fields in replica records, replication actions,
+  and replication plans.
+- Preserve existing placement validation, replica registry behavior,
+  and deterministic replication planning.
+- Keep this as storage metadata JSON decoding validation only: no object
+  movement, cloud adapters, network API, gateway data-touch behavior,
+  production replication, scheduler, background worker, or persistent
+  per-tenant service process.
+
+Tracking issue:
+
+- [#208 Reject unknown storage metadata fields during JSON decode](https://github.com/noetl/ehdb/issues/208)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 245 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:
