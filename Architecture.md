@@ -480,11 +480,11 @@ validated endpoint ticket for `do_get`, and decodes Arrow record batches
 through a receiver helper that validates decoded data against the decoded
 `get_schema` schema, expected ticket, and returned `FlightInfo` row
 count, schema, and encoded byte count. Local service and server tests
-perform the same pairing from raw `SchemaResult` and raw `FlightData`
-values so stream decoding is also bound to the decoded schema, returned
-`FlightInfo`, and expected ticket. The authenticated smoke variant proves
-the same path with the header-token metadata policy enabled, and the
-scoped smoke variant
+perform the same pairing through a single response-envelope helper for
+raw `SchemaResult`, returned `FlightInfo`, raw `FlightData`, and expected
+ticket, so stream decoding is bound to the decoded schema before rows are
+accepted. The authenticated smoke variant proves the same path with the
+header-token metadata policy enabled, and the scoped smoke variant
 proves tenant/namespace metadata over the same transport.
 The grant-enforced smoke variant proves replayed catalog scan grants
 through `x-ehdb-principal` metadata. It is a local-reference
