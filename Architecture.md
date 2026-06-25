@@ -197,7 +197,9 @@ excluding retrieval-sensitive content. It does not publish an event,
 write a stream record, emit logs, open a network API, or create a
 retrieval service. Receipt encode/decode validates positive
 request/result byte counts and rejects text chars when there are no
-context blocks.
+context blocks. Receipt decoding also rejects unknown envelope and
+redacted summary fields before artifact validation, receipt decode
+handoff, or event-envelope helper use.
 `RetrievalContextPayloadExecution::encode_receipt_payload` keeps that
 receipt emission attached to the local execution result, so
 worker/playbook tests can return result bytes and receipt bytes without

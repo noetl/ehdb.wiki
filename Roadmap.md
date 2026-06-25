@@ -461,7 +461,9 @@ Acceptance:
   event-log/audit plumbing a durable receipt shape without event
   publication or sensitive retrieval content. Receipt encode/decode
   validates positive payload byte counts and rejects text chars without
-  context blocks.
+  context blocks, while rejecting unknown receipt envelope and redacted
+  summary fields before artifact validation or event-envelope helper
+  use.
 - `RetrievalContextPayloadExecution::encode_receipt_payload` emits that
   receipt directly from a local execution result for worker/playbook
   tests.

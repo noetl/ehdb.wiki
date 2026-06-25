@@ -2803,6 +2803,42 @@ Coverage snapshot:
 
 - 234 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Retrieval Receipt Payload Unknown Field Rejection
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-retrieval-receipt-payload-fields`
+
+Design target:
+
+- Make local retrieval context execution receipt JSON payload decoding
+  strict.
+- Reject unknown top-level receipt payload fields.
+- Reject unknown redacted execution summary fields.
+- Preserve valid receipt payload round trips.
+- Keep existing artifact and receipt-event helper paths on the stricter
+  receipt decoder.
+- Keep this as local retrieval context receipt payload validation only:
+  no stream publication behavior, network API, gateway route, prompt
+  engine, LLM invocation, retrieval daemon, distributed search service,
+  production IAM, background processing, or persistent per-tenant
+  service process.
+
+Tracking issue:
+
+- [#192 Reject unknown retrieval receipt payload fields](https://github.com/noetl/ehdb/issues/192)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 235 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Retrieval Context Payload Unknown Field Rejection
 
 Implementation branch:
