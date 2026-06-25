@@ -139,6 +139,9 @@ Current local reference:
 - `ScanFlightTicket` encodes that latest-table scan request into a
   versioned Arrow Flight `Ticket` payload and command
   `FlightDescriptor` for the future network service.
+- Local scan request validation rejects malformed selector identifiers,
+  empty projection lists, and duplicate projection columns before scan
+  execution.
 - `ArrowScanResult` encodes local scan outputs into Arrow Flight
   `FlightData` messages and decodes them back into validated results.
 - `ArrowScanResult` builds pre-network Arrow Flight `FlightInfo`
@@ -343,7 +346,8 @@ Current local reference:
   `Ticket` bytes and command descriptors, with unsupported versions and
   malformed payloads rejected before scan execution; decoded tenant,
   namespace, table, projection-column, and predicate-column identifiers
-  are revalidated before execution/handoff.
+  are revalidated before execution/handoff, and empty or duplicate
+  projection selectors are rejected.
 - `ArrowScanResult` round-trips through Arrow Flight `FlightData`
   messages, preserving schema and row counts while rejecting empty,
   missing-version, unsupported-version, extra-metadata, or malformed

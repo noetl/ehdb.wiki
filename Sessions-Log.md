@@ -3281,6 +3281,42 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Scan Projection Selector Shape Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-projection-selector-validation`
+
+Design target:
+
+- Tighten local Arrow scan request validation so invalid projection
+  shapes fail before scan execution or Arrow Flight ticket use.
+- Reject `projection: Some([])` at the service and ticket request
+  validation boundary.
+- Reject duplicate projection column selectors before local scan
+  execution or Flight ticket encode/decode succeeds.
+- Preserve valid projection/filter scan requests.
+- Keep this as local scan request selector validation only: no Flight
+  protocol expansion, distributed execution, SQL planner, predicate
+  pushdown implementation, gateway direct reads, non-loopback exposure,
+  production auth/IAM, background processing, or persistent per-tenant
+  service process.
+
+Tracking issue:
+
+- [#180 Validate Arrow scan projection selector shape](https://github.com/noetl/ehdb/issues/180)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 228 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Arrow Flight DoGet Endpoint Ticket Binding
 
 Implementation branch:
