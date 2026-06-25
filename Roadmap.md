@@ -440,8 +440,8 @@ Acceptance:
 - `RetrievalContextRequestPayload` and `RetrievalContextResultPayload`
   provide versioned local JSON byte codecs for context assembly
   request/result handoff, rejecting invalid decoded identifiers and
-  unknown request/result/context/block fields before execution or
-  handoff.
+  unknown request/result/context/block fields plus non-canonical payload
+  bytes before execution or handoff.
 - `LocalRetrievalSearchService::execute_context_payload` decodes a
   request payload, assembles context from replayed local retrieval
   state, and returns an encoded result payload for worker/playbook

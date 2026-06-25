@@ -161,9 +161,11 @@ payloads. Malformed JSON, unsupported versions, and invalid decoded
 identifiers are rejected deterministically before execution or handoff.
 Unknown object fields in the request envelope, assembly request, result
 envelope, context object, or context blocks are rejected on the same
-boundary, keeping local RAG handoff payloads exact. This is a local
-worker/playbook payload boundary, not an RPC protocol, Arrow Flight
-endpoint, gateway route, prompt engine, or production retrieval API.
+boundary, keeping local RAG handoff payloads exact. Decoded bytes must
+also match the canonical EHDB encoding produced by each payload's
+`encode` method. This is a local worker/playbook payload boundary, not
+an RPC protocol, Arrow Flight endpoint, gateway route, prompt engine, or
+production retrieval API.
 `LocalRetrievalSearchService::execute_context_payload` decodes a request
 payload, assembles context from replayed local retrieval state, and
 encodes the result payload. This gives worker/playbook tests a complete
