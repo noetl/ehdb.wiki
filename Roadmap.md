@@ -439,6 +439,9 @@ Acceptance:
 - `VectorSearch` answers tenant/namespace/model-scoped exact cosine
   similarity over registered chunk embeddings with deterministic hit
   ordering and finite non-zero vector validation.
+- Retrieval metadata JSON decoding rejects unknown document, chunk,
+  embedding, registration request, search request, and local search hit
+  fields before replay or handoff.
 - `LocalRetrievalSearchService` provides an in-process service-facing
   request/result boundary over replayed retrieval state and returns
   ranked chunk hits without raw embedding vectors.

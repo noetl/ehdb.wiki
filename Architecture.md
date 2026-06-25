@@ -136,6 +136,11 @@ deterministically ordered hits. This is a local correctness fixture for
 RAG semantics, not a production ANN index, retrieval daemon, gateway
 data path, Qdrant adapter, or distributed query engine.
 
+Retrieval metadata JSON decoding is strict for documents, chunks,
+embeddings, registration requests, vector/text/hybrid search requests,
+and local search hits. Unknown fields are rejected before persisted or
+handed-off RAG metadata is treated as valid retrieval state.
+
 `LocalRetrievalSearchService` adds the in-process service-facing
 boundary over that replayed retrieval state. It accepts
 `SearchSimilarChunksRequest` values and returns ranked chunk hits with

@@ -2939,6 +2939,44 @@ Coverage snapshot:
 
 - 246 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Retrieval Metadata Unknown Field Decode Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-retrieval-metadata-fields`
+
+Design target:
+
+- Reject unknown JSON fields when decoding retrieval documents.
+- Reject unknown JSON fields in chunks and embeddings.
+- Reject unknown JSON fields in document, chunk, and embedding
+  registration requests.
+- Reject unknown JSON fields in vector, text, and hybrid search request
+  shapes.
+- Reject unknown JSON fields in local vector, text, and hybrid search
+  hit metadata, including nested chunk and embedding payloads.
+- Preserve existing local retrieval catalog behavior for registration,
+  exact vector search, exact text search, and hybrid scoring.
+- Keep this as retrieval metadata JSON decoding validation only: no ANN
+  index, full-text index, retrieval daemon, network API, gateway route,
+  prompt engine, LLM invocation, production IAM, query planner,
+  background worker, or persistent per-tenant service process.
+
+Tracking issue:
+
+- [#212 Reject unknown retrieval metadata fields during JSON decode](https://github.com/noetl/ehdb/issues/212)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 247 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:
