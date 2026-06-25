@@ -3281,6 +3281,44 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Flight Raw Data Schema Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-raw-flight-data-schema-validation`
+
+Design target:
+
+- Add an `ArrowScanResult` helper for raw Arrow Flight `FlightData` plus
+  the decoded `get_schema` schema, returned scan `FlightInfo`, and
+  expected `ScanFlightTicket`.
+- Accept locally produced schema/info/`FlightData` responses for the
+  expected scan ticket.
+- Reject well-formed decoded schemas that differ from returned scan
+  `FlightInfo` metadata before decoding or accepting raw scan data.
+- Use the helper in local service and server receiver paths before
+  accepting returned `FlightData` from `do_get`.
+- Keep this as local Arrow Flight raw scan data receiver-side validation
+  only: no Flight protocol expansion, distributed execution, SQL planner,
+  predicate pushdown implementation, gateway direct reads, non-loopback
+  exposure, production auth/IAM, background processing, or persistent
+  per-tenant service process.
+
+Tracking issue:
+
+- [#174 Validate raw Arrow Flight scan data against schema result](https://github.com/noetl/ehdb/issues/174)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 226 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Arrow Flight Decoded Client Response Validation
 
 Implementation branch:

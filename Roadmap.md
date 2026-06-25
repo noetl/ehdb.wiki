@@ -170,6 +170,9 @@ Current local reference:
   expected ticket over real tonic/gRPC transport, including the optional
   header-token auth, tenant/namespace scan scope, and catalog scan grant
   policies.
+- Local service and server receiver tests validate raw `FlightData`
+  streams against the decoded schema, returned `FlightInfo`, and expected
+  ticket before accepting decoded rows.
 - Table data paths follow
   `{tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}`.
 
@@ -379,6 +382,9 @@ Current local reference:
   before `do_get` decoded-schema/data/`FlightInfo`/expected-ticket
   consistency checks, including the optional header-token auth,
   tenant/namespace scan scope, and catalog scan grant policies.
+- Local service and server paths use the same decoded-schema/
+  `FlightInfo`/expected-ticket binding before decoding raw `FlightData`
+  streams.
 - This remains a local-reference network boundary: no non-loopback
   exposure, server daemon manager, production TLS/identity, request
   scheduler, SQL planner, predicate pushdown, distributed execution, or
