@@ -3281,6 +3281,45 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Flight DoGet Endpoint Ticket Binding
+
+Implementation branch:
+
+- `kadyapam/ehdb-do-get-endpoint-ticket-binding`
+
+Design target:
+
+- Add receiver-side validation for the concrete Arrow Flight endpoint
+  `Ticket` used for `do_get`.
+- Bind that supplied endpoint ticket back to the returned scan
+  `FlightInfo`, decoded schema, and expected `ScanFlightTicket`.
+- Accept the locally produced endpoint ticket from matching scan
+  `FlightInfo`.
+- Reject a well-formed endpoint ticket for a different scan request
+  before `do_get` is treated as coherent.
+- Use the helper in local service/server and loopback client receiver
+  paths before issuing or accepting `do_get` results.
+- Keep this as local Arrow Flight endpoint-ticket receiver-side
+  validation only: no Flight protocol expansion, distributed execution,
+  SQL planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#178 Validate Arrow Flight do_get endpoint ticket binding](https://github.com/noetl/ehdb/issues/178)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 226 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Arrow Flight Scan Response Envelope Validation
 
 Implementation branch:

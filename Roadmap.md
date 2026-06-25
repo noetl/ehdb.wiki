@@ -170,6 +170,8 @@ Current local reference:
   expected ticket over real tonic/gRPC transport, including the optional
   header-token auth, tenant/namespace scan scope, and catalog scan grant
   policies.
+- Receiver paths revalidate the concrete `do_get` endpoint ticket against
+  returned `FlightInfo` before using it.
 - Local service and server receiver tests validate raw `SchemaResult`,
   returned `FlightInfo`, raw `FlightData`, and expected ticket as one
   response envelope before accepting decoded rows.
@@ -379,9 +381,10 @@ Current local reference:
   tonic/gRPC transport to validate `get_schema`, expected-ticket
   `get_flight_info` validation, raw `SchemaResult` and schema-response
   consistency, and schema-aware validated endpoint-ticket extraction
-  before `do_get` decoded-schema/data/`FlightInfo`/expected-ticket
-  consistency checks, including the optional header-token auth,
-  tenant/namespace scan scope, and catalog scan grant policies.
+  plus concrete endpoint-ticket binding before `do_get`
+  decoded-schema/data/`FlightInfo`/expected-ticket consistency checks,
+  including the optional header-token auth, tenant/namespace scan scope,
+  and catalog scan grant policies.
 - Local service and server paths use the same raw `SchemaResult`/
   `FlightInfo`/`FlightData`/expected-ticket envelope binding before
   accepting decoded rows.

@@ -475,16 +475,17 @@ The loopback client smoke path proves the harness over real gRPC
 transport. It starts the local listener, connects an Arrow Flight client,
 calls `get_schema` and `get_flight_info` with the existing scan command
 descriptor, validates returned `FlightInfo` against the expected scan
-ticket plus the schema returned by `get_schema`, extracts a schema-aware
-validated endpoint ticket for `do_get`, and decodes Arrow record batches
-through a receiver helper that validates decoded data against the decoded
-`get_schema` schema, expected ticket, and returned `FlightInfo` row
-count, schema, and encoded byte count. Local service and server tests
+ticket plus the schema returned by `get_schema`, extracts and revalidates
+the concrete endpoint ticket for `do_get`, and decodes Arrow record
+batches through a receiver helper that validates decoded data against the
+decoded `get_schema` schema, expected ticket, and returned `FlightInfo`
+row count, schema, and encoded byte count. Local service and server tests
 perform the same pairing through a single response-envelope helper for
 raw `SchemaResult`, returned `FlightInfo`, raw `FlightData`, and expected
-ticket, so stream decoding is bound to the decoded schema before rows are
-accepted. The authenticated smoke variant proves the same path with the
-header-token metadata policy enabled, and the scoped smoke variant
+ticket; they also validate the concrete `do_get` ticket against the
+returned `FlightInfo` endpoint before rows are accepted. The
+authenticated smoke variant proves the same path with the header-token
+metadata policy enabled, and the scoped smoke variant
 proves tenant/namespace metadata over the same transport.
 The grant-enforced smoke variant proves replayed catalog scan grants
 through `x-ehdb-principal` metadata. It is a local-reference
