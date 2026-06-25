@@ -2764,6 +2764,41 @@ Coverage snapshot:
 
 - 210 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Retrieval Context Payload Unknown Field Rejection
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-retrieval-context-payload-fields`
+
+Design target:
+
+- Make local retrieval context request/result JSON payload decoding
+  strict.
+- Reject unknown top-level request payload fields.
+- Reject unknown embedded context assembly request fields.
+- Reject unknown top-level result payload fields.
+- Reject unknown context object and context block fields.
+- Preserve valid request/result payload round trips.
+- Keep this as local retrieval context worker/playbook payload
+  validation only: no network API, gateway route, prompt engine, LLM
+  invocation, retrieval daemon, distributed search service, production
+  IAM, background processing, or persistent per-tenant service process.
+
+Tracking issue:
+
+- [#188 Reject unknown retrieval context payload fields](https://github.com/noetl/ehdb/issues/188)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 233 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Retrieval Context Payload Identifier Validation
 
 Implementation branch:

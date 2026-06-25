@@ -159,9 +159,11 @@ retrieval daemon, or persistent per-tenant process.
 wrap context assembly requests/results in explicit versioned JSON byte
 payloads. Malformed JSON, unsupported versions, and invalid decoded
 identifiers are rejected deterministically before execution or handoff.
-This is a local worker/playbook payload boundary, not an RPC protocol,
-Arrow Flight endpoint, gateway route, prompt engine, or production
-retrieval API.
+Unknown object fields in the request envelope, assembly request, result
+envelope, context object, or context blocks are rejected on the same
+boundary, keeping local RAG handoff payloads exact. This is a local
+worker/playbook payload boundary, not an RPC protocol, Arrow Flight
+endpoint, gateway route, prompt engine, or production retrieval API.
 `LocalRetrievalSearchService::execute_context_payload` decodes a request
 payload, assembles context from replayed local retrieval state, and
 encodes the result payload. This gives worker/playbook tests a complete
