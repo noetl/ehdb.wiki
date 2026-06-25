@@ -353,9 +353,12 @@ decoded tenant, namespace, and table names inside the same typed
 boundary before ticket bytes are produced or accepted. Projection and
 equality-predicate column selectors are validated on the same boundary,
 so malformed selector identifiers, empty projection lists, and duplicate
-projection columns fail before local scan execution. The codec does not
-start a Flight server, allocate persistent tenant processes, or authorize
-the gateway to read storage internals directly.
+projection columns fail before local scan execution. Unknown object
+fields in the ticket, embedded request, or equality predicate also fail
+before execution, keeping the v1 JSON payload exact instead of silently
+narrowing future-shaped input. The codec does not start a Flight server,
+allocate persistent tenant processes, or authorize the gateway to read
+storage internals directly.
 
 The result stream codec completes the local request/response contract
 for this phase. `ArrowScanResult` encodes schema and batches into Arrow

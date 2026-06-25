@@ -3281,6 +3281,43 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Flight Scan Ticket Unknown Field Rejection
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-scan-ticket-fields`
+
+Design target:
+
+- Make the local Arrow Flight scan ticket JSON contract strict.
+- Reject unknown top-level `ScanFlightTicket` fields before execution or
+  handoff.
+- Reject unknown embedded latest-table scan request fields before
+  execution or handoff.
+- Reject unknown equality predicate fields before execution or handoff.
+- Preserve valid ticket encode/decode, command descriptor, and local
+  scan paths.
+- Keep this as local Arrow Flight scan ticket/request payload validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#184 Reject unknown Arrow Flight scan ticket fields](https://github.com/noetl/ehdb/issues/184)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 230 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Arrow Flight Scan Command Descriptor Path Validation
 
 Implementation branch:
