@@ -3281,6 +3281,43 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Flight Scan Ticket Canonical Encoding
+
+Implementation branch:
+
+- `kadyapam/ehdb-canonical-scan-ticket-encoding`
+
+Design target:
+
+- Require decoded local Arrow Flight scan ticket bytes to match the
+  canonical EHDB encoding produced by `ScanFlightTicket::encode`.
+- Reject pretty-printed or otherwise non-canonical JSON ticket bytes
+  before scan execution or Flight handoff.
+- Preserve valid tickets produced by `ScanFlightTicket::encode`,
+  `to_arrow_ticket`, and `command_descriptor`.
+- Keep server `get_flight_info`, `get_schema`, and `do_get` on the
+  stricter decode path.
+- Keep this as local Arrow Flight scan ticket byte-contract validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#186 Require canonical Arrow Flight scan ticket encoding](https://github.com/noetl/ehdb/issues/186)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 231 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Arrow Flight Scan Ticket Unknown Field Rejection
 
 Implementation branch:

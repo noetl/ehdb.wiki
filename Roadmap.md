@@ -140,8 +140,9 @@ Current local reference:
   versioned Arrow Flight `Ticket` payload and command
   `FlightDescriptor` for the future network service.
 - Local scan request validation rejects malformed selector identifiers,
-  unknown ticket/request/predicate object fields, empty projection lists,
-  and duplicate projection columns before scan execution.
+  unknown ticket/request/predicate object fields, non-canonical ticket
+  bytes, empty projection lists, and duplicate projection columns before
+  scan execution.
 - `ArrowScanResult` encodes local scan outputs into Arrow Flight
   `FlightData` messages and decodes them back into validated results.
 - `ArrowScanResult` builds pre-network Arrow Flight `FlightInfo`
@@ -341,6 +342,7 @@ Current local reference:
 - Follow-up issue: [#70 Enforce bounded Flight scan request concurrency](https://github.com/noetl/ehdb/issues/70)
 - Follow-up issue: [#182 Validate Arrow Flight scan command descriptor path](https://github.com/noetl/ehdb/issues/182)
 - Follow-up issue: [#184 Reject unknown Arrow Flight scan ticket fields](https://github.com/noetl/ehdb/issues/184)
+- Follow-up issue: [#186 Require canonical Arrow Flight scan ticket encoding](https://github.com/noetl/ehdb/issues/186)
 - `LocalArrowScanService` wraps `LocalArrowSnapshotScanner` with a typed
   latest-table scan request and `ArrowScanResult` containing schema,
   batches, and row count.
@@ -349,7 +351,8 @@ Current local reference:
   malformed payloads rejected before scan execution; decoded tenant,
   namespace, table, projection-column, and predicate-column identifiers
   are revalidated before execution/handoff, and unknown object fields
-  plus empty or duplicate projection selectors are rejected.
+  plus non-canonical bytes and empty or duplicate projection selectors
+  are rejected.
 - Local scan `get_flight_info` and `get_schema` request decoding rejects
   path descriptors and command descriptors with non-empty paths before
   scan execution.
