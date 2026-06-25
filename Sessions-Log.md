@@ -3281,6 +3281,44 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Flight Decoded Client Response Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-decoded-client-response-validation`
+
+Design target:
+
+- Add an `ArrowScanResult` helper for already-decoded Arrow batches plus
+  the decoded `get_schema` schema, returned scan `FlightInfo`, and
+  expected `ScanFlightTicket`.
+- Accept locally produced schema/info/batch responses for the expected
+  scan ticket.
+- Reject well-formed decoded schemas that differ from returned scan
+  `FlightInfo` metadata before treating returned batches as coherent.
+- Use the helper in loopback client smoke paths before accepting
+  returned batches from `do_get`.
+- Keep this as local Arrow Flight decoded client response receiver-side
+  validation only: no Flight protocol expansion, distributed execution,
+  SQL planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#172 Validate decoded Arrow Flight scan batches against schema result](https://github.com/noetl/ehdb/issues/172)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 226 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Arrow Flight Schema Result Endpoint Ticket Helper
 
 Implementation branch:

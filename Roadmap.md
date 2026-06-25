@@ -164,8 +164,10 @@ Current local reference:
   scan grant, and access-log policy before any listener exists.
 - `LocalArrowFlightListener` binds loopback-only reference listeners and
   shuts them down through an explicit future.
-- The loopback client smoke path validates `get_flight_info` and
-  `do_get` over real tonic/gRPC transport, including the optional
+- The loopback client smoke path validates `get_schema`,
+  `get_flight_info`, schema-aware endpoint-ticket extraction, and decoded
+  `do_get` batches against the decoded schema, returned `FlightInfo`, and
+  expected ticket over real tonic/gRPC transport, including the optional
   header-token auth, tenant/namespace scan scope, and catalog scan grant
   policies.
 - Table data paths follow
@@ -374,9 +376,9 @@ Current local reference:
   tonic/gRPC transport to validate `get_schema`, expected-ticket
   `get_flight_info` validation, raw `SchemaResult` and schema-response
   consistency, and schema-aware validated endpoint-ticket extraction
-  before `do_get` data/`FlightInfo`/expected-ticket consistency checks,
-  including the optional header-token auth, tenant/namespace scan scope,
-  and catalog scan grant policies.
+  before `do_get` decoded-schema/data/`FlightInfo`/expected-ticket
+  consistency checks, including the optional header-token auth,
+  tenant/namespace scan scope, and catalog scan grant policies.
 - This remains a local-reference network boundary: no non-loopback
   exposure, server daemon manager, production TLS/identity, request
   scheduler, SQL planner, predicate pushdown, distributed execution, or

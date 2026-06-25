@@ -477,12 +477,13 @@ calls `get_schema` and `get_flight_info` with the existing scan command
 descriptor, validates returned `FlightInfo` against the expected scan
 ticket plus the schema returned by `get_schema`, extracts a schema-aware
 validated endpoint ticket for `do_get`, and decodes Arrow record batches
-through a receiver helper that validates decoded data against the
-expected ticket plus returned `FlightInfo` row count, schema, and encoded
-byte count. Local service and server tests perform the same pairing from
-raw `SchemaResult` values and return the endpoint ticket only from that
-validated pair. The authenticated smoke variant proves the same path with
-the header-token metadata policy enabled, and the scoped smoke variant
+through a receiver helper that validates decoded data against the decoded
+`get_schema` schema, expected ticket, and returned `FlightInfo` row
+count, schema, and encoded byte count. Local service and server tests
+perform the same pairing from raw `SchemaResult` values and return the
+endpoint ticket only from that validated pair. The authenticated smoke
+variant proves the same path with the header-token metadata policy
+enabled, and the scoped smoke variant
 proves tenant/namespace metadata over the same transport.
 The grant-enforced smoke variant proves replayed catalog scan grants
 through `x-ehdb-principal` metadata. It is a local-reference
