@@ -213,6 +213,8 @@ Current local reference:
   sequence gaps instead of silently repairing the log.
 - Local open revalidates transaction envelope and mutation identifiers
   before accepting persisted records back into ordered replay state.
+- Local open rejects unknown transaction record and mutation fields
+  before accepting persisted records back into ordered replay state.
 - `ehdb-reference` applies replayed `TransactionRecord` values into the
   local reference catalogs and rejects mismatches such as unexpected
   stream sequence values.

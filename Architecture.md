@@ -604,6 +604,8 @@ The adapter enforces the same core invariants as the in-memory log:
 - Transaction sequences are contiguous and monotonic.
 - Transaction envelopes and mutation identifiers are revalidated before
   persisted records are accepted back into ordered replay state.
+- Unknown transaction record and mutation fields are rejected during
+  replay instead of being silently ignored.
 - Corrupt JSONL records fail open instead of being skipped silently.
 
 This is a local developer and test boundary, not the final distributed

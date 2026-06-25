@@ -2799,6 +2799,39 @@ Coverage snapshot:
 
 - 208 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Transaction Journal Unknown Field Replay Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-transaction-journal-fields`
+
+Design target:
+
+- Make local JSONL transaction journal replay strict.
+- Reject unknown persisted transaction record fields during replay.
+- Reject unknown catalog, stream, retrieval, system-library, and storage
+  mutation fields during replay.
+- Keep valid transaction journal replay behavior unchanged.
+- Keep this as local transaction journal replay validation only: no
+  network API, gateway route, prompt engine, LLM invocation, retrieval
+  daemon, distributed transaction coordinator, production replication,
+  background processing, or persistent per-tenant service process.
+
+Tracking issue:
+
+- [#204 Reject unknown transaction journal fields during JSONL replay](https://github.com/noetl/ehdb/issues/204)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 243 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:
