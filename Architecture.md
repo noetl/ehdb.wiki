@@ -278,7 +278,8 @@ System library domains:
   persists publish and bind operations, then rebuilds manifests and
   environment/channel bindings on open. Replay revalidates persisted
   manifest and binding identifiers before rebuilding system-library
-  state.
+  state, and rejects unknown journal, publish, or bind fields instead of
+  silently ignoring them.
 
 This model keeps the execution boundary intact. Workers remain atomic
 compute, gateway remains a gatekeeper, and EHDB stores the authoritative

@@ -313,6 +313,8 @@ Current local reference:
   and hot-replacement state, and rejects corrupt journal entries.
 - Local open revalidates persisted manifest and binding identifiers
   before rebuilding system-library state.
+- Local open rejects unknown system-library journal, publish, and bind
+  fields before rebuilding hot-replacement state.
 
 ## Phase 4: Arrow Flight Read Path
 

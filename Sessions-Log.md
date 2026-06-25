@@ -2832,6 +2832,41 @@ Coverage snapshot:
 
 - 243 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: System Library Journal Unknown Field Replay Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-system-library-journal-fields`
+
+Design target:
+
+- Reject unknown top-level system-library journal fields during JSONL
+  replay.
+- Reject unknown persisted publish request fields during JSONL replay.
+- Reject unknown persisted bind request fields during JSONL replay.
+- Preserve valid publish/bind replay behavior and hot-replacement
+  bindings.
+- Keep this as local system-library journal replay validation only: no
+  WASM execution, background processing, network API, gateway data-touch
+  behavior, production replication, scheduler behavior, distributed
+  transaction coordinator, object transfer execution, or persistent
+  per-tenant service process.
+
+Tracking issue:
+
+- [#206 Reject unknown system library journal fields during JSONL replay](https://github.com/noetl/ehdb/issues/206)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 244 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:
