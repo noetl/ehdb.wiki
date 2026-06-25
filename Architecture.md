@@ -476,14 +476,14 @@ transport. It starts the local listener, connects an Arrow Flight client,
 calls `get_schema` and `get_flight_info` with the existing scan command
 descriptor, validates returned `FlightInfo` against the expected scan
 ticket and the schema returned by `get_schema`, extracts a schema-aware
-validated endpoint ticket for `do_get`, decodes Arrow record batches,
-and validates decoded data against the returned `FlightInfo` row count,
-schema, and encoded byte count. The authenticated smoke variant proves
-the same path with the header-token metadata policy enabled, and the
-scoped smoke variant proves tenant/namespace metadata over the same
-transport. The
-grant-enforced smoke variant proves replayed catalog scan grants
-through `x-ehdb-principal` metadata. It is a local-reference
+validated endpoint ticket for `do_get`, and decodes Arrow record batches
+through a receiver helper that validates decoded data against the
+expected ticket plus returned `FlightInfo` row count, schema, and encoded
+byte count. The authenticated smoke variant proves the same path with
+the header-token metadata policy enabled, and the scoped smoke variant
+proves tenant/namespace metadata over the same transport. The
+grant-enforced smoke variant proves replayed catalog scan grants through
+`x-ehdb-principal` metadata. It is a local-reference
 verification path only, not a gateway integration or platform exposure
 boundary.
 

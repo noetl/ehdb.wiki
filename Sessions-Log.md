@@ -3281,6 +3281,46 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Flight Scan Data Expected Ticket Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-data-ticket-validation`
+
+Design target:
+
+- Add receiver-side helpers on `ArrowScanResult` for validating
+  returned scan data against both returned `FlightInfo` and the expected
+  `ScanFlightTicket`.
+- Support both raw `FlightData` streams and decoded Arrow batches for
+  client paths that already receive batches.
+- Accept locally produced scan data and returned scan info for the
+  expected ticket.
+- Reject internally valid scan info/data when the expected ticket
+  differs.
+- Use the helpers in local service, server, and loopback client smoke
+  paths before treating returned scan data as coherent.
+- Keep this as local Arrow Flight scan data receiver-side validation
+  only: no Flight protocol expansion, distributed execution, SQL
+  planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#166 Validate Arrow Flight scan data against expected ticket](https://github.com/noetl/ehdb/issues/166)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 226 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Arrow Flight Scan Info Schema Endpoint Ticket Helper
 
 Implementation branch:
