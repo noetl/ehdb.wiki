@@ -619,7 +619,9 @@ The `LocalJsonlStreamLog` adapter writes one serialized journal entry
 per line, calls `sync_data` after each state-changing operation, and
 rebuilds stream state on open. Persisted stream sequences are decoded
 through the same nonzero invariant as constructed sequences before
-retained records or consumer cursors are rebuilt.
+retained records or consumer cursors are rebuilt. Unknown journal entry,
+stream config, stream record, and durable consumer fields are rejected
+instead of being silently ignored.
 
 Journaled operations:
 

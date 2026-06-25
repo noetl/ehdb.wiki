@@ -266,6 +266,8 @@ Current local reference:
   journal entries.
 - JSONL stream replay rejects zero persisted stream sequences before
   rebuilding retained records or durable consumer cursors.
+- JSONL stream replay rejects unknown journal, stream config, stream
+  record, and durable consumer fields before rebuilding state.
 
 ## Phase 3.75: System WASM Library Registry
 

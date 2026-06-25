@@ -2729,6 +2729,41 @@ Coverage snapshot:
 
 - 241 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Stream Journal Unknown Field Replay Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-stream-journal-fields`
+
+Design target:
+
+- Make local JSONL stream journal entry replay strict.
+- Reject unknown create-stream, create-consumer, publish, and ack
+  operation fields during replay.
+- Reject unknown persisted stream config fields during replay.
+- Reject unknown persisted stream record fields during replay.
+- Keep valid stream journal replay behavior unchanged.
+- Keep this as local stream journal replay validation only: no stream
+  publication behavior changes, network API, gateway route, prompt
+  engine, LLM invocation, retrieval daemon, distributed search service,
+  production IAM, background processing, or persistent per-tenant
+  service process.
+
+Tracking issue:
+
+- [#202 Reject unknown stream journal fields during JSONL replay](https://github.com/noetl/ehdb/issues/202)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 242 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Transaction Journal Identifier Replay Validation
 
 Implementation branch:
