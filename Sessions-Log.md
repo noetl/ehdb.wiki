@@ -3281,6 +3281,46 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Flight Schema Result Endpoint Ticket Helper
+
+Implementation branch:
+
+- `kadyapam/ehdb-schema-result-endpoint-ticket`
+
+Design target:
+
+- Add receiver-side schema-result plus endpoint-ticket extraction on
+  `ScanFlightTicket`.
+- Decode returned Arrow Flight `SchemaResult`, validate returned scan
+  `FlightInfo` against the expected scan ticket and decoded schema, and
+  return the decoded schema plus validated endpoint ticket for `do_get`.
+- Accept locally produced schema results and scan info for the expected
+  ticket.
+- Reject well-formed schema results whose decoded schema differs from
+  returned scan `FlightInfo` metadata before returning an endpoint
+  ticket.
+- Use the helper in local service and server tests before `do_get`.
+- Keep this as local Arrow Flight schema/scan-info endpoint-ticket
+  receiver-side validation only: no Flight protocol expansion,
+  distributed execution, SQL planner, predicate pushdown implementation,
+  gateway direct reads, non-loopback exposure, production auth/IAM,
+  background processing, or persistent per-tenant service process.
+
+Tracking issue:
+
+- [#170 Validate schema result before scan endpoint ticket extraction](https://github.com/noetl/ehdb/issues/170)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 226 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-25: Arrow Flight Schema Result Scan Info Validation
 
 Implementation branch:

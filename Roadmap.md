@@ -375,9 +375,8 @@ Current local reference:
   `get_flight_info` validation, raw `SchemaResult` and schema-response
   consistency, and schema-aware validated endpoint-ticket extraction
   before `do_get` data/`FlightInfo`/expected-ticket consistency checks,
-  including the
-  optional header-token auth, tenant/namespace scan scope, and catalog
-  scan grant policies.
+  including the optional header-token auth, tenant/namespace scan scope,
+  and catalog scan grant policies.
 - This remains a local-reference network boundary: no non-loopback
   exposure, server daemon manager, production TLS/identity, request
   scheduler, SQL planner, predicate pushdown, distributed execution, or
