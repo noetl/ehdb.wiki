@@ -58,6 +58,9 @@ Current local reference:
   `can_scan` lookups.
 - `CatalogMutation::GrantScan` makes scan grant metadata replayable
   through `ehdb-reference` and `LocalReferenceRuntime`.
+- Catalog metadata JSON decoding rejects unknown table, snapshot, scan
+  grant, request, table schema, and column schema fields before replay
+  or catalog operations.
 
 ## Phase 2: Object Storage Layer
 

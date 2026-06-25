@@ -2902,6 +2902,43 @@ Coverage snapshot:
 
 - 245 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Catalog Metadata Unknown Field Decode Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-strict-catalog-metadata-fields`
+
+Design target:
+
+- Reject unknown JSON fields when decoding catalog tables.
+- Reject unknown JSON fields in catalog snapshots and nested object
+  references.
+- Reject unknown JSON fields in catalog scan grants.
+- Reject unknown JSON fields in create-table, snapshot commit, and scan
+  grant request shapes.
+- Reject unknown JSON fields in table schema and column schema metadata.
+- Preserve existing in-memory catalog behavior for table creation,
+  snapshot parent-chain validation, and scan grant checks.
+- Keep this as catalog metadata JSON decoding validation only: no
+  network API, gateway route, production ACL/IAM engine, query planner,
+  distributed transaction coordinator, background worker, or persistent
+  per-tenant service process.
+
+Tracking issue:
+
+- [#210 Reject unknown catalog metadata fields during JSON decode](https://github.com/noetl/ehdb/issues/210)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 246 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:

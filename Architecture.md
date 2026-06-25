@@ -92,6 +92,12 @@ the previous latest snapshot. Parent-chain validation keeps snapshot
 history linear until branching, rollback, or compaction semantics are
 explicitly designed.
 
+Catalog metadata JSON decoding is strict for tables, snapshots, scan
+grants, create-table requests, snapshot commits, scan grant requests,
+table schemas, and column schemas. Unknown persisted fields are rejected
+before replay or catalog operations treat the metadata as valid catalog
+state.
+
 ## Event Stream Model
 
 EHDB should subsume the NATS JetStream role for NoETL, not embed a NATS
