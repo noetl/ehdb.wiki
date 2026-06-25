@@ -373,9 +373,9 @@ Current local reference:
 - The loopback client smoke path uses Arrow Flight client calls over
   tonic/gRPC transport to validate `get_schema`, expected-ticket
   `get_flight_info` validation, schema-response consistency, and
-  `do_get` data/`FlightInfo` consistency, including the optional
-  header-token auth, tenant/namespace scan scope, and catalog scan grant
-  policies.
+  validated endpoint-ticket extraction before `do_get` data/`FlightInfo`
+  consistency checks, including the optional header-token auth,
+  tenant/namespace scan scope, and catalog scan grant policies.
 - This remains a local-reference network boundary: no non-loopback
   exposure, server daemon manager, production TLS/identity, request
   scheduler, SQL planner, predicate pushdown, distributed execution, or

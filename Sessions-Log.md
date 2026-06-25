@@ -3281,6 +3281,42 @@ Coverage snapshot:
 
 - 226 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Arrow Flight Scan Info Endpoint Ticket Helper
+
+Implementation branch:
+
+- `kadyapam/ehdb-scan-info-endpoint-ticket-helper`
+
+Design target:
+
+- Add receiver-side endpoint-ticket extraction on `ScanFlightTicket`.
+- Return the endpoint ticket only after validating returned scan
+  `FlightInfo` against the expected scan ticket.
+- Reject internally consistent scan `FlightInfo` that belongs to a
+  different scan request before returning an endpoint ticket.
+- Use the validated endpoint-ticket helper in the loopback client smoke
+  path before `do_get`.
+- Keep this as local Arrow Flight scan `FlightInfo` receiver-side
+  validation only: no Flight protocol expansion, distributed execution,
+  SQL planner, predicate pushdown implementation, gateway direct reads,
+  non-loopback exposure, production auth/IAM, background processing, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#162 Validate Arrow Flight scan info endpoint ticket extraction](https://github.com/noetl/ehdb/issues/162)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 226 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Stream Subject Filter Type
 
 Implementation branch:
