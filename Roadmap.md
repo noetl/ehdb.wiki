@@ -264,6 +264,8 @@ Current local reference:
 - JSONL stream replay revalidates persisted stream coordinates,
   consumer names, and stream record transaction IDs before applying
   journal entries.
+- JSONL stream replay rejects zero persisted stream sequences before
+  rebuilding retained records or durable consumer cursors.
 
 ## Phase 3.75: System WASM Library Registry
 

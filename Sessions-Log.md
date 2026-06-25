@@ -2693,6 +2693,42 @@ Coverage snapshot:
 
 - 202 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-06-25: Stream Sequence JSONL Replay Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-stream-sequence-serde-validation`
+
+Design target:
+
+- Ensure `StreamSequence` serde deserialization preserves the same
+  nonzero invariant as `StreamSequence::new`.
+- Reject zero persisted publish record sequences during JSONL stream
+  journal replay.
+- Reject zero persisted ack cursor sequences during JSONL stream
+  journal replay.
+- Preserve the existing compact numeric JSON representation for valid
+  stream sequences.
+- Keep this as local stream journal replay validation only: no durable
+  subject subscription, scheduler, background stream processing, NATS
+  bridge, network API, gateway route, distributed stream storage,
+  production replication, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#200 Reject zero stream sequences during JSONL replay](https://github.com/noetl/ehdb/issues/200)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 241 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: Transaction Journal Identifier Replay Validation
 
 Implementation branch:

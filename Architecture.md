@@ -617,7 +617,9 @@ Before production replicated stream storage, EHDB uses a local reference
 stream journal to make the NATS JetStream replacement path restartable.
 The `LocalJsonlStreamLog` adapter writes one serialized journal entry
 per line, calls `sync_data` after each state-changing operation, and
-rebuilds stream state on open.
+rebuilds stream state on open. Persisted stream sequences are decoded
+through the same nonzero invariant as constructed sequences before
+retained records or consumer cursors are rebuilt.
 
 Journaled operations:
 
