@@ -352,15 +352,17 @@ that proof. It resolves the latest catalog snapshot, verifies each Arrow
 IPC object, decodes `RecordBatch` values, and can project named columns
 in caller-specified order. Empty projection lists and duplicate
 projection columns are rejected before object reads so direct local scans
-match the service/Flight projection contract. Predicate pushdown, SQL
-planning, distributed execution, and Arrow Flight service APIs remain
-future surfaces.
+match the service/Flight projection contract. Projection-column
+identifiers are validated on the direct scanner boundary. Predicate
+pushdown, SQL planning, distributed execution, and Arrow Flight service
+APIs remain future surfaces.
 
 The local equality filter fixture adds the first predicate step after
 decode. It applies single-column equality filters to Arrow batches after
 verified reads and before projection, initially for UTF-8 and Int64
-columns. This is not predicate pushdown: no object statistics,
-partition pruning, SQL planner, or gateway read path is introduced.
+columns. Predicate-column identifiers are validated before object reads.
+This is not predicate pushdown: no object statistics, partition pruning,
+SQL planner, or gateway read path is introduced.
 
 `ehdb-service` introduces the first service-facing read boundary without
 starting a network service. `LocalArrowScanService` accepts a typed

@@ -3048,6 +3048,41 @@ Coverage snapshot:
 
 - 249 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-07-02: Local Arrow Scan Selector Identifier Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-local-arrow-scan-selector-validation`
+
+Design target:
+
+- Validate projection-column selector identifiers in direct local Arrow
+  scan requests before object reads.
+- Validate equality-predicate column selector identifiers in direct local
+  Arrow scan requests before object reads.
+- Preserve existing `NotFound` behavior for valid-but-missing projection
+  and predicate columns.
+- Keep this as direct local Arrow IPC scan selector validation only: no
+  SQL planning, predicate pushdown, distributed execution, gateway
+  direct reads, Arrow Flight protocol changes, production IAM/ACL
+  behavior, request scheduling, object movement, or persistent
+  per-tenant service process.
+
+Tracking issue:
+
+- [#218 Validate direct local Arrow scan selector identifiers](https://github.com/noetl/ehdb/issues/218)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 250 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:
