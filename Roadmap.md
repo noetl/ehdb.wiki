@@ -136,6 +136,8 @@ Current local reference:
   catalog/object boundary.
 - The local Arrow scan fixture resolves latest snapshots, verifies Arrow
   IPC objects, decodes batches, and supports named column projection.
+- Direct local Arrow scan requests reject empty projection lists and
+  duplicate projection columns before object reads.
 - The local equality filter fixture applies single-column UTF-8 and
   Int64 equality predicates after verified Arrow decode and before
   projection.

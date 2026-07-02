@@ -3014,6 +3014,40 @@ Coverage snapshot:
 
 - 248 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-07-02: Local Arrow Scan Projection Shape Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-local-arrow-scan-projection-validation`
+
+Design target:
+
+- Reject empty direct local Arrow scan projection lists before object
+  reads.
+- Reject duplicate projection columns in direct local Arrow scan
+  requests before object reads.
+- Preserve ordered valid projections and existing missing-column errors.
+- Keep this as local Arrow IPC scan request validation only: no SQL
+  planning, predicate pushdown, distributed execution, gateway direct
+  reads, Arrow Flight protocol changes, production IAM/ACL behavior,
+  request scheduling, object movement, or persistent per-tenant service
+  process.
+
+Tracking issue:
+
+- [#216 Reject invalid local Arrow scan projection shapes](https://github.com/noetl/ehdb/issues/216)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 249 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:

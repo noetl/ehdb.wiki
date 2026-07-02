@@ -350,8 +350,11 @@ future service surfaces.
 The local Arrow scan fixture layers a minimal read operation on top of
 that proof. It resolves the latest catalog snapshot, verifies each Arrow
 IPC object, decodes `RecordBatch` values, and can project named columns
-in caller-specified order. Predicate pushdown, SQL planning, distributed
-execution, and Arrow Flight service APIs remain future surfaces.
+in caller-specified order. Empty projection lists and duplicate
+projection columns are rejected before object reads so direct local scans
+match the service/Flight projection contract. Predicate pushdown, SQL
+planning, distributed execution, and Arrow Flight service APIs remain
+future surfaces.
 
 The local equality filter fixture adds the first predicate step after
 decode. It applies single-column equality filters to Arrow batches after
