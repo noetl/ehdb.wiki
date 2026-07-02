@@ -67,6 +67,8 @@ Current local reference:
   created.
 - Column schema and table schema JSON decode routes through the same
   identifier and duplicate-column validation before metadata is accepted.
+- Core identifier JSON decode routes through constructor validation while
+  preserving the string JSON shape.
 
 ## Phase 2: Object Storage Layer
 

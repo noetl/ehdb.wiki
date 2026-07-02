@@ -99,7 +99,10 @@ before replay or catalog operations treat the metadata as valid catalog
 state. Table schemas revalidate column identifiers and reject duplicate
 column names before catalog state is created, keeping Arrow projection
 and predicate selectors unambiguous. Schema JSON decode follows the same
-constructor validation path.
+constructor validation path. Core identifier JSON decode also routes
+through constructor validation, preserving the string JSON shape while
+rejecting malformed tenant, namespace, table, transaction, stream,
+retrieval, and related identifiers.
 
 ## Event Stream Model
 

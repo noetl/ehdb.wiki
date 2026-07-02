@@ -3183,6 +3183,39 @@ Coverage snapshot:
 
 - 253 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-07-02: Core Identifier JSON Decode Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-core-identifier-json-decode-validation`
+
+Design target:
+
+- Route core identifier newtype JSON decode through each identifier
+  constructor.
+- Preserve existing string JSON shape for identifiers.
+- Reject malformed tenant, namespace, table, transaction, stream,
+  retrieval, and related identifiers during JSON decode.
+- Keep this as core identifier JSON decode validation only: no schema
+  evolution, type coercion, SQL planning, predicate pushdown,
+  distributed execution, gateway direct reads, production IAM/ACL
+  behavior, object movement, or persistent per-tenant service process.
+
+Tracking issue:
+
+- [#226 Validate core identifier JSON decode semantics](https://github.com/noetl/ehdb/issues/226)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 254 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:
