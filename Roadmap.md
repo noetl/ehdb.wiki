@@ -61,6 +61,8 @@ Current local reference:
 - Catalog metadata JSON decoding rejects unknown table, snapshot, scan
   grant, request, table schema, and column schema fields before replay
   or catalog operations.
+- Table schemas revalidate column identifiers before catalog state is
+  created.
 - Table schemas reject duplicate column names before catalog state is
   created.
 

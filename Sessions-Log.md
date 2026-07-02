@@ -3116,6 +3116,39 @@ Coverage snapshot:
 
 - 251 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-07-02: Table Schema Column Identifier Revalidation
+
+Implementation branch:
+
+- `kadyapam/ehdb-revalidate-schema-column-identifiers`
+
+Design target:
+
+- Revalidate every `TableSchema` column identifier in `ehdb-core`,
+  including preconstructed or decoded `ColumnSchema` values.
+- Preserve existing non-empty schema and duplicate-column validation.
+- Keep Arrow projection and predicate selectors unambiguous before
+  catalog state is created.
+- Keep this as table schema validation only: no schema evolution, type
+  coercion, SQL planning, predicate pushdown, distributed execution,
+  gateway direct reads, production IAM/ACL behavior, object movement, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#222 Revalidate table schema column identifiers](https://github.com/noetl/ehdb/issues/222)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 252 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:
