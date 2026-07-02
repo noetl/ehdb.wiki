@@ -65,6 +65,8 @@ Current local reference:
   created.
 - Table schemas reject duplicate column names before catalog state is
   created.
+- Column schema and table schema JSON decode routes through the same
+  identifier and duplicate-column validation before metadata is accepted.
 
 ## Phase 2: Object Storage Layer
 

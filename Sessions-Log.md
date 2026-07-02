@@ -3149,6 +3149,40 @@ Coverage snapshot:
 
 - 252 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-07-02: Table Schema JSON Decode Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-schema-json-decode-validation`
+
+Design target:
+
+- Route `ColumnSchema` JSON decode through `ColumnSchema::new`.
+- Route `TableSchema` JSON decode through `TableSchema::new`.
+- Preserve strict unknown-field behavior and the existing schema JSON
+  shape.
+- Reject invalid column identifiers and duplicate table schema columns
+  during JSON decode before metadata is accepted.
+- Keep this as table/column schema JSON decode validation only: no
+  schema evolution, type coercion, SQL planning, predicate pushdown,
+  distributed execution, gateway direct reads, production IAM/ACL
+  behavior, object movement, or persistent per-tenant service process.
+
+Tracking issue:
+
+- [#224 Validate table schema JSON decode semantics](https://github.com/noetl/ehdb/issues/224)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 253 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:
