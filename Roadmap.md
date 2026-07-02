@@ -61,6 +61,8 @@ Current local reference:
 - Catalog metadata JSON decoding rejects unknown table, snapshot, scan
   grant, request, table schema, and column schema fields before replay
   or catalog operations.
+- Table schemas reject duplicate column names before catalog state is
+  created.
 
 ## Phase 2: Object Storage Layer
 

@@ -3083,6 +3083,39 @@ Coverage snapshot:
 
 - 250 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-07-02: Table Schema Duplicate Column Validation
+
+Implementation branch:
+
+- `kadyapam/ehdb-reject-duplicate-schema-columns`
+
+Design target:
+
+- Reject duplicate `TableSchema` column names in `ehdb-core`.
+- Preserve existing non-empty schema and per-column identifier
+  validation.
+- Keep Arrow projection and predicate selectors unambiguous before
+  catalog state is created.
+- Keep this as table schema validation only: no schema evolution, type
+  coercion, SQL planning, predicate pushdown, distributed execution,
+  gateway direct reads, production IAM/ACL behavior, object movement, or
+  persistent per-tenant service process.
+
+Tracking issue:
+
+- [#220 Reject duplicate table schema columns](https://github.com/noetl/ehdb/issues/220)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 251 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:

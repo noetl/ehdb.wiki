@@ -96,7 +96,9 @@ Catalog metadata JSON decoding is strict for tables, snapshots, scan
 grants, create-table requests, snapshot commits, scan grant requests,
 table schemas, and column schemas. Unknown persisted fields are rejected
 before replay or catalog operations treat the metadata as valid catalog
-state.
+state. Table schemas reject duplicate column names before catalog state
+is created, keeping Arrow projection and predicate selectors
+unambiguous.
 
 ## Event Stream Model
 
