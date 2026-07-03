@@ -1,5 +1,42 @@
 # Sessions Log
 
+## 2026-07-03: Embedded NoETL Role Capability Policy
+
+Implementation branch:
+
+- `kadyapam/ehdb-embedded-role-policy`
+
+Design target:
+
+- Make EHDB's embedded distributed database direction explicit without
+  weakening the NoETL execution model.
+- Add typed NoETL embedded roles for gateway, API, worker, playbook, and
+  system contexts.
+- Add typed EHDB capabilities that distinguish control-plane embedding
+  from catalog, transaction, stream, object, retrieval, replication, and
+  system-library data-plane access.
+- Keep gateway/API roles control-plane only by default; workers,
+  playbooks, and system jobs carry explicit data-plane capabilities for
+  bounded work.
+- Keep this as policy/modeling only: no daemon, network API, gateway
+  route, SQL planner, distributed executor, production IAM, storage
+  mutation behavior, or persistent per-tenant process.
+
+Tracking issue:
+
+- [#230 Add embedded NoETL role capability policy](https://github.com/noetl/ehdb/issues/230)
+
+Validation:
+
+- `cargo fmt`
+- `cargo test -p ehdb-core`
+- `cargo test --workspace`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 258 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-20: Bootstrap EHDB Into NoETL
 
 Context:

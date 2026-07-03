@@ -554,6 +554,7 @@ Acceptance:
 Current local reference:
 
 - Follow-up issue: [#228 Add NoETL runtime surface replay fixture](https://github.com/noetl/ehdb/issues/228)
+- Follow-up issue: [#230 Add embedded NoETL role capability policy](https://github.com/noetl/ehdb/issues/230)
 - `LocalReferenceRuntime` has a NoETL-shaped replay fixture covering
   catalog table/snapshot/grant metadata, stream events, retrieval
   document/chunk/embedding metadata, system WASM library binding, and
@@ -562,6 +563,10 @@ Current local reference:
   stream consumer replay, retrieval text lookup, system library
   resolution, and storage replica counts without hand-mutating domain
   catalogs.
+- `ehdb-core` now models embedded NoETL roles and capabilities so EHDB
+  can be present inside workers, APIs, and gateways while gateway/API
+  roles remain control-plane only and worker/playbook/system roles carry
+  explicit data-plane permissions.
 
 ## Phase 6: PostgreSQL Replacement Path
 

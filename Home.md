@@ -29,6 +29,8 @@ EHDB provides a unified foundation for:
 - Arrow-native inter-service communication and serialization.
 - Distributed read/write separation across regions, clusters, and
   clouds.
+- Embedded role/capability policy for NoETL gateway, API, worker,
+  playbook, and system contexts.
 
 ## Design Boundary
 
@@ -46,6 +48,14 @@ No client or gateway should reach directly into EHDB internals. NoETL
 data-touch behavior happens inside playbook steps or EHDB-owned service
 boundaries. EHDB must not require persistent per-tenant AI-agent or MCP
 server processes to hold state between requests.
+
+EHDB is allowed to become an embedded distributed database runtime across
+the NoETL ecosystem, including workers, APIs, and gateways, but embedded
+does not mean every role receives data-plane permissions. The core role
+policy treats gateways and API/admission surfaces as control-plane
+embedders only. Worker, playbook, and system roles receive explicit
+catalog, transaction, stream, object, retrieval, replication, and system
+library capabilities for bounded data-touch work.
 
 ## Initial Architecture
 

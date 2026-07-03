@@ -44,14 +44,50 @@ Implications:
 
 - Gateway routes and authorizes requests; it does not embed data-touch
   logic.
+- Gateway and API/admission components may embed EHDB libraries for
+  control-plane planning and validation, but the default embedded role
+  policy denies catalog, transaction, stream, object, retrieval,
+  replication, and system-library data-plane capabilities to those
+  roles.
 - Workers perform bounded compute units and do not hold slots while
   waiting for external callbacks.
+- Worker, playbook, and system roles receive explicit EHDB data-plane
+  capabilities so the same embedded database substrate can serve NoETL
+  compute without opening gateway shortcuts.
 - EHDB clients should use explicit APIs/protocols, not direct access to
   internal object layouts.
 - Event logs, stream logs, and transaction logs are authoritative;
   caches are accelerators only.
 - Tenant state must be explicit in catalog metadata, placement policy,
   and ACLs.
+
+## Embedded NoETL Roles
+
+`ehdb-core` defines the first reusable embedded role/capability policy:
+
+| Role | Default scope |
+|---|---|
+| `gateway` | Control-plane only |
+| `api` | Control-plane only |
+| `worker` | Data-plane capabilities for bounded compute |
+| `playbook` | Data-plane capabilities for step-scoped work |
+| `system` | Control-plane plus data-plane maintenance capabilities |
+
+Capabilities distinguish admission/planning from storage work:
+
+- `control_plane`
+- `catalog_read`, `catalog_write`
+- `transaction_append`
+- `stream_append`, `stream_consume`
+- `object_read`, `object_write`
+- `retrieval_read`, `retrieval_write`
+- `replication_plan`
+- `system_library_resolve`
+
+This is the foundation for EHDB as NoETL's embedded distributed database:
+the runtime can be present in workers, APIs, and gateways, while
+capability checks prevent gateway/API roles from becoming direct
+database readers or writers.
 
 ## First-Class Catalog
 
