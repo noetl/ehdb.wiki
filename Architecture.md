@@ -617,8 +617,16 @@ instead of being silently repaired.
 It wraps `LocalJsonlTransactionLog`, previews the transaction record,
 applies it to cloned reference state, and only then performs the durable
 append. If projection fails, the JSONL log is not advanced. On reopen,
-the runtime reconstructs the same local catalog, stream, retrieval, and
-system-library state from transaction replay.
+the runtime reconstructs the same local catalog, stream, retrieval,
+system-library, and storage-replica state from transaction replay. The
+NoETL runtime surface fixture drives a worker/playbook-shaped flow only
+through `LocalReferenceRuntime` appends, then verifies catalog scan
+grants, stream consumer replay, retrieval lookup, system WASM library
+resolution, and storage replica inventory after reopen. It remains a
+local integration-readiness fixture, not a gateway route, direct gateway
+data path, persistent per-tenant service, production IAM surface,
+distributed executor, SQL planner, object mover, or external dependency
+replacement.
 
 ## Local Transaction Log Reference
 

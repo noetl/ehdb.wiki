@@ -551,6 +551,18 @@ Acceptance:
 - No gateway direct database touch is introduced.
 - Wiki and NoETL docs are updated with the public integration surface.
 
+Current local reference:
+
+- Follow-up issue: [#228 Add NoETL runtime surface replay fixture](https://github.com/noetl/ehdb/issues/228)
+- `LocalReferenceRuntime` has a NoETL-shaped replay fixture covering
+  catalog table/snapshot/grant metadata, stream events, retrieval
+  document/chunk/embedding metadata, system WASM library binding, and
+  storage replica inventory from the transaction log alone.
+- The fixture reopens the runtime and verifies catalog scan grants,
+  stream consumer replay, retrieval text lookup, system library
+  resolution, and storage replica counts without hand-mutating domain
+  catalogs.
+
 ## Phase 6: PostgreSQL Replacement Path
 
 Goals:

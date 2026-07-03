@@ -3216,6 +3216,41 @@ Coverage snapshot:
 
 - 254 Rust tests across unit, integration, and doc-test targets.
 
+## 2026-07-02: NoETL Runtime Surface Replay Fixture
+
+Implementation branch:
+
+- `kadyapam/ehdb-noetl-runtime-surface-replay-fixture`
+
+Design target:
+
+- Add a local NoETL-shaped runtime surface fixture over
+  `LocalReferenceRuntime`.
+- Drive catalog, stream, retrieval, system WASM, and storage replica
+  metadata only through appended `CommitTransaction` records.
+- Reopen the runtime and verify catalog scan grants, stream consumer
+  replay, retrieval text lookup, system library resolution, and storage
+  replica inventory from transaction replay.
+- Keep this as a local worker/playbook-shaped integration-readiness
+  fixture only: no gateway route, direct gateway data access, persistent
+  per-tenant service, production IAM, distributed execution, SQL
+  planner, object movement, or external dependency replacement behavior.
+
+Tracking issue:
+
+- [#228 Add NoETL runtime surface replay fixture](https://github.com/noetl/ehdb/issues/228)
+
+Validation:
+
+- `cargo fmt --all --check`
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo bench --workspace --no-run`
+
+Coverage snapshot:
+
+- 255 Rust tests across unit, integration, and doc-test targets.
+
 ## 2026-06-23: System Library Journal Identifier Replay Validation
 
 Implementation branch:
