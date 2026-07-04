@@ -1,5 +1,41 @@
 # Sessions Log
 
+## 2026-07-04: NoETL Integration Phase B — Worker/Playbook Readiness Hook
+
+NoETL-side integration milestone (product code in `noetl/noetl`, not the
+EHDB repo):
+
+- Bounded, stateless readiness preflight
+  (`noetl.core.ehdb_readiness.evaluate_ehdb_readiness`) over the Phase-A
+  `read_ehdb_local_reference_summary_from_env` summary. Wired for
+  worker/playbook/system data-plane roles only; code-level guard
+  (`assert_data_plane_read_allowed`) refuses a data-plane read for any
+  control-plane role. Time-bounded, holds no state.
+- Observability `noetl_ehdb_readiness_*` on the worker `/metrics`
+  surface (no secret values). Disabled-by-default → strict no-op
+  (byte-identical, no metric recorded).
+- Worker/playbook-local preflight command
+  (`scripts/ehdb_readiness_preflight.py`) / kind smoke step — not a
+  server endpoint.
+
+Landed:
+
+- [noetl/noetl#688](https://github.com/noetl/noetl/pull/688) (merged,
+  merge commit `5960e91d`, feature `de23ca0b`).
+- Tracks [#234](https://github.com/noetl/ehdb/issues/234).
+
+Validation:
+
+- `pytest tests/core/test_ehdb_readiness.py` (+ full EHDB core suite,
+  81 passed).
+- Local kind (`kind-noetl`) Job on an overlay image (Phase A helper
+  image + this code, real `ehdb-local-reference` helper): disabled no-op
+  (rc=0), worker local_reference bounded read (rc=0), gateway
+  control-plane guard (rc=4) — all passed. No GKE/prod changes.
+
+See the Architecture page's *Worker/Playbook Readiness Hook (Integration
+Phase B)* section and the Roadmap integration phases.
+
 ## 2026-07-04: Local Reference Summary Helper
 
 Implementation branch:

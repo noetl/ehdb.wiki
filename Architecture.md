@@ -126,6 +126,61 @@ NoETL image with `imagePullPolicy: Never` before any GKE rollout. This
 is ops/runtime enablement only — it wires the disabled-by-default env
 and the smoke gate; it does not change EHDB's default behavior.
 
+### Worker/Playbook Readiness Hook (Integration Phase B)
+
+Phase A rendered the env; Phase B turns it into a **bounded, stateless
+readiness preflight** that a worker/playbook/system process runs at
+bootstrap (or as a standalone command / kind smoke step). It lives in
+`noetl/noetl` at `noetl.core.ehdb_readiness.evaluate_ehdb_readiness`,
+built over `noetl.core.ehdb_adapter.read_ehdb_local_reference_summary_from_env`.
+
+The hook reads the Phase-A local-reference summary (deterministic
+domain counts) and returns a secret-free, structured result — outcome +
+role + counts + duration — classified as one of:
+
+| Outcome | Meaning | Ready? |
+|---|---|---|
+| `disabled` | EHDB off (the default) — no read, no metric | yes (no-op) |
+| `control_plane` | control-plane role — **no data-plane read performed** | yes |
+| `ready` / `empty` | bounded summary read (non-zero / all-zero counts) | yes |
+| `truncated` | bounded time cap tripped — degraded | yes (degraded) |
+| `unavailable` | helper missing / errored — degraded | yes (degraded) |
+| `guard_refused` | control-plane role handed a data-plane env | no |
+| `invalid` | misconfigured EHDB env | no |
+
+Boundary properties, all enforced in code:
+
+- **Control-plane roles never read data.** gateway/api/server return
+  `control_plane` without touching the helper. A dedicated guard,
+  `assert_data_plane_read_allowed(role)`, raises before any read for a
+  control-plane role — defense-in-depth on top of
+  `validate_ehdb_integration_contract`. A control-plane role handed a
+  `local_reference` env classifies as `guard_refused` (not ready).
+- **Bounded + stateless.** The read shells out to the bounded
+  `ehdb-local-reference summary` helper under a short time cap (default
+  5s, clamped 0.1–30s via `NOETL_EHDB_READINESS_TIMEOUT_SECONDS`) and
+  holds no connection or per-request state.
+- **Disabled = byte-identical.** When EHDB is off the evaluation is a
+  strict no-op: no read, and no metric recorded, so the worker
+  `/metrics` output is unchanged.
+- **Not a server endpoint.** Readiness is a worker/playbook-local
+  command (`scripts/ehdb_readiness_preflight.py`) / kind smoke step, and
+  a non-fatal preflight call in the worker bootstrap — never a gateway
+  or server HTTP route, so the gatekeeper boundary is preserved.
+
+Observability: process-local `noetl_ehdb_readiness_checks_total`
+(by outcome), `noetl_ehdb_readiness_ready` / `_degraded` gauges, and
+`noetl_ehdb_readiness_last_duration_seconds`, surfaced through the
+worker `/metrics` render. Metric text carries only the outcome label and
+aggregate counters — no log path, count values, or helper stderr.
+
+Landed in PR
+[noetl/noetl#688](https://github.com/noetl/noetl/pull/688); tracks
+[#234](https://github.com/noetl/ehdb/issues/234). Kind-validated on
+`kind-noetl` (disabled no-op, worker local-reference bounded read,
+gateway control-plane guard) with the real `ehdb-local-reference`
+helper.
+
 ## First-Class Catalog
 
 The catalog is not an external service bolted onto the database. It is

@@ -587,9 +587,30 @@ Integration handoff phases (from the
   rollout. Disabled render is byte-identical to pre-EHDB. See the
   Architecture page's *Ops Env-Rendering Boundary* section. Tracks
   [#234](https://github.com/noetl/ehdb/issues/234).
-- **Phase B — worker/playbook readiness hook: next.** Bounded
-  worker/playbook preflight over `read_ehdb_local_reference_summary_from_env`,
-  no gateway data access.
+- **Phase B — worker/playbook readiness hook: DONE (2026-07-04).** A
+  bounded, stateless readiness preflight over
+  `read_ehdb_local_reference_summary_from_env` lands in `noetl/noetl`
+  (`noetl.core.ehdb_readiness`, PR
+  [noetl/noetl#688](https://github.com/noetl/noetl/pull/688)). It is
+  wired for worker/playbook/system data-plane roles only;
+  gateway/api/server never call it and a code-level guard
+  (`assert_data_plane_read_allowed`) refuses a data-plane read for any
+  control-plane role (defense-in-depth on the contract validation). The
+  read is time-bounded (default 5s, clamped 0.1–30s) and holds no
+  connection/state. Observability: `noetl_ehdb_readiness_*` metrics on
+  the worker `/metrics` surface (no secret values). Disabled-by-default →
+  strict no-op (byte-identical, no metric recorded). Exposed as a
+  worker/playbook-local preflight command
+  (`scripts/ehdb_readiness_preflight.py`) / kind smoke step — **not** a
+  server endpoint. Kind-validated on `kind-noetl`. See the Architecture
+  page's *Worker/Playbook Readiness Hook* section. Tracks
+  [#234](https://github.com/noetl/ehdb/issues/234).
+- **Phase C — bounded worker/playbook data-plane step: next.** A NoETL
+  playbook step (worker tool) that performs a *bounded* EHDB
+  local-reference operation (append/read a domain record through the
+  adapter) rather than only a readiness summary — still
+  disabled-by-default, still worker/playbook/system-only with no
+  gateway/API/server data access, kind-validated before any GKE rollout.
 
 ## Phase 6: PostgreSQL Replacement Path
 
