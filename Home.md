@@ -132,6 +132,10 @@ system reaches its self-hosting milestone.
 - `LocalReferenceRuntime` now combines the local JSONL transaction log
   with the replay applier, validating projected reference state before
   durable append and rebuilding that state from replay on reopen.
+- `ehdb-local-reference summary --log <path>` now exposes deterministic
+  JSON counts from replayed local reference state across transaction,
+  catalog, stream, retrieval, system-library, and storage domains for
+  bounded NoETL worker/playbook diagnostics.
 - `CatalogScanGrant` now records durable tenant/namespace/table scan
   grants for principals, and `CatalogMutation::GrantScan` makes those
   grants replayable through the local reference runtime.

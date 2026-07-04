@@ -1,5 +1,34 @@
 # Sessions Log
 
+## 2026-07-04: Local Reference Summary Helper
+
+Implementation branch:
+
+- `kadyapam/ehdb-local-reference-summary-helper`
+
+Design target:
+
+- Add a concrete local helper binary for NoETL-side integration tests
+  and worker/playbook diagnostics.
+- Open the local JSONL transaction log through `LocalReferenceRuntime`
+  and report deterministic JSON counts from replayed state.
+- Include transaction, catalog, stream, retrieval, system-library, and
+  storage counts so the helper reflects the current NoETL-domain storage
+  surfaces.
+- Keep this bounded to local reference inspection: no daemon, network
+  API, gateway route, SQL planner, distributed executor, production IAM,
+  storage mutation behavior, background worker, or persistent
+  per-tenant process.
+
+Tracking issue:
+
+- [#232 Add local-reference summary helper](https://github.com/noetl/ehdb/issues/232)
+
+Validation:
+
+- `cargo fmt`
+- `cargo test -p ehdb-stream -p ehdb-retrieval -p ehdb-reference`
+
 ## 2026-07-03: Embedded NoETL Role Capability Policy
 
 Implementation branch:

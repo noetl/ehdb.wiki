@@ -128,6 +128,15 @@ the previous latest snapshot. Parent-chain validation keeps snapshot
 history linear until branching, rollback, or compaction semantics are
 explicitly designed.
 
+`LocalReferenceSummary` opens the local JSONL transaction log, replays it
+through `LocalReferenceRuntime`, and reports deterministic JSON counts
+for transactions, catalog tables/snapshots/scan grants, streams,
+retrieval documents/chunks/embeddings, system-library manifests/bindings,
+and storage replicas. The `ehdb-local-reference summary --log <path>`
+binary is a bounded local helper for NoETL worker/playbook diagnostics
+and integration tests. It is not a daemon, SQL/API endpoint, gateway
+read path, distributed executor, or production storage mutation surface.
+
 Catalog metadata JSON decoding is strict for tables, snapshots, scan
 grants, create-table requests, snapshot commits, scan grant requests,
 table schemas, and column schemas. Unknown persisted fields are rejected
