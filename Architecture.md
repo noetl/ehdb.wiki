@@ -89,6 +89,43 @@ the runtime can be present in workers, APIs, and gateways, while
 capability checks prevent gateway/API roles from becoming direct
 database readers or writers.
 
+### Ops Env-Rendering Boundary (Integration Phase A)
+
+The role/capability policy above is enforced a second time at the
+**deployment layer**, so a mis-set Helm value cannot hand a
+control-plane role a data-plane storage handle. The NoETL ops Helm
+charts (`noetl/ops` `automation/helm/noetl` + `automation/helm/gateway`)
+render EHDB env **per role**, and the control-plane vs data-plane split
+lives in the chart template (`templates/_ehdb.tpl`), not in
+`values.yaml`:
+
+| Role | Rendered EHDB env | Storage handle |
+|---|---|---|
+| `server`, `api`, `gateway` | `NOETL_EHDB_MODE=control_plane`, `NOETL_EHDB_CAPABILITIES=control_plane` | **never** `NOETL_EHDB_LOCAL_REFERENCE_LOG` |
+| `worker`, `playbook`, `system` | `NOETL_EHDB_MODE=local_reference` + `NOETL_EHDB_LOCAL_REFERENCE_LOG` | pod-local JSONL log under `NOETL_DATA_DIR` |
+
+Two invariants make this safe:
+
+- **Disabled by default.** `ehdb.enabled: false` in both charts. When
+  off, the render is byte-identical to pre-EHDB — no `NOETL_EHDB_*`
+  env, no attach, no behavior change. Enabling is an explicit values
+  overlay, optionally scoped per role via `ehdb.roles.<role>.enabled`.
+- **Boundary is not values-configurable.** The role→plane mapping is
+  hardcoded in the template keyed on the client role. An operator
+  editing `values.yaml` cannot leak a `local_reference` log into a
+  gateway/api/server role — the template only ever emits the
+  control-plane env for those roles. This mirrors the runtime contract
+  `noetl.core.ehdb_contract.validate_ehdb_integration_contract`, which
+  rejects a control-plane role carrying a local-reference log and a
+  data-plane role in a gateway/api/server role.
+
+The packaged `ehdb-local-reference` helper is exercised in the worker
+local-reference (data-plane) path by a kind Job at
+`noetl/ops` `ci/manifests/noetl/ehdb/smoke-job.yaml`, run inside the
+NoETL image with `imagePullPolicy: Never` before any GKE rollout. This
+is ops/runtime enablement only — it wires the disabled-by-default env
+and the smoke gate; it does not change EHDB's default behavior.
+
 ## First-Class Catalog
 
 The catalog is not an external service bolted onto the database. It is

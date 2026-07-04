@@ -573,6 +573,24 @@ Current local reference:
   replayed-domain counts across local transaction, catalog, stream,
   retrieval, system-library, and storage state.
 
+Integration handoff phases (from the
+[Claude handoff page](https://github.com/noetl/ehdb/wiki/Claude-Handoff-EHDB-NoETL-Integration)):
+
+- **Phase A — ops/runtime enablement: DONE (2026-07-04).** The NoETL
+  ops Helm charts now render disabled-by-default, role-specific EHDB env
+  with the control-plane vs data-plane boundary enforced in the chart
+  template (`noetl/ops#234`). server/api/gateway get control-plane-only
+  env; worker/playbook/system get bounded `local_reference` env with a
+  pod-local JSONL log. A kind Job
+  (`ci/manifests/noetl/ehdb/smoke-job.yaml`) runs the packaged
+  `ehdb-local-reference` smoke inside the NoETL image before any GKE
+  rollout. Disabled render is byte-identical to pre-EHDB. See the
+  Architecture page's *Ops Env-Rendering Boundary* section. Tracks
+  [#234](https://github.com/noetl/ehdb/issues/234).
+- **Phase B — worker/playbook readiness hook: next.** Bounded
+  worker/playbook preflight over `read_ehdb_local_reference_summary_from_env`,
+  no gateway data access.
+
 ## Phase 6: PostgreSQL Replacement Path
 
 Goals:
