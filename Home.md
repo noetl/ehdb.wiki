@@ -204,6 +204,9 @@ system reaches its self-hosting milestone.
   skeleton to NoETL system-of-record migration.
 - [Sessions Log](Sessions-Log): chronological design and implementation
   notes.
+- [Claude Handoff](Claude-Handoff-EHDB-NoETL-Integration): detailed
+  continuation prompt, phase links, validation commands, and NoETL
+  integration checklist.
 
 ## Repository Links
 

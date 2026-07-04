@@ -4,6 +4,7 @@
 - [Architecture](Architecture)
 - [Roadmap](Roadmap)
 - [Sessions Log](Sessions-Log)
+- [Claude Handoff](Claude-Handoff-EHDB-NoETL-Integration)
 
 ## GitHub
 
