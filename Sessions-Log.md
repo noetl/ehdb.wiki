@@ -1,5 +1,49 @@
 # Sessions Log
 
+## 2026-07-05: EHDB Phase E second slice — bounded RAG retrieval wired into worker-rust (Phase E COMPLETE)
+
+The second (and final) Phase E slice — **bounded RAG retrieval** — is DONE end
+to end, unblocking the RAG direction the first slice had deferred:
+
+- **ehdb side**: [#240](https://github.com/noetl/ehdb/pull/240) **MERGED**
+  (squash `c2aaad5`) → ehdb `main`. Adds the bounded, read-only
+  `retrieve_local_reference_context` helper to `ehdb-reference` (runs
+  `ehdb-retrieval`'s `search_text` under the hood), an
+  `ingest_local_reference_retrieval_document` companion, and
+  `ehdb-local-reference` `ingest-doc` / `retrieve` CLI verbs
+  (`retrieve` exit 0=hit/empty, 3=rejected, 4=invalid). Three caps enforced in
+  the helper: top-k (ceiling 64), per-hit size (ceiling 64 KiB, char-boundary
+  truncation), wall-clock budget (ceiling 60 s, `time_capped`). 9 unit/integration
+  tests; `clippy -D warnings` + `fmt` clean.
+- **worker side**: [noetl/worker#155](https://github.com/noetl/worker/pull/155)
+  **MERGED** (squash `d1ebaf2`). New in-process `src/ehdb/rag.rs` bridges the
+  helpers (`retrieve` + `ingest`, matching the Phase C/D/E pattern), a
+  `noetl_ehdb_rag_*` metric family, and `ehdb-selfcheck`
+  `ingest-rag` / `retrieve-rag` / `rag-suite` (A→E+RAG driver). Pins
+  `ehdb-reference` `9bb5928`→`c2aaad5`. 8 unit tests.
+- **Boundaries** (unit + integration tested): disabled-by-default no-op
+  (byte-identical `/metrics`), control-plane guard (gateway/api/server refused),
+  bounded (`NOETL_EHDB_RAG_TOP_K` 8/64, `NOETL_EHDB_RAG_MAX_CHUNK_BYTES`
+  4 KiB/64 KiB, `NOETL_EHDB_RAG_TIME_BUDGET_MS` 5 s/60 s; over-limit `Rejected`),
+  stateless, event-log-authoritative (retrieve read-only; ingest writes only the
+  private JSONL fabric, never `noetl.event`).
+- **Validated** via the built `ehdb-selfcheck` A→E+RAG drive: disabled no-op
+  (empty metrics), enabled `rag-suite` (ingest 3 chunks → retrieve hit with
+  top-k truncation → empty → over-limit rejected, `ok:true`,
+  `metrics_secret_free`), over-limit `Rejected` (exit 3), control-plane `server`
+  refused (exit 4, `retrieve:null`), secret-free `noetl_ehdb_rag_*` metrics.
+  In-container `kind-noetl` validation (image `localhost/local/noetl:ehdb-rag`,
+  distinct `ehdb-rag-selfcheck` pod) is being confirmed against the worker-rust
+  image (a ~110-min cold build). **No GKE.**
+- **ai-meta pointers** (gitlink-only, each commit only its own gitlink):
+  `repos/ehdb` → `c2aaad5`, `repos/worker` → `d1ebaf2`, `repos/ehdb-wiki` →
+  this commit.
+- **Phase E is COMPLETE** (both slices — system WASM store + RAG retrieval).
+  The broad EHDB-integration umbrella
+  [#234](https://github.com/noetl/ehdb/issues/234) stays OPEN with Phase E
+  marked done; remaining roadmap work is Phase 6 (PostgreSQL replacement path)
+  and Phase 7 (dependency collapse).
+
 ## 2026-07-05: EHDB Phase E first slice — system WASM store wired into worker-rust
 
 Phase E (system-WASM store → RAG) starts, Rust-first. The **first slice — the
