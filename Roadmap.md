@@ -757,93 +757,128 @@ event-writer import).
 is CLOSED — the re-home is complete.** Phase E (system WASM store → RAG) is
 Rust-first from the start so it does not re-open this debt.
 
-## Phase 6: PostgreSQL Replacement Path
+## EHDB completion program (Phases 6–10)
 
-Goals:
+Decided by
+[RFC: EHDB Completion Program — Server↔EHDB Coupling + noetl Self-Sufficiency](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
+(status: decided, implementing). Tracked as
+[noetl/ehdb#241](https://github.com/noetl/ehdb/issues/241) (with the
+integration umbrella [#234](https://github.com/noetl/ehdb/issues/234)).
 
-- Map current NoETL PostgreSQL tables to EHDB catalog/system tables.
-- Define migration and dual-write/verify strategy.
-- Add compatibility layer only where necessary.
+The completion trajectory makes EHDB NoETL's self-sufficient internal
+storage fabric — a family of core engines (event-log, projection,
+KV/state, object/blob, vector) under one catalog/URN namespace. The
+end-state: the NoETL platform runs on Kubernetes with **no external
+infrastructure dependency for platform functionality**, EHDB the
+default backend for every platform tier, every tier still selectable
+back to the incumbent engine.
 
-Acceptance:
+**Platform-only boundary (load-bearing):** EHDB serves NoETL platform
+functionality only — event log, projections, platform KV/state, catalog,
+system-WASM store, platform artifacts/vector. **Business data is never
+stored in EHDB** — tenant/domain data stays in real business systems
+(PostgreSQL, Snowflake, Cassandra, Kafka, Elasticsearch, ClickHouse,
+object stores, …) reached via playbook plugins/connectors under playbook
+policy. "EHDB replaces PostgreSQL / Qdrant / NATS-JetStream / object
+store" always means NoETL's **internal** platform uses of those engines,
+never the business-facing connector targets.
 
-- NoETL can run a non-production execution flow with EHDB as the system
-  store.
-- Rollback path is documented.
-- GKE rollout is gated by local kind validation.
+The old "Phase 6: PostgreSQL Replacement Path" and "Phase 7: Dependency
+Collapse Path" ([#6](https://github.com/noetl/ehdb/issues/6)) are
+absorbed into this trajectory: Phase 6 (log store) + Phase 7
+(projections) cover the Postgres-materializer replacement; Phases 8–9
+cover dependency collapse; Phase 10 is the tunable driver surface.
 
-## Phase 7: Dependency Collapse Path
+### Phase 6: Event-Log Core Engine (event-sourcing bottleneck fix)
 
-Tracking issue: [#6 Define NoETL-native storage scope: streams, RAG, and dependency collapse](https://github.com/noetl/ehdb/issues/6)
+The headline motivation. EHDB's event-log core engine becomes the
+durable persistence + ordering + serving layer for the append-only
+`noetl.event` log, replacing the **NATS JetStream + PostgreSQL**
+log-and-store path that is today's scaling pressure point (off-server
+state builder, unbounded WAL index
+[noetl/ai-meta#166](https://github.com/noetl/ai-meta/issues/166),
+materializer soak
+[noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)).
 
-Goals:
-
-- Replace NoETL's ordinary platform dependence on PostgreSQL, NATS
-  JetStream, external object-store abstractions, Qdrant, and ClickHouse
-  with EHDB-owned capabilities.
-- Keep adapters for migration, import/export, and cloud durability, but
-  make EHDB the NoETL-facing storage system.
-- Define explicit cutover gates for each dependency.
-
-Acceptance:
-
-- Dependency-by-dependency migration plans exist with rollback and
-  dual-run verification.
-- NoETL platform APIs target EHDB-native catalog, stream, retrieval, and
-  analytical surfaces.
-- Local kind validation precedes every containerized rollout.
-
-The **mechanism** for this collapse — a per-tier storage-driver
-interface with EHDB as the default backend but every tier still
-selectable to the existing engines — is specified as its own phase
-below (Phase 8) so pluggability is a first-class requirement, not an
-implicit side effect. See
-[RFC: Server↔EHDB Coupling + Pluggable Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate).
-
-## Phase 8: Pluggable Storage-Substrate Interface
-
-Specified by
-[RFC: Server↔EHDB Coupling (Loose) + EHDB as Pluggable Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
-(Decision 2). This is the final-phase form of Phase 7's dependency
-collapse, stated as a concrete driver contract.
-
-Goals:
-
-- Introduce a **storage-abstraction / driver interface** with **per-tier
-  backend selection**: event-log driver, KV driver, object/blob driver,
-  vector driver.
-- Make **EHDB the default substrate** under NoETL's event-log, KV, and
-  object/blob tiers — replacing NATS JetStream, NATS KV, and the
-  external object store as the default backend.
-- **Pluggability is a hard requirement, not a lock-in.** Operators can
-  still configure server/worker/gateway to back each tier with the
-  existing engines per deployment — NATS JetStream (event log), NATS KV
-  (KV), external object store / Postgres (object), Qdrant (vector).
-  EHDB is the default, not mandatory; the substrate is selected per tier.
-- Stage the migration behind the driver interface: each tier cuts over
-  independently with dual-run verification and a documented rollback, no
-  big-bang swap.
-
-Reconciliation (why this does not contradict "EHDB never writes the
-event log"):
-
-- That invariant is a **data-plane rule** — the RAG / system-store /
-  stream-drain helpers never fabricate or mutate `noetl.event`. It is
-  unchanged here.
-- Decision 2 concerns the **storage substrate** — the backend the event
-  log is *persisted on*. Substrate is swappable; event-log semantics
-  (append-only, immutable, replay = source of truth) are invariant on
-  any backend; the data plane never authors events on any backend.
+Event **authorship** is unchanged: gateway/server remain the gatekeeper
+of what enters the log through the append-only producer path; non-log
+data-plane roles never fabricate events. What changes is the engine
+*underneath* the producer path.
 
 Acceptance:
 
-- A per-tier driver interface exists with at least two selectable
-  backends per tier (EHDB + the incumbent engine).
-- Default deployment runs EHDB under event-log/KV/object tiers; an
-  operator overlay can pin any tier back to the incumbent engine.
-- Each tier cutover has dual-run verification and a documented rollback.
-- Local kind validation precedes every containerized rollout; no GKE
-  rollout without it.
+- EHDB event-log engine persists + orders + serves `noetl.event` with
+  append-only, immutable, replay-is-truth semantics preserved.
+- A NoETL execution flow drives end-to-end with EHDB as the log engine
+  (behind the driver, dual-run against JetStream+Postgres for verify).
+- Rollback to JetStream+Postgres documented; kind-validated before GKE.
+
+### Phase 7: Projection / Read-Model Engine
+
+EHDB's projection engine builds + serves the materialized read-models
+(execution / command / runtime state) off the event log, retiring the
+**PostgreSQL materializer** and projected state tables.
+
+Acceptance:
+
+- Read-models served from EHDB projections match the Postgres
+  materializer output under dual-run.
+- Projection rebuild-from-log is deterministic and bounded.
+- Rollback to the Postgres materializer documented; kind-validated.
+
+### Phase 8: KV/State + Object/Blob + Vector Engines
+
+EHDB takes over NoETL's **internal** platform tiers currently on **NATS
+KV** (coherence state — chain heads, exec descriptors), the **external
+object store** (platform artifacts, result-tier payloads, Arrow IPC),
+and **Qdrant** (platform RAG/retrieval, catalog embeddings).
+
+Acceptance:
+
+- Platform KV/state, object/blob, and vector reads/writes served by EHDB
+  engines under dual-run verify against the incumbents.
+- The platform-only boundary holds — no business-connector target moves.
+- Per-tier rollback documented; kind-validated.
+
+### Phase 9: External-Dependency Retirement (Kubernetes-only)
+
+With Phases 6–8 landed, the NoETL platform runs **self-sufficient on
+Kubernetes** — no external NATS/JetStream, Postgres, Qdrant, or object
+store required for platform functionality. Only the k8s runtime remains
+a hard dependency.
+
+Acceptance:
+
+- A reference deployment runs the full platform on k8s with EHDB as the
+  only storage fabric (no external infra pods/services for platform
+  tiers).
+- Migration/import/export adapters retained for onboarding + cloud
+  durability, but not required at run time.
+- Explicit cutover gates per dependency, each dual-run verified;
+  kind-validated before every GKE rollout.
+
+### Phase 10: Tunable-Backend Config Surface
+
+The per-tier **driver interface** that makes EHDB the default while
+keeping every platform tier selectable back to the incumbent engine —
+so Phase 9's self-sufficiency is a default, not a lock-in.
+
+| Platform tier | Default | Selectable back to |
+|---|---|---|
+| Event-log driver | EHDB | NATS JetStream + Postgres |
+| Projection driver | EHDB | Postgres materializer |
+| KV / state driver | EHDB | NATS KV |
+| Object / blob driver | EHDB | External object store / Postgres |
+| Vector driver | EHDB | Qdrant |
+
+Acceptance:
+
+- Per-tier driver interface with ≥2 selectable backends per tier (EHDB +
+  incumbent).
+- Default deployment runs EHDB across all platform tiers; an operator
+  overlay pins any tier back to its incumbent.
+- Each tier selection is dual-run verifiable with a documented rollback;
+  kind-validated; no GKE rollout without it.
 
 ## Standing Engineering Rules
 

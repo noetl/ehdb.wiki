@@ -63,10 +63,16 @@ Implications:
 
 The **server↔EHDB coupling** (loose: control-plane stateless server,
 data-plane worker; the seam is the event log + catalog/URN namespace,
-not a per-instance binding) and the **final-phase pluggable storage
-substrate** (EHDB as the default-but-selectable backend under the
-event-log/KV/object tiers) are specified in
-[RFC: Server↔EHDB Coupling + Pluggable Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate).
+not a per-instance binding) and the **completion program** (EHDB as
+NoETL's self-sufficient internal storage fabric — an event-log core
+engine that fixes the event-sourcing bottleneck, plus projection,
+KV/state, object/blob, and vector engines; k8s-only end-state, tunable
+per tier, **platform-only — never business data**) are decided in
+[RFC: EHDB Completion Program — Server↔EHDB Coupling + noetl Self-Sufficiency](RFC-Server-EHDB-Coupling-and-Storage-Substrate).
+Event authorship rules are unchanged (gateway/server gatekeep what is
+appended; data-plane roles never fabricate events); the storage +
+ordering + projection engine underneath the append-only producer path
+becomes EHDB.
 
 ## Embedded NoETL Roles
 

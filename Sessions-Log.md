@@ -1,44 +1,61 @@
 # Sessions Log
 
-## 2026-07-05: RFC — server↔EHDB coupling (loose) + EHDB as pluggable storage substrate (up for Codex review)
+## 2026-07-05: RFC DECIDED — EHDB completion program (loose coupling + noetl self-sufficiency; EHDB is the event-log engine)
 
-Docs/RFC session. Captured two related architecture decisions on a new
-wiki page,
-[RFC: Server↔EHDB Coupling (Loose) + EHDB as Pluggable Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate),
-grounded against the current Architecture + Roadmap pages (Phase E
-complete; Phase 6/7 ahead) and [#234](https://github.com/noetl/ehdb/issues/234).
+Docs/RFC session. Recorded the decided EHDB completion program on the
+wiki page
+[RFC: EHDB Completion Program — Server↔EHDB Coupling + noetl Self-Sufficiency](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
+(status **decided, applying** — not a review gate), grounded against the
+current Architecture + Roadmap pages (Phase 5 integration A–E complete)
+and [#234](https://github.com/noetl/ehdb/issues/234). Supersedes the
+earlier "pluggable substrate, up for review" framing.
 
-- **Decision 1 — coupling is LOOSE.** Server/API stays control-plane-only
-  and stateless (the off-server / stateless-edge shape); EHDB is
-  data-plane compute owned by worker/playbook/system (in-process in
-  `worker-rust`). The seam is the event log + catalog/URN namespace.
-  Rejected: making the server API "also an EHDB API"; pinning server
-  instances 1:1 to EHDB instances (reintroduces edge state/affinity,
-  couples deploy/scale/failure domains, breaks independent server
-  scaling). The server MAY expose a thin control surface (health,
-  system-WASM publish/bind/resolve, catalog) and route data-plane
-  retrieval to the pool; it MUST NOT embed a data plane. Exception (not
-  the default): a control-plane read cache for an ultra-low-latency /
-  single-node read path.
-- **Decision 2 — EHDB as pluggable substrate (final phase).** EHDB
-  becomes the default backend under the event-log / KV / object tiers
-  (replacing NATS JetStream, NATS KV, external object store) behind a
-  per-tier storage-driver interface — but every tier stays selectable
-  back to the incumbent engine (JetStream / NATS KV / object store /
-  Postgres / Qdrant). EHDB is the default, not a lock-in. Reconciled the
-  "EHDB never writes the event log" invariant explicitly: that is a
-  data-plane rule (helpers never author `noetl.event`); it is not a
-  statement about the substrate the log is persisted on. Substrate is
-  swappable; event-log semantics are invariant; the data plane never
-  authors events.
-- **Roadmap**: added **Phase 8 — Pluggable Storage-Substrate Interface**
-  (the driver-contract form of Phase 7's dependency collapse, with
-  pluggability as a hard requirement), cross-linked from Phase 7.
-  Architecture + Home + Sidebar link the RFC.
-- No code repos touched (`repos/noetl` / `repos/server` untouched —
-  Codex-active). No GKE. RFC is **up for Codex review** via a comment on
-  [#234](https://github.com/noetl/ehdb/issues/234) + a focused review
-  issue.
+- **Headline motivation — fix the event-sourcing log bottleneck.** EHDB
+  IS a distributed event-log database: it writes, orders, persists, and
+  serves the `noetl.event` log and builds/serves the projections,
+  replacing the JetStream + Postgres-materializer path that is today's
+  scaling pressure point (off-server state builder; unbounded WAL index
+  [ai-meta#166](https://github.com/noetl/ai-meta/issues/166);
+  materializer soak [ai-meta#104](https://github.com/noetl/ai-meta/issues/104)).
+- **What EHDB is** — a family of core engines under one catalog/URN
+  namespace: event-log, projection/read-model, KV/state, object/blob,
+  vector — potentially separate engines per workload type.
+- **Critical boundary** — EHDB serves **NoETL platform functionality
+  only** (event log, projections, platform KV/state, catalog,
+  system-WASM store, platform artifacts/vector). **Business data is
+  never in EHDB** — tenant data stays in real business systems (Postgres,
+  Snowflake, Cassandra, Kafka, Elasticsearch, ClickHouse, object stores)
+  via playbook connectors. "EHDB replaces Postgres/Qdrant/NATS/object
+  store" = NoETL's **internal** platform uses only.
+- **Decision 1 — coupling LOOSE (unchanged).** Server/API/gateway
+  control-plane-only + stateless; EHDB data-plane in-process in
+  worker/system; seam = event log + catalog/URN, logical mapping not 1:1
+  pinning. Server MAY expose a thin control surface + route; MUST NOT
+  embed a data plane. Narrow control-plane-read-cache exception.
+- **Decision 2 — EHDB as noetl's self-sufficient internal substrate.**
+  End-state: NoETL runs on k8s with no external infra dependency for
+  platform functionality; EHDB default across platform tiers, every tier
+  tunable back to the incumbent (JetStream+Postgres / NATS KV / object
+  store / Qdrant). Default, not lock-in.
+- **Reconciliation (not deleted, scoped).** Event **authorship** rules
+  unchanged: gateway/server gatekeep what is appended through the
+  append-only producer path; non-log data-plane roles (worker bounded
+  step, RAG, system store) never fabricate application events. The
+  storage/ordering/projection **engine** underneath that path is now
+  EHDB (replacing JetStream + the Postgres materializer). Authorship
+  unchanged; engine is EHDB.
+- **Roadmap** — restructured post-integration phases into the completion
+  trajectory **Phases 6–10**: 6 event-log core engine (bottleneck fix) →
+  7 projection/read-model engine → 8 KV/object/vector engines → 9
+  external-dependency retirement (k8s-only) → 10 tunable-backend config
+  surface. Old Phase 6 (Postgres replacement) + Phase 7 (dependency
+  collapse, #6) absorbed. Architecture + Home + Sidebar link the RFC.
+- **Applying, not reviewing.** Tracking issue
+  [#241](https://github.com/noetl/ehdb/issues/241) retitled to the
+  completion program (decided, implementing) with the phase checklist;
+  pointer comment on [#234](https://github.com/noetl/ehdb/issues/234).
+  No code repos touched (`repos/noetl` / `repos/server` untouched —
+  Codex-active). No GKE.
 
 ## 2026-07-05: EHDB Phase E second slice — bounded RAG retrieval wired into worker-rust (Phase E COMPLETE)
 

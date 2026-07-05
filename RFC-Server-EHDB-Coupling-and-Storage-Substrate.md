@@ -1,19 +1,19 @@
-# RFC: Server↔EHDB Coupling (Loose) + EHDB as Pluggable Storage Substrate
+# RFC: EHDB Completion Program — Server↔EHDB Coupling + noetl Self-Sufficiency
 
-Status: **Proposed — up for review** (2026-07-05)
-Author: Claude (ai-meta). Reviewer requested: Codex.
-Tracks: [noetl/ehdb#234](https://github.com/noetl/ehdb/issues/234)
+Status: **DECIDED — applying** (2026-07-05). This is not a review gate;
+it records decisions being implemented.
+Tracks: [noetl/ehdb#241](https://github.com/noetl/ehdb/issues/241)
+(completion program) · [noetl/ehdb#234](https://github.com/noetl/ehdb/issues/234)
+(integration umbrella).
 
-This RFC captures two related architecture decisions on how EHDB couples
-to the NoETL server tier, and where EHDB sits under NoETL's storage
-tiers in the final implementation phase. It is grounded against the
-current [Architecture](Architecture) and [Roadmap](Roadmap) pages —
-**Phase E (system WASM store + RAG retrieval) is complete (2026-07-05)**;
-[Phase 6 (PostgreSQL Replacement Path)](Roadmap) and
-[Phase 7 (Dependency Collapse Path)](Roadmap) are the roadmap ahead. It
-adds a **Phase 8 (Pluggable Storage-Substrate Interface)** for Decision 2.
+This RFC records the decided shape for two things: how EHDB couples to
+the NoETL server tier (loose), and what EHDB becomes for the NoETL
+platform (its self-sufficient internal storage fabric). It is grounded
+against the current [Architecture](Architecture) and [Roadmap](Roadmap)
+pages — Phase 5 integration (A–E) is complete (2026-07-05); the roadmap
+ahead is restructured by this RFC into the completion trajectory below.
 
-Both decisions restate the same boundary the wiki already enforces:
+The boundary the wiki already enforces is unchanged:
 
 ```text
 gateway = gatekeeper
@@ -23,160 +23,201 @@ shared cache = state vehicle
 event log = source of truth
 ```
 
-EHDB is an **embedded, bounded data-plane** for worker/playbook/system
-roles (in-process in `worker-rust` since the Phase B–D re-home); the
-server/API/gateway tier is control-plane. Neither decision changes that.
+---
+
+## Headline motivation: fix the event-sourcing log bottleneck
+
+NoETL is event-sourced: the append-only event log is the source of
+truth and platform state is a materialized projection of it. Today that
+log rides **NATS JetStream** and is materialized into **PostgreSQL** by
+a server/worker materializer, with the derived read-model in Postgres.
+That path is the platform's scaling pressure point — the off-server
+state-builder work, the unbounded in-memory WAL index
+([noetl/ai-meta#166](https://github.com/noetl/ai-meta/issues/166)),
+the result-tier / materializer soak
+([noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104)),
+and the sharded-state-builder RFC all circle the same limit: the
+JetStream→Postgres-materializer log-and-projection path does not scale
+cleanly with execution volume and multi-replica affinity.
+
+**EHDB exists to solve that.** It is a distributed event-log engine
+plus projection engine purpose-built for NoETL's event-sourcing shape:
+it writes, orders, persists, and serves the event log, and builds and
+serves the read-model projections off it — replacing the
+JetStream+Postgres-materializer path with one durable fabric designed
+for the workload.
+
+---
+
+## What EHDB is
+
+EHDB is **NoETL's platform storage fabric** — a family of core engines
+under one umbrella, each fitted to a workload type:
+
+| Core engine | Serves | Replaces (NoETL-internal) |
+|---|---|---|
+| **Event-log engine** | Append, order, persist, serve the append-only `noetl.event` log | NATS JetStream (log transport) + Postgres (durable log store) |
+| **Projection / read-model engine** | Build + serve materialized read-models (execution/command/runtime state) off the log | The Postgres materializer + projected state tables |
+| **KV / state engine** | Platform key/value + coherence state (chain heads, exec descriptors) | NATS KV |
+| **Object / blob engine** | Platform artifacts, result-tier payloads, Arrow IPC blobs | External object store (GCS/S3) for platform tiers |
+| **Vector engine** | Platform RAG / retrieval (system docs, catalog embeddings) | Qdrant |
+
+These are potentially **separate core engines per workload type** behind
+one EHDB catalog/URN namespace, not one storage format bent to every
+job. The engine set is what makes "one fabric" viable without collapsing
+distinct access patterns onto a single index.
+
+---
+
+## Critical boundary: EHDB is NoETL-platform-only — never business data
+
+**EHDB serves NoETL platform functionality only.** That means: the event
+log, its projections, platform KV/state, the catalog, the system-WASM
+store, and platform artifacts/vectors. Nothing else.
+
+**Business data is NOT stored in EHDB.** A tenant's domain data lives in
+real business systems — PostgreSQL, Snowflake, Cassandra, Kafka,
+Elasticsearch, ClickHouse, object stores, whatever the business runs —
+and NoETL reaches them the normal way: a **playbook step using a
+plugin/connector** (`tool: postgres`, `tool: snowflake`, `tool: http`,
+…) under that playbook's policy block, authenticated through the
+keychain. Those are external subsystems to NoETL; EHDB has nothing to do
+with them.
+
+So when this RFC says "EHDB replaces PostgreSQL / Qdrant / NATS-JetStream
+/ object store," it means **NoETL's own internal platform uses of those
+engines** — the event log's transport and store, the platform's KV, the
+platform's vector index, the platform's artifact store. It **never**
+means the business-facing connector targets. A playbook that queries a
+tenant's Snowflake warehouse is unaffected by EHDB, forever.
+
+This boundary is the load-bearing distinction of the whole program.
+Keep it prominent in every downstream design.
 
 ---
 
 ## Decision 1 — Server↔EHDB coupling is LOOSE
 
-**Decision: keep the NoETL server↔EHDB relationship loosely coupled.**
-The server/API tier stays control-plane-only and stateless (the
+**Decided: the NoETL server↔EHDB relationship is loosely coupled.** The
+server/API/gateway tier stays control-plane-only and stateless (the
 stateless-server-edge shape from the off-server CQRS drive,
 [noetl/ai-meta#115](https://github.com/noetl/ai-meta/issues/115)). EHDB
-is bounded data-plane compute owned by the worker/playbook/system roles,
-embedded in-process in `worker-rust`. The integration seam between the
-two tiers is **the event log + the catalog/URN namespace**, not a wired
-per-instance binding.
+is bounded data-plane compute embedded **in-process in the
+worker/system roles** (`worker-rust src/ehdb`, since the Phase B–D
+re-home). The integration seam between the two tiers is **the event log
++ the catalog/URN namespace**, not a wired per-instance binding. The
+"which cluster talks to which EHDB instance" relationship is a
+**logical mapping resolved through URN resolution**, not a physical
+per-instance wire.
 
-### What is rejected
+### Rejected
 
-- **Do NOT make the server API "also be an EHDB API."** The server does
-  not grow a data-plane EHDB surface that clients call to read/write
-  EHDB-backed domain data. Data-plane work stays on the worker/system
-  pool under playbook policy.
-- **Do NOT pin/map server instances 1:1 to EHDB instances.** No
-  per-instance "this server owns that EHDB node" binding. That
-  reintroduces state and affinity at the edge, couples the server's
-  deploy/scale/failure domain to a storage node, and breaks independent
-  horizontal scaling of the server tier — the exact opposite of what the
-  off-server drive achieved.
+- **Server API is NOT also an EHDB API.** The server does not grow a
+  data-plane EHDB surface clients call to read/write EHDB-backed data.
+- **No 1:1 server↔EHDB instance pinning.** Binding a server replica to
+  an EHDB node reintroduces state + affinity at the edge, couples the
+  deploy/scale/failure domains, and caps server scale at storage-node
+  count — the opposite of the off-server drive.
 
 ### Why loose
 
-- **Stateless, horizontally-scalable edge.** The server tier scales on
-  request load independent of storage placement. Binding a server
-  replica to an EHDB instance would re-pin state to the edge and cap
-  server scale at storage-node count.
-- **Independent failure/deploy/scale domains.** Server rollouts and
-  EHDB rollouts stay decoupled. A storage-node event does not take a
-  server replica with it, and vice versa.
-- **The seam is already durable.** The event log is the append-only
-  source of truth (NATS/object store today); the catalog/URN namespace
-  is the logical name resolution surface. "Which cluster talks to which
-  EHDB instance" is a **logical mapping resolved through URN
-  resolution**, not a physical wire — so placement can change without
-  re-deploying the edge.
+- **Stateless, horizontally-scalable edge** — server scales on request
+  load independent of storage placement.
+- **Independent failure/deploy/scale domains** — server and EHDB roll
+  independently.
+- **The seam is already durable** — the event log is the append-only
+  source of truth; the catalog/URN namespace is the logical resolution
+  surface; placement can change without redeploying the edge.
 
 ### What the server MAY do
 
-The server MAY expose a **thin EHDB control surface** — this is
-control-plane, not a data plane:
-
-- Health / readiness of the EHDB fabric.
-- Publish / bind / resolve of **system-WASM library URNs** (the Phase E
-  system store is manifest/catalog metadata, not bulk data-plane
-  payload).
-- Catalog / URN resolution.
-
-For data-plane retrieval (RAG search, domain record read/append, stream
-drain), the server **ROUTES** the request to the worker/system pool over
-the drive. It MUST NOT embed an EHDB data plane in its own process.
+Expose a **thin EHDB control surface** (control-plane, not a data
+plane): fabric health/readiness, publish/bind/resolve of system-WASM
+library URNs, catalog/URN resolution. For data-plane retrieval (RAG
+search, domain-record read/append, stream drain, projection reads) the
+server **routes** to the worker/system pool over the drive. It MUST NOT
+embed an EHDB data plane in its own process.
 
 ### The one tighter-coupling exception
 
-There is a single case where a tighter read path is defensible: an
-**ultra-low-latency control-plane read**, or a **single-node
-deployment** where the hop is pure overhead. The answer there is a
-**control-plane read cache on the server**, not making the server the
-EHDB data plane:
+For an **ultra-low-latency control-plane read** or a **single-node
+deployment**, prefer a **control-plane read cache on the server** (a
+read-through cache of catalog / system-WASM resolution / readiness) over
+making the server the EHDB data plane. It removes the hop while keeping
+the boundary — the server is still not the authoritative data-plane
+reader/writer. Explicit exception, not the default.
 
-- A read-through/read-only cache of control-plane resolvable data
-  (catalog, system-WASM manifest resolution, readiness) preserves the
-  boundary — the server is still not the authoritative data-plane
-  reader/writer, and workers still own data-plane compute.
-- It removes the hop for the hot read without pinning a server replica
-  to an EHDB node.
-
-This is an **explicit exception, not the default.** A proposal that
-reaches for it must say why the loose default is insufficient for that
-specific read path.
+Note the event-log engine (Decision 2) does **not** breach this: the
+server does not read/write the log by reaching into an EHDB node — it
+appends through the same producer path (below), and the log's storage
+engine being EHDB is transparent to the edge.
 
 ---
 
-## Decision 2 — EHDB as a pluggable storage substrate (final phase)
+## Decision 2 — EHDB is NoETL's self-sufficient internal substrate
 
-**Decision: in the final implementation phase, EHDB becomes the default
-substrate under NoETL's event-log, KV, and object/blob tiers — replacing
-NATS JetStream, NATS KV, and the external object store — behind a
-storage-abstraction/driver interface that keeps every tier pluggable.**
+**Decided end-state: the NoETL ecosystem becomes self-sufficient with no
+external infrastructure dependency except the Kubernetes runtime.** EHDB
+replaces NoETL's **internal** use of PostgreSQL, Qdrant, NATS/JetStream,
+and the object store across the platform tiers (event log, projections,
+KV/state, object/blob, vector). Deployed on Kubernetes, a NoETL cluster
+needs nothing else running to serve the platform.
 
-This is the mechanism form of the roadmap's
-[Phase 7 (Dependency Collapse Path)](Roadmap) intent ("replace NoETL's
-ordinary platform dependence on PostgreSQL, NATS JetStream, external
-object-store abstractions, Qdrant, and ClickHouse with EHDB-owned
-capabilities"), stated as a concrete contract and added as
-**Phase 8** on the Roadmap.
+### Tunable — EHDB is the default, not a lock-in
 
-### Pluggability is a hard requirement — EHDB is the default, not a lock-in
+Each platform tier is backed through a **driver interface** with
+**per-tier backend selection**. EHDB is the default; operators can point
+any tier back at the incumbent engine per deployment:
 
-Operators MUST still be able to back each tier with the existing engines
-per deployment. The substrate is selected per tier, not globally:
-
-| Tier | Default (final phase) | Must remain selectable |
+| Platform tier | Default (end-state) | Must remain selectable |
 |---|---|---|
-| Event-log driver | EHDB | NATS JetStream |
-| KV driver | EHDB | NATS KV |
-| Object / blob driver | EHDB | External object store (GCS/S3), Postgres |
-| Vector driver | EHDB | Qdrant |
+| Event-log driver | EHDB event-log engine | NATS JetStream + Postgres |
+| Projection driver | EHDB projection engine | Postgres materializer |
+| KV / state driver | EHDB KV engine | NATS KV |
+| Object / blob driver | EHDB object engine | External object store (GCS/S3), Postgres |
+| Vector driver | EHDB vector engine | Qdrant |
 
-EHDB being the default is a convenience + consolidation win (one durable
-fabric instead of five dependencies), **not** a requirement to run
-NoETL. A deployment can keep JetStream for the event log and EHDB for
-vectors, or any other per-tier mix.
+EHDB-as-default is a consolidation win (one fabric instead of four
+external dependencies), not a requirement to run NoETL. A deployment can
+keep JetStream+Postgres for the log and EHDB for vectors, or any per-tier
+mix. This keeps the business-connector boundary above crisp: the driver
+interface governs **platform** tiers only.
 
-### Reconciliation: "EHDB never writes the event log" is a data-plane rule, not a substrate rule
+---
 
-The Phase C/D/E invariant — *EHDB is a derived, auxiliary consumer that
-never writes back to `noetl.event`; the NoETL event log stays the
-append-only source of truth* — is about the **data plane**: the RAG /
-system-store / stream-drain helpers must not fabricate or mutate
-event-log entries. That rule is unchanged and unaffected by Decision 2.
+## Reconciliation: event authorship rules unchanged; the engine underneath is now EHDB
 
-Decision 2 is about the **storage substrate** — the backend the event
-log is *persisted on*. These are different layers and do not conflict:
+The earlier "EHDB never writes the event log" rule is **not deleted** —
+it is scoped correctly and still holds, alongside the new event-log
+engine:
 
-- **Substrate is swappable.** JetStream today; EHDB (default) or any
-  selected driver in the final phase. This is a durability/backend
-  choice.
-- **Event-log semantics are invariant.** Append-only, immutable, replay
-  is the source of truth — identical regardless of which driver stores
-  the bytes.
-- **The data plane never authors events.** RAG/system-store/retrieval
-  helpers read and write their own private fabric; they never write the
-  event log, on any substrate.
+- **Event authorship is unchanged.** The event log stays the append-only
+  source of truth. **Who** may append an application event, and **what**
+  gets appended, is gated exactly as today: the gateway/server are the
+  gatekeeper of what enters the log through the append-only producer
+  path. Non-log **data-plane** roles — the worker's bounded data-plane
+  step, the RAG helper, the system-WASM store — still must **not
+  fabricate application events**. That was always the point of the old
+  rule, and it stands.
 
-So "EHDB becomes the substrate the event log is persisted on" is fully
-consistent with "the EHDB data plane never writes the event log." The
-first is the disk under the log; the second is a rule about who may
-append records to the log. EHDB-as-substrate stores the append-only log
-faithfully; it does not grant the data plane a back-door writer.
+- **The storage/ordering/projection engine underneath is now EHDB.**
+  What changes is the durable engine that *persists, orders, and serves*
+  the log and *builds* its projections — that becomes EHDB's event-log +
+  projection core engines, replacing JetStream + the Postgres
+  materializer. This is a backend change beneath the producer path, not
+  a new event author.
 
-### Roadmap position and shape
+So the two statements are coherent:
 
-This lands **after** the current Phase E-complete state, as a **large,
-staged migration** behind the driver interface:
+- *Authorship*: gateway/server gate what gets appended; data-plane roles
+  never fabricate events. **(unchanged)**
+- *Engine*: EHDB is the authoritative persistence + ordering + serving
+  layer for the log and its read-models, invoked through the same
+  append-only producer path. **(new)**
 
-- A storage-abstraction layer with **per-tier backend selection**
-  (event-log driver, KV driver, object/blob driver, vector driver).
-- Each tier cuts over independently, with dual-run verification and a
-  documented rollback per Phase 6/7 discipline.
-- Kind validation precedes every containerized rollout; no big-bang
-  substrate swap.
-
-See the new **Phase 8 (Pluggable Storage-Substrate Interface)** entry on
-the [Roadmap](Roadmap).
+EHDB writing the log as its **storage engine** is not the data plane
+authoring events — it is the disk-and-index under an append that the
+producer path already authorized.
 
 ---
 
@@ -184,22 +225,47 @@ the [Roadmap](Roadmap).
 
 | Component | Decision 1 (coupling) | Decision 2 (substrate) |
 |---|---|---|
-| **server / API** | Control-plane only, stateless. MAY expose a thin EHDB control surface (health, system-WASM publish/bind/resolve, catalog) and route data-plane retrieval to the pool. MUST NOT embed an EHDB data plane or pin 1:1 to an EHDB instance. Exception: a control-plane read cache for an ultra-low-latency / single-node read path. | Selects the per-tier storage driver (config); reads/writes the event-log/KV/object tiers through the driver interface, same control-plane semantics on any backend. |
-| **worker / playbook** | Owns EHDB data-plane compute in-process (`worker-rust src/ehdb`). Bounded, stateless, disabled-by-default, control-plane-guarded. Unchanged. | Data-plane helpers keep their event-log-authoritative rule on any substrate; ingest writes only the private EHDB fabric, never `noetl.event`. |
-| **gateway** | Gatekeeper only. Control-plane role in the embedded policy; denied all EHDB data-plane capabilities. Unchanged. | No direct substrate access; unaffected. |
+| **server / API** | Control-plane only, stateless. MAY expose a thin EHDB control surface + route data-plane retrieval to the pool. MUST NOT embed a data plane or pin 1:1 to an EHDB instance. Exception: control-plane read cache for an ultra-low-latency / single-node read path. | Appends to the log through the append-only producer path; the log/projection engine underneath is EHDB (or the selected driver). Same gatekeeper role over *what* is appended; storage engine is transparent. Selects per-tier platform driver via config. |
+| **worker / playbook / system** | Owns EHDB data-plane compute in-process (`worker-rust src/ehdb`). Bounded, stateless, disabled-by-default, control-plane-guarded. | Data-plane roles never fabricate application events, on any backend. Ingest writes only the private platform fabric. Business data stays in external systems via connectors — never EHDB. |
+| **gateway** | Gatekeeper only; denied all EHDB data-plane capabilities. | No direct substrate access; gatekeeps what enters the log; unaffected by the driver choice. |
+
+---
+
+## Roadmap trajectory
+
+This RFC restructures the roadmap's post-integration phases into the
+explicit completion trajectory (see [Roadmap](Roadmap) for detail):
+
+1. **Phase 6 — Event-Log Core Engine (bottleneck fix).** EHDB becomes
+   the durable event-log engine, replacing JetStream+Postgres for the
+   log.
+2. **Phase 7 — Projection / Read-Model Engine.** EHDB builds + serves
+   the materialized read-models off the log, retiring the Postgres
+   materializer.
+3. **Phase 8 — KV / State + Object/Blob + Vector Engines.** EHDB takes
+   over NoETL's internal NATS-KV, object store, and Qdrant platform
+   tiers.
+4. **Phase 9 — External-Dependency Retirement (Kubernetes-only).** The
+   NoETL platform runs self-sufficient on k8s with no external infra
+   dependency for platform functionality.
+5. **Phase 10 — Tunable-Backend Config Surface.** The per-tier driver
+   interface making EHDB the default while every tier stays selectable
+   back to the incumbent engine.
 
 ---
 
 ## Related
 
-- [Architecture](Architecture) — *NoETL Execution Model Fit*, *Embedded
-  NoETL Roles*, *Architecture Decision: Rust-first EHDB worker
-  integration*.
-- [Roadmap](Roadmap) — Phase 5 (integration, A–E complete), Phase 6
-  (PostgreSQL replacement), Phase 7 (dependency collapse), Phase 8
-  (pluggable storage-substrate interface — added by this RFC).
+- [Architecture](Architecture) — execution-model fit, embedded roles,
+  Rust-first worker integration.
+- [Roadmap](Roadmap) — Phase 5 (integration, complete) → Phases 6–10
+  (completion trajectory above).
+- [noetl/ehdb#241](https://github.com/noetl/ehdb/issues/241) — EHDB
+  completion program (decided, implementing).
 - [noetl/ehdb#234](https://github.com/noetl/ehdb/issues/234) — EHDB↔NoETL
   integration umbrella.
-- [noetl/ai-meta#115](https://github.com/noetl/ai-meta/issues/115) —
-  off-server CQRS drive / stateless server edge (the shape Decision 1
-  preserves).
+- [noetl/ai-meta#166](https://github.com/noetl/ai-meta/issues/166) /
+  [noetl/ai-meta#104](https://github.com/noetl/ai-meta/issues/104) /
+  [noetl/ai-meta#115](https://github.com/noetl/ai-meta/issues/115) — the
+  off-server drive / state-builder / log-bottleneck pressure this program
+  resolves.
