@@ -5,6 +5,7 @@
 - [Roadmap](Roadmap)
 - [Sessions Log](Sessions-Log)
 - [Claude Handoff](Claude-Handoff-EHDB-NoETL-Integration)
+- [RFC: Coupling + Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
 
 ## GitHub
 

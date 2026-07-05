@@ -207,6 +207,10 @@ system reaches its self-hosting milestone.
 - [Claude Handoff](Claude-Handoff-EHDB-NoETL-Integration): detailed
   continuation prompt, phase links, validation commands, and NoETL
   integration checklist.
+- [RFC: Server↔EHDB Coupling + Pluggable Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate):
+  server↔EHDB coupling is loose (control-plane server, data-plane
+  worker); EHDB as the default-but-pluggable substrate under the
+  event-log/KV/object tiers in the final phase.
 
 ## Repository Links
 

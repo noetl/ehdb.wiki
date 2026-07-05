@@ -61,6 +61,13 @@ Implications:
 - Tenant state must be explicit in catalog metadata, placement policy,
   and ACLs.
 
+The **server↔EHDB coupling** (loose: control-plane stateless server,
+data-plane worker; the seam is the event log + catalog/URN namespace,
+not a per-instance binding) and the **final-phase pluggable storage
+substrate** (EHDB as the default-but-selectable backend under the
+event-log/KV/object tiers) are specified in
+[RFC: Server↔EHDB Coupling + Pluggable Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate).
+
 ## Embedded NoETL Roles
 
 `ehdb-core` defines the first reusable embedded role/capability policy:

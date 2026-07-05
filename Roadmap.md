@@ -793,6 +793,58 @@ Acceptance:
   analytical surfaces.
 - Local kind validation precedes every containerized rollout.
 
+The **mechanism** for this collapse — a per-tier storage-driver
+interface with EHDB as the default backend but every tier still
+selectable to the existing engines — is specified as its own phase
+below (Phase 8) so pluggability is a first-class requirement, not an
+implicit side effect. See
+[RFC: Server↔EHDB Coupling + Pluggable Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate).
+
+## Phase 8: Pluggable Storage-Substrate Interface
+
+Specified by
+[RFC: Server↔EHDB Coupling (Loose) + EHDB as Pluggable Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
+(Decision 2). This is the final-phase form of Phase 7's dependency
+collapse, stated as a concrete driver contract.
+
+Goals:
+
+- Introduce a **storage-abstraction / driver interface** with **per-tier
+  backend selection**: event-log driver, KV driver, object/blob driver,
+  vector driver.
+- Make **EHDB the default substrate** under NoETL's event-log, KV, and
+  object/blob tiers — replacing NATS JetStream, NATS KV, and the
+  external object store as the default backend.
+- **Pluggability is a hard requirement, not a lock-in.** Operators can
+  still configure server/worker/gateway to back each tier with the
+  existing engines per deployment — NATS JetStream (event log), NATS KV
+  (KV), external object store / Postgres (object), Qdrant (vector).
+  EHDB is the default, not mandatory; the substrate is selected per tier.
+- Stage the migration behind the driver interface: each tier cuts over
+  independently with dual-run verification and a documented rollback, no
+  big-bang swap.
+
+Reconciliation (why this does not contradict "EHDB never writes the
+event log"):
+
+- That invariant is a **data-plane rule** — the RAG / system-store /
+  stream-drain helpers never fabricate or mutate `noetl.event`. It is
+  unchanged here.
+- Decision 2 concerns the **storage substrate** — the backend the event
+  log is *persisted on*. Substrate is swappable; event-log semantics
+  (append-only, immutable, replay = source of truth) are invariant on
+  any backend; the data plane never authors events on any backend.
+
+Acceptance:
+
+- A per-tier driver interface exists with at least two selectable
+  backends per tier (EHDB + the incumbent engine).
+- Default deployment runs EHDB under event-log/KV/object tiers; an
+  operator overlay can pin any tier back to the incumbent engine.
+- Each tier cutover has dual-run verification and a documented rollback.
+- Local kind validation precedes every containerized rollout; no GKE
+  rollout without it.
+
 ## Standing Engineering Rules
 
 - Rust-first implementation.

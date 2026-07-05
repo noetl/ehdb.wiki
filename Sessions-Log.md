@@ -1,5 +1,45 @@
 # Sessions Log
 
+## 2026-07-05: RFC — server↔EHDB coupling (loose) + EHDB as pluggable storage substrate (up for Codex review)
+
+Docs/RFC session. Captured two related architecture decisions on a new
+wiki page,
+[RFC: Server↔EHDB Coupling (Loose) + EHDB as Pluggable Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate),
+grounded against the current Architecture + Roadmap pages (Phase E
+complete; Phase 6/7 ahead) and [#234](https://github.com/noetl/ehdb/issues/234).
+
+- **Decision 1 — coupling is LOOSE.** Server/API stays control-plane-only
+  and stateless (the off-server / stateless-edge shape); EHDB is
+  data-plane compute owned by worker/playbook/system (in-process in
+  `worker-rust`). The seam is the event log + catalog/URN namespace.
+  Rejected: making the server API "also an EHDB API"; pinning server
+  instances 1:1 to EHDB instances (reintroduces edge state/affinity,
+  couples deploy/scale/failure domains, breaks independent server
+  scaling). The server MAY expose a thin control surface (health,
+  system-WASM publish/bind/resolve, catalog) and route data-plane
+  retrieval to the pool; it MUST NOT embed a data plane. Exception (not
+  the default): a control-plane read cache for an ultra-low-latency /
+  single-node read path.
+- **Decision 2 — EHDB as pluggable substrate (final phase).** EHDB
+  becomes the default backend under the event-log / KV / object tiers
+  (replacing NATS JetStream, NATS KV, external object store) behind a
+  per-tier storage-driver interface — but every tier stays selectable
+  back to the incumbent engine (JetStream / NATS KV / object store /
+  Postgres / Qdrant). EHDB is the default, not a lock-in. Reconciled the
+  "EHDB never writes the event log" invariant explicitly: that is a
+  data-plane rule (helpers never author `noetl.event`); it is not a
+  statement about the substrate the log is persisted on. Substrate is
+  swappable; event-log semantics are invariant; the data plane never
+  authors events.
+- **Roadmap**: added **Phase 8 — Pluggable Storage-Substrate Interface**
+  (the driver-contract form of Phase 7's dependency collapse, with
+  pluggability as a hard requirement), cross-linked from Phase 7.
+  Architecture + Home + Sidebar link the RFC.
+- No code repos touched (`repos/noetl` / `repos/server` untouched —
+  Codex-active). No GKE. RFC is **up for Codex review** via a comment on
+  [#234](https://github.com/noetl/ehdb/issues/234) + a focused review
+  issue.
+
 ## 2026-07-05: EHDB Phase E second slice — bounded RAG retrieval wired into worker-rust (Phase E COMPLETE)
 
 The second (and final) Phase E slice — **bounded RAG retrieval** — is DONE end
