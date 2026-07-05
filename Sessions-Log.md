@@ -1,5 +1,57 @@
 # Sessions Log
 
+## 2026-07-05: Phase 6 started — event-log core engine + driver interface + disabled-by-default shadow
+
+First implementation slice of the completion program (Roadmap Phase 6,
+[#241](https://github.com/noetl/ehdb/issues/241)): EHDB's **event-log
+core engine** — the durable persistence + ordering + serving layer that
+replaces the JetStream + Postgres log-and-store path underneath the
+append-only producer path. Design note:
+[Event-Log Core Engine (Phase 6)](Design-Event-Log-Core-Engine).
+**Design + disabled-by-default shadow only — the log is NOT cut over.**
+
+- **ehdb** — PR [#242](https://github.com/noetl/ehdb/pull/242) **MERGED
+  squash `9a9b28d`**. New `ehdb-reference::eventlog`: the `EventLogDriver`
+  trait (`append` / `scan_global` / `read_execution` / `tail` / `ack`)
+  and `LocalReferenceEventLogDriver`, composing the append-only stream
+  primitives over one canonical `noetl_event_log` stream so its sequence
+  is the global, monotonic, gapless event-log sequence. Per-execution
+  scope via `noetl.event.exec.<execution_id>` subject; durable-consumer
+  tail/ack; `compare_shadow_parity`. `ehdb-local-reference` gains
+  `eventlog-append` / `eventlog-scan` / `eventlog-read-exec` /
+  `eventlog-tail` / `eventlog-ack` / `eventlog-suite` (distinct exit
+  codes 0/3/4/5). 12 unit tests; clippy -D warnings + fmt; CI green.
+- **worker** — PR [noetl/worker#156](https://github.com/noetl/worker/pull/156)
+  **MERGED squash `43c8f0f`**. New `src/ehdb/eventlog.rs` shadow behind
+  `NOETL_EHDB_EVENTLOG=off|shadow|primary` (default `off`): `shadow`
+  dual-writes each already-authored event into the engine + compares
+  sequence/count/order parity **without serving reads or touching the
+  authoritative path**; `primary` recognised but not activated
+  (compile-time `PRIMARY_SERVE_ACTIVATED = false`). Parity uses the
+  engine's gapless invariant (`global_sequence == log_record_count`) —
+  concurrency-safe, no shared bookkeeping. Secret-free
+  `noetl_ehdb_eventlog_*` metrics; control-plane guard;
+  `ehdb-selfcheck mirror-eventlog` / `eventlog-suite`. Pins
+  `ehdb-reference` `c2aaad5` → `9a9b28d`. 10 unit tests; clippy + fmt.
+- **Validation** — local `ehdb-selfcheck` drive against the built binary:
+  off ⇒ `metrics_empty:true` exit 0 (byte-identical no-op); shadow ⇒
+  3 mirrors parity-holds, secret-free metrics, exit 0; control-plane
+  (server) ⇒ `guard_refused` exit 4, no write; primary ⇒
+  `primary_unavailable` exit 4 (never serves); parity mismatch ⇒ detected
+  exit 5. **In-container `kind-noetl` run deferred — env build eviction**
+  (~110-min cold worker-rust image; same standing evidence pattern as the
+  Phase E first/second slices). No GKE. repos/noetl + repos/server
+  untouched (Codex-active).
+- **Event authorship unchanged** — gateway/server still gatekeep what is
+  appended; the shadow only mirrors already-authored events and never
+  writes `noetl.event`. What changed is the engine *underneath* the
+  producer path.
+- **Remaining Phase 6** — production segmented disk format + offset index
+  + compaction; sharded/multi-stream ordering; a JetStream+Postgres
+  `EventLogDriver` (Phase 10 tunable surface); the projection engine
+  (Phase 7) attaching to the tail/ack/read-execution surface;
+  primary-serve cutover (dual-run verify + rollback, kind before GKE).
+
 ## 2026-07-05: RFC DECIDED — EHDB completion program (loose coupling + noetl self-sufficiency; EHDB is the event-log engine)
 
 Docs/RFC session. Recorded the decided EHDB completion program on the

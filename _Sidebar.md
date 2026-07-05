@@ -7,6 +7,10 @@
 - [Claude Handoff](Claude-Handoff-EHDB-NoETL-Integration)
 - [RFC: Completion Program](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
 
+## Design notes
+
+- [Event-Log Core Engine (Phase 6)](Design-Event-Log-Core-Engine)
+
 ## GitHub
 
 - [Repository](https://github.com/noetl/ehdb)

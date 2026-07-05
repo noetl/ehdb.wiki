@@ -106,6 +106,17 @@ system reaches its self-hosting milestone.
 
 ## Current Implementation Notes
 
+- **Phase 6 (event-log core engine) — in progress.** `ehdb-reference`
+  now exposes the event-log core engine behind the `EventLogDriver`
+  trait (`append` / `scan_global` / `read_execution` / `tail` / `ack`),
+  with `LocalReferenceEventLogDriver` composing the append-only stream
+  primitives over one canonical `noetl_event_log` stream — its sequence
+  is the global, monotonic, gapless event-log sequence, per-execution
+  scope rides the `noetl.event.exec.<execution_id>` subject, and a
+  durable consumer serves tail/ack. `compare_shadow_parity` + the worker
+  disabled-by-default shadow prove the engine tracks the authoritative
+  log without serving it. See
+  [Design: Event-Log Core Engine](Design-Event-Log-Core-Engine).
 - The first Rust workspace is live with local reference crates for
   catalog, immutable object storage, stream replay, retrieval metadata,
   transaction replay, and reference-state rebuild from transaction

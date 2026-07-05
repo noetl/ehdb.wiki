@@ -791,6 +791,12 @@ cover dependency collapse; Phase 10 is the tunable driver surface.
 
 ### Phase 6: Event-Log Core Engine (event-sourcing bottleneck fix)
 
+**Status: in progress — design + disabled-by-default shadow slice landed
+(2026-07-05).** Design note:
+[Event-Log Core Engine (Phase 6)](Design-Event-Log-Core-Engine).
+Cutover to serving the log from EHDB (primary) stays a later,
+separately-gated step.
+
 The headline motivation. EHDB's event-log core engine becomes the
 durable persistence + ordering + serving layer for the append-only
 `noetl.event` log, replacing the **NATS JetStream + PostgreSQL**
@@ -812,6 +818,32 @@ Acceptance:
 - A NoETL execution flow drives end-to-end with EHDB as the log engine
   (behind the driver, dual-run against JetStream+Postgres for verify).
 - Rollback to JetStream+Postgres documented; kind-validated before GKE.
+
+**Landed so far (design + shadow slice):**
+
+- `ehdb-reference::eventlog` — the event-log core engine behind the
+  `EventLogDriver` trait (`append` / `scan_global` / `read_execution`
+  / `tail` / `ack`), with `LocalReferenceEventLogDriver` composing the
+  append-only stream primitives over one canonical `noetl_event_log`
+  stream so its sequence is the global, monotonic, gapless event-log
+  sequence. Per-execution scope via `noetl.event.exec.<execution_id>`
+  subject; durable-consumer tail/ack; `compare_shadow_parity`. CLI
+  `eventlog-*` verbs. (ehdb PR
+  [#242](https://github.com/noetl/ehdb/pull/242), merged `9a9b28d`.)
+- `worker-rust src/ehdb/eventlog.rs` — disabled-by-default shadow behind
+  `NOETL_EHDB_EVENTLOG=off|shadow|primary` (default `off`): `shadow`
+  dual-writes each already-authored event into the engine + compares
+  sequence/count/order parity **without serving reads or touching the
+  authoritative path**; `primary` recognised but not activated
+  (compile-time guard). Secret-free `noetl_ehdb_eventlog_*` metrics;
+  control-plane guard; `ehdb-selfcheck mirror-eventlog` / `eventlog-suite`.
+
+**Remaining before Phase 7:** production segmented disk format + offset
+index + compaction for primary-serve; sharded/multi-stream global
+ordering; a JetStream+Postgres `EventLogDriver` for the tunable surface
+(Phase 10); the projection engine (Phase 7) attaching to the tail/ack/
+read-execution serving surface; primary-serve cutover (dual-run verify +
+documented rollback, kind before GKE).
 
 ### Phase 7: Projection / Read-Model Engine
 
