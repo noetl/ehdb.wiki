@@ -605,12 +605,35 @@ Integration handoff phases (from the
   server endpoint. Kind-validated on `kind-noetl`. See the Architecture
   page's *Worker/Playbook Readiness Hook* section. Tracks
   [#234](https://github.com/noetl/ehdb/issues/234).
-- **Phase C — bounded worker/playbook data-plane step: next.** A NoETL
-  playbook step (worker tool) that performs a *bounded* EHDB
-  local-reference operation (append/read a domain record through the
-  adapter) rather than only a readiness summary — still
-  disabled-by-default, still worker/playbook/system-only with no
-  gateway/API/server data access, kind-validated before any GKE rollout.
+- **Phase C — bounded worker/playbook data-plane step: DONE (2026-07-04).**
+  A NoETL playbook step (worker tool) that performs a *bounded* EHDB
+  local-reference operation — append and read a single domain record
+  through the adapter — rather than only a readiness summary. Landed in
+  `noetl/noetl` (`noetl.core.ehdb_dataplane`
+  `append_ehdb_domain_record` / `read_ehdb_domain_records` + adapter
+  `LocalReferenceAppendResult` / `LocalReferenceReadResult`, PR
+  [noetl/noetl#689](https://github.com/noetl/noetl/pull/689)) over the
+  `ehdb-local-reference append`/`read` subcommands
+  ([noetl/ehdb#235](https://github.com/noetl/ehdb/issues/235), merged
+  `3ae8950`). Still disabled-by-default (strict no-op, byte-identical
+  `/metrics`), still worker/playbook/system-only with a code-level
+  control-plane guard (`assert_data_plane_access_allowed` refuses
+  gateway/api/server before any helper runs), bounded (payload byte cap +
+  read-limit cap + short time cap), and stateless (helper opened+dropped
+  per call). Secret-free `noetl_ehdb_dataplane_ops_total{operation,outcome}`
+  metrics. Exposed as a worker/playbook-local step CLI
+  (`scripts/ehdb_dataplane_step.py`) / kind smoke — **not** a server
+  endpoint. Kind-validated on `kind-noetl` (disabled no-op +
+  byte-identical `/metrics`, worker/system/playbook append→read
+  roundtrip, control-plane gateway guard refused, secret-free metrics).
+  See the Architecture page's *Worker/Playbook Data-Plane Step* section.
+  Tracks [#234](https://github.com/noetl/ehdb/issues/234).
+- **Phase D — event-stream / system-WASM-store integration: next.** The
+  remaining integration handoff phases (EHDB event-stream integration
+  path, then system WASM store, then RAG retrieval) on the
+  [Claude handoff page](https://github.com/noetl/ehdb/wiki/Claude-Handoff-EHDB-NoETL-Integration)
+  build on the bounded data-plane step — same disabled-by-default,
+  worker/playbook/system-only, kind-before-GKE discipline.
 
 ## Phase 6: PostgreSQL Replacement Path
 

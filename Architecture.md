@@ -181,6 +181,58 @@ Landed in PR
 gateway control-plane guard) with the real `ehdb-local-reference`
 helper.
 
+### Worker/Playbook Data-Plane Step (Integration Phase C)
+
+Phase B exposed a readiness *summary* preflight. Phase C adds the first
+bounded **data-plane** operation: append and read a single domain record
+through the local-reference adapter — still disabled-by-default, still
+worker/playbook/system-only, with **no gateway/API/server data access**.
+It lives in `noetl/noetl` at `noetl.core.ehdb_dataplane`
+(`append_ehdb_domain_record` / `read_ehdb_domain_records`), built over
+the `ehdb-local-reference append`/`read` subcommands
+([noetl/ehdb#235](https://github.com/noetl/ehdb/issues/235), merged
+`3ae8950`).
+
+New surface:
+
+- **`noetl/core/ehdb_dataplane.py`** — `append_ehdb_domain_record` /
+  `read_ehdb_domain_records`, with app-side snowflake transaction ids.
+- **`ehdb_adapter.py`** — append/read invocation builders + typed
+  `LocalReferenceAppendResult` / `LocalReferenceReadResult`; the payload
+  reaches the helper verbatim so the appended record is byte-exact.
+- **`worker/metrics.py`** — renders the data-plane metrics on the worker
+  `/metrics` surface (renders nothing when disabled).
+- **`scripts/ehdb_dataplane_step.py`** — worker/playbook-local step CLI
+  (append/read), **not** a server endpoint;
+  **`scripts/smoke_ehdb_dataplane.py`** — kind smoke.
+
+Boundary properties, all enforced in code:
+
+- **Disabled by default → strict no-op.** No append/read, no file, no
+  metric — byte-identical to a build without EHDB.
+- **Control-plane guard.** `assert_data_plane_access_allowed` refuses
+  gateway/api/server *before* any helper runs (defense-in-depth on top of
+  the contract). A control-plane role handed a data-plane env classifies
+  as `guard_refused` and performs no write.
+- **Bounded.** Payload byte cap
+  (`NOETL_EHDB_DATAPLANE_MAX_PAYLOAD_BYTES`, default 65536, clamped) +
+  read-limit cap (`NOETL_EHDB_DATAPLANE_MAX_READ_LIMIT`, default 1000,
+  clamped) + short helper time cap. Over-bound requests are `rejected`
+  before the helper runs.
+- **Stateless.** The bounded helper is opened and dropped per call.
+- **Secret-free metrics.**
+  `noetl_ehdb_dataplane_ops_total{operation,outcome}` + last-op gauges;
+  no stream/subject/payload/log-path values leak.
+
+Landed in PR
+[noetl/noetl#689](https://github.com/noetl/noetl/pull/689); tracks
+[#234](https://github.com/noetl/ehdb/issues/234). Validation: 23 targeted
+tests pass (incl. a real-binary append/read roundtrip), 84 existing EHDB
+tests still green; kind-validated on `kind-noetl` (disabled no-op +
+byte-identical `/metrics`, worker/system/playbook append→read roundtrip,
+control-plane gateway guard refused with no write, secret-free metrics).
+Nothing on GKE/prod.
+
 ## First-Class Catalog
 
 The catalog is not an external service bolted onto the database. It is

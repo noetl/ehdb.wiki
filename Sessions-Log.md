@@ -1,5 +1,49 @@
 # Sessions Log
 
+## 2026-07-04: NoETL Integration Phase C — Worker/Playbook Data-Plane Step
+
+First bounded **data-plane** integration (product code in `noetl/noetl`,
+built over an EHDB append/read helper):
+
+- `noetl.core.ehdb_dataplane` (`append_ehdb_domain_record` /
+  `read_ehdb_domain_records`) appends and reads a single domain record
+  through the local-reference adapter — the first data-plane op, past the
+  readiness *summary* of Phase B. Adapter gains typed
+  `LocalReferenceAppendResult` / `LocalReferenceReadResult`; payload
+  reaches the helper verbatim (byte-exact record).
+- Still disabled-by-default (strict no-op, byte-identical `/metrics`),
+  worker/playbook/system-only. Code-level control-plane guard
+  (`assert_data_plane_access_allowed`) refuses gateway/api/server before
+  any helper runs → `guard_refused`, no write.
+- Bounded (payload byte cap + read-limit cap + short time cap;
+  over-bound → `rejected`) and stateless (helper opened+dropped per
+  call). Secret-free `noetl_ehdb_dataplane_ops_total{operation,outcome}`
+  metrics on the worker `/metrics` surface.
+- Worker/playbook-local step CLI (`scripts/ehdb_dataplane_step.py`) /
+  kind smoke (`scripts/smoke_ehdb_dataplane.py`) — not a server endpoint.
+
+Landed:
+
+- [noetl/noetl#689](https://github.com/noetl/noetl/pull/689) (merged,
+  merge commit `56a66da8`, feature `bda27200`).
+- Over EHDB append/read subcommands
+  [noetl/ehdb#235](https://github.com/noetl/ehdb/issues/235) (merged
+  `3ae8950`). Tracks [#234](https://github.com/noetl/ehdb/issues/234).
+
+Validation:
+
+- `pytest tests/core/test_ehdb_dataplane.py
+  tests/scripts/test_ehdb_dataplane_step.py` → 23 passed (incl. a
+  real-binary append/read roundtrip); 84 existing EHDB tests still green.
+- Local kind (`kind-noetl`, Phase C overlay image, real linux binary):
+  a Job ran six checks green — disabled no-op + byte-identical
+  `/metrics`, worker/system/playbook append→read roundtrip, control-plane
+  gateway guard refused (exit 4, no write), secret-free metrics. Nothing
+  on GKE/prod.
+
+See the Architecture page's *Worker/Playbook Data-Plane Step (Integration
+Phase C)* section and the Roadmap integration phases.
+
 ## 2026-07-04: NoETL Integration Phase B — Worker/Playbook Readiness Hook
 
 NoETL-side integration milestone (product code in `noetl/noetl`, not the
