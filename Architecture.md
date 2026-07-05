@@ -233,6 +233,87 @@ byte-identical `/metrics`, worker/system/playbook append→read roundtrip,
 control-plane gateway guard refused with no write, secret-free metrics).
 Nothing on GKE/prod.
 
+### Worker/Playbook Event-Stream Drain (Integration Phase D)
+
+Phase C added a bounded domain-record append/read. Phase D adds the
+**event-stream integration path**: a bounded, disabled-by-default
+worker/playbook/system drain that mirrors already-emitted NoETL events
+into a *derived* EHDB stream and consumes them through a **durable
+consumer** with explicit **ack-after-materialize** semantics — still
+worker/playbook/system-only, with **no gateway/API/server data access**.
+
+**Event-log-authoritative invariant.** The NoETL event log
+(`noetl.event` in Postgres / NATS JetStream) stays the authoritative,
+append-only source of truth. EHDB is a **derived, auxiliary** consumer
+of already-emitted NoETL events — the drain never writes back to the
+NoETL event log. It only ever runs the `ehdb-local-reference` helper
+against the separate EHDB JSONL fabric named by
+`NOETL_EHDB_LOCAL_REFERENCE_LOG`. "Project" mirrors an event that was
+already committed to the authoritative log; it does not emit one. There
+is deliberately no NoETL event-writer import in the drain module, and a
+unit test asserts that invariant structurally.
+
+EHDB surface
+([noetl/ehdb#237](https://github.com/noetl/ehdb/pull/237), merged
+`3cefba9`), composing with the existing Phase C `append` (the project
+leg):
+
+- **`consume`** subcommand + `consume_local_reference_event_records` —
+  pull up to `--limit` records for a durable consumer *after* its ack
+  cursor, creating the consumer on first pull, **without** moving the
+  cursor. A never-written stream reports `exists:false` without creating
+  state.
+- **`ack`** subcommand + `ack_local_reference_event_consumer` — advance
+  the consumer cursor after materialize; rejects backwards moves and
+  unknown or zero sequences **atomically** (replay-preview before any
+  write).
+- **`InMemoryStreamLog::consumer`** — read-only durable-consumer lookup
+  (including the ack cursor) for reporting the cursor on a bounded pull.
+
+NoETL surface
+([noetl/noetl#690](https://github.com/noetl/noetl/pull/690)):
+
+- **`noetl/core/ehdb_eventstream.py`** — `project` / `consume` / `ack`
+  over the local-reference adapter, with app-side snowflake transaction
+  ids. The drain is: project a NoETL event into the derived stream →
+  durable-consumer `consume` the pending batch → `ack` after materialize
+  → re-`consume` returns only the unacked tail (durable cursor restart).
+- **`ehdb_adapter.py`** — consume/ack invocation builders + typed
+  `LocalReferenceConsumeResult` / `LocalReferenceAckResult`.
+- **`worker/metrics.py`** — renders `noetl_ehdb_eventstream_*` on the
+  worker `/metrics` surface (renders nothing when disabled).
+- **`scripts/ehdb_eventstream_step.py`** — worker/playbook-local step CLI
+  (project/consume/ack), **not** a server endpoint;
+  **`scripts/smoke_ehdb_eventstream.py`** — kind smoke.
+
+Boundary properties, all enforced in code:
+
+- **Disabled by default → strict no-op.** No project/consume/ack, no
+  file, no metric — byte-identical to a build without EHDB.
+- **Control-plane guard.** `assert_event_stream_access_allowed` refuses
+  gateway/api/server *before* any helper runs. A control-plane role
+  handed a data-plane env classifies as `guard_refused` and performs no
+  write.
+- **Bounded.** Payload byte cap
+  (`NOETL_EHDB_EVENTSTREAM_MAX_PAYLOAD_BYTES`, default 65536, clamped) +
+  consume-batch cap (`NOETL_EHDB_EVENTSTREAM_MAX_CONSUME_LIMIT`, default
+  1000, clamped) + ack sequence ≥ 1 + short helper time cap. Over-bound
+  requests are `rejected` before the helper runs.
+- **Stateless.** The bounded helper is opened and dropped per call. No
+  long-lived subscription or per-tenant state between requests.
+- **Secret-free metrics.**
+  `noetl_ehdb_eventstream_ops_total{operation,outcome}` + last-op gauges;
+  no stream/subject/consumer/payload/log-path values leak.
+
+Validation: 30 `ehdb-reference` tests pass (publish→consume→ack→reopen
+drain proving durable cursor restart, missing-stream absent probe, limit
+without cursor move, backwards/unknown/zero-sequence ack rejection);
+27 NoETL Phase D tests pass (incl. a real-binary drain), 131 EHDB tests
+green with no regression; kind-validated on `kind-noetl` (disabled no-op
++ byte-identical `/metrics`, enabled worker drain + cursor restart,
+control-plane gateway guard refused with no write, secret-free metrics,
+Phase C append/read no-regression). Nothing on GKE/prod.
+
 ## First-Class Catalog
 
 The catalog is not an external service bolted onto the database. It is

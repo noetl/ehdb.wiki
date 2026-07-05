@@ -1,5 +1,63 @@
 # Sessions Log
 
+## 2026-07-04: NoETL Integration Phase D — Worker/Playbook Event-Stream Drain
+
+The **event-stream integration path**: a bounded, disabled-by-default
+worker/playbook/system **drain** that mirrors already-emitted NoETL
+events into a *derived* EHDB stream and consumes them through a
+**durable consumer** with explicit ack-after-materialize semantics.
+
+- EHDB adds `consume` / `ack` subcommands +
+  `consume_local_reference_event_records` /
+  `ack_local_reference_event_consumer` to the `ehdb-local-reference`
+  helper (composing with the Phase C `append` project leg), and a
+  read-only `InMemoryStreamLog::consumer` cursor getter. `consume`
+  creates the durable consumer on first pull and returns pending
+  records after its cursor without moving it; `ack` advances the cursor
+  after materialize and rejects backwards / unknown / zero sequences
+  atomically.
+- NoETL adds `noetl.core.ehdb_eventstream` (`project` / `consume` /
+  `ack`), adapter `LocalReferenceConsumeResult` /
+  `LocalReferenceAckResult`, worker `/metrics`
+  (`noetl_ehdb_eventstream_*`), a worker/playbook-local step CLI
+  (`scripts/ehdb_eventstream_step.py`), and a kind smoke
+  (`scripts/smoke_ehdb_eventstream.py`). The Dockerfiles bump `EHDB_REF`
+  to the Phase D helper.
+- **Event-log-authoritative invariant:** the NoETL event log stays the
+  append-only source of truth; EHDB is a derived, auxiliary consumer
+  that never writes back to it (no event-writer import; a unit test
+  asserts it structurally). Still disabled-by-default (strict no-op,
+  byte-identical `/metrics`), worker/playbook/system-only with the
+  code-level control-plane guard (`assert_event_stream_access_allowed`),
+  bounded (payload + consume-limit + ack sequence ≥ 1 + time caps),
+  stateless, secret-free metrics.
+
+Landed:
+
+- EHDB [noetl/ehdb#237](https://github.com/noetl/ehdb/pull/237) (merged,
+  `3cefba9`; closes [#236](https://github.com/noetl/ehdb/issues/236)).
+- NoETL [noetl/noetl#690](https://github.com/noetl/noetl/pull/690)
+  (open, green, kind-validated; **awaiting required review** on
+  `noetl/noetl` main). Tracks
+  [#234](https://github.com/noetl/ehdb/issues/234).
+
+Validation:
+
+- `cargo test -p ehdb-reference` → 30 passed; workspace green; clippy
+  `-D warnings` clean; `cargo fmt --all --check` clean.
+- `pytest tests/core/test_ehdb_eventstream.py
+  tests/scripts/test_ehdb_eventstream_step.py` → 27 passed (incl. a
+  real-binary project→consume→ack cursor-restart drain); 131 EHDB tests
+  green, no regression.
+- Local kind (`kind-noetl`, Phase D image with the real linux binary):
+  a Job ran all checks green — helper carries consume/ack verbs, disabled
+  no-op + byte-identical `/metrics`, enabled worker drain + durable
+  cursor restart, control-plane gateway guard refused (exit 4, no
+  write), secret-free metrics, Phase C append/read no-regression.
+  Nothing on GKE/prod.
+
+Next: **Phase E** — system WASM store integration, then RAG retrieval.
+
 ## 2026-07-04: NoETL Integration Phase C — Worker/Playbook Data-Plane Step
 
 First bounded **data-plane** integration (product code in `noetl/noetl`,

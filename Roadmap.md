@@ -628,12 +628,40 @@ Integration handoff phases (from the
   roundtrip, control-plane gateway guard refused, secret-free metrics).
   See the Architecture page's *Worker/Playbook Data-Plane Step* section.
   Tracks [#234](https://github.com/noetl/ehdb/issues/234).
-- **Phase D — event-stream / system-WASM-store integration: next.** The
-  remaining integration handoff phases (EHDB event-stream integration
-  path, then system WASM store, then RAG retrieval) on the
+- **Phase D — event-stream integration path: DONE (2026-07-04).** A
+  bounded, disabled-by-default worker/playbook/system **drain** that
+  mirrors already-emitted NoETL events into a *derived* EHDB stream and
+  consumes them through a **durable consumer** with explicit
+  ack-after-materialize semantics. EHDB adds `consume` / `ack`
+  subcommands + `consume_local_reference_event_records` /
+  `ack_local_reference_event_consumer` (composing with the Phase C
+  `append` project leg) and a read-only `InMemoryStreamLog::consumer`
+  cursor getter ([noetl/ehdb#237](https://github.com/noetl/ehdb/pull/237),
+  merged `3cefba9`). NoETL adds `noetl.core.ehdb_eventstream`
+  (`project` / `consume` / `ack`) + adapter consume/ack result types +
+  worker `/metrics` + step CLI + kind smoke
+  ([noetl/noetl#690](https://github.com/noetl/noetl/pull/690)). Still
+  disabled-by-default (strict no-op, byte-identical `/metrics`), still
+  worker/playbook/system-only with the code-level control-plane guard
+  (`assert_event_stream_access_allowed`), bounded (payload + consume
+  limit + ack sequence ≥ 1 + time caps), stateless, secret-free
+  `noetl_ehdb_eventstream_ops_total` metrics. **Event-log-authoritative
+  invariant:** the NoETL event log stays the append-only source of
+  truth; EHDB is a derived, auxiliary consumer that never writes back
+  to it (no event-writer import; unit-test asserted). kind-validated on
+  `kind-noetl` (disabled no-op + byte-identical `/metrics`, worker drain
+  + durable cursor restart, gateway guard refused, secret-free metrics,
+  Phase C no-regression). See the Architecture page's *Worker/Playbook
+  Event-Stream Drain* section. Tracks
+  [#234](https://github.com/noetl/ehdb/issues/234).
+- **Phase E — system WASM store integration: next.** The remaining
+  integration handoff phases on the
   [Claude handoff page](https://github.com/noetl/ehdb/wiki/Claude-Handoff-EHDB-NoETL-Integration)
-  build on the bounded data-plane step — same disabled-by-default,
-  worker/playbook/system-only, kind-before-GKE discipline.
+  — move NoETL system playbook library resolution toward EHDB-owned
+  system library manifests + environment/channel bindings (worker/system
+  WASM execution stays in-role), then RAG retrieval — build on the same
+  disabled-by-default, worker/playbook/system-only, kind-before-GKE
+  discipline.
 
 ## Phase 6: PostgreSQL Replacement Path
 
