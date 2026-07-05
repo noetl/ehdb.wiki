@@ -847,16 +847,55 @@ documented rollback, kind before GKE).
 
 ### Phase 7: Projection / Read-Model Engine
 
+**Status: in progress — design + engine slice landed, disabled-by-default
+shadow wiring landed (2026-07-05).** Design note:
+[Projection / Read-Model Engine (Phase 7)](Design-Projection-Read-Model-Engine).
+**Read-cutover off Postgres is NOT part of this phase** — it stays a later,
+separately-gated step (Phase 9).
+
 EHDB's projection engine builds + serves the materialized read-models
-(execution / command / runtime state) off the event log, retiring the
-**PostgreSQL materializer** and projected state tables.
+(execution / event / runtime state) off the event log, retiring the
+**PostgreSQL materializer** and projected state tables. It consumes the
+Phase-6 `EventLogDriver` tail, materializes the same read-models the Postgres
+materializer produces (event read-model keyed on `event_id`; folded
+execution-state; durable consumer checkpoint), and stays consistent under the
+#103 sole-writer rule (it only reads the log; the materializer stays the sole
+`noetl.event` writer).
 
-Acceptance:
+Landed this slice:
 
-- Read-models served from EHDB projections match the Postgres
-  materializer output under dual-run.
-- Projection rebuild-from-log is deterministic and bounded.
-- Rollback to the Postgres materializer documented; kind-validated.
+- **ehdb** — `ehdb-reference::projection`: the `ProjectionDriver` trait
+  (`apply` / `read_execution_state` / `read_event` / `list_executions` /
+  `checkpoint`) + `LocalReferenceProjectionEngine`, composing the append-only
+  stream primitives over one `noetl_projection_log` store. Idempotent /
+  exactly-once apply keyed on the Phase-6 global sequence (skip `<= checkpoint`
+  + `event_id` dedup); deterministic rebuild-from-log; `compare_projection_parity`.
+  CLI `projection-apply` / `projection-read-exec` / `projection-read-event` /
+  `projection-list` / `projection-checkpoint` / `projection-from-eventlog` /
+  `projection-suite`.
+- **worker** — `src/ehdb/projection.rs` shadow behind
+  `NOETL_EHDB_PROJECTION=off|shadow|primary` (default `off`): `shadow`
+  dual-materializes the read-models from the event-log tail alongside the
+  Postgres materializer + compares parity **without serving reads or touching
+  the authoritative materializer**; `primary` recognised but not activated
+  (compile-time `PRIMARY_SERVE_ACTIVATED = false`).
+
+Acceptance (met by this slice, except the gated cutover):
+
+- ✅ Read-models materialized from EHDB projections match the Postgres
+  materializer output under dual-materialize (key / value / checkpoint
+  parity, zero divergence).
+- ✅ Projection rebuild-from-log is deterministic and bounded (batch-boundary
+  independent, unit-proved).
+- ⏳ Read-cutover + rollback-to-Postgres documented; kind-validated — **Phase 9
+  gated step, not this slice.**
+
+**Remaining before Phase 8:** production projection store format (segmented +
+indexed) + compaction for primary-serve; richer execution-state fold (full
+`projection_snapshot` column parity); sharded/multi-store projection aligned
+with server shard publish; a Postgres-materializer `ProjectionDriver` for the
+Phase-10 tunable surface; the **primary read-serving cutover off Postgres**
+(Phase 9, separately gated, dual-run verify + rollback, kind before GKE).
 
 ### Phase 8: KV/State + Object/Blob + Vector Engines
 

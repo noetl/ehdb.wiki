@@ -117,6 +117,20 @@ system reaches its self-hosting milestone.
   disabled-by-default shadow prove the engine tracks the authoritative
   log without serving it. See
   [Design: Event-Log Core Engine](Design-Event-Log-Core-Engine).
+- **Phase 7 (projection / read-model engine) — in progress.**
+  `ehdb-reference` now exposes the projection engine behind the
+  `ProjectionDriver` trait (`apply` / `read_execution_state` /
+  `read_event` / `list_executions` / `checkpoint`), with
+  `LocalReferenceProjectionEngine` consuming the Phase-6 event-log tail and
+  materializing the read-models the Postgres materializer produces (event
+  read-model keyed on `event_id`, folded execution-state, durable consumer
+  checkpoint) into one `noetl_projection_log` store. Apply is idempotent /
+  exactly-once on the global sequence; rebuild-from-log is deterministic;
+  `compare_projection_parity` + the worker disabled-by-default shadow
+  (`NOETL_EHDB_PROJECTION`) prove the read-models track the materializer
+  without serving reads. **Read-cutover off Postgres stays a later gated
+  step (Phase 9).** See
+  [Design: Projection / Read-Model Engine](Design-Projection-Read-Model-Engine).
 - The first Rust workspace is live with local reference crates for
   catalog, immutable object storage, stream replay, retrieval metadata,
   transaction replay, and reference-state rebuild from transaction

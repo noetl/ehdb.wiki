@@ -1,5 +1,51 @@
 # Sessions Log
 
+## 2026-07-05: Phase 7 started — projection / read-model engine + driver interface + disabled-by-default shadow
+
+Second implementation slice of the completion program (Roadmap Phase 7,
+[#241](https://github.com/noetl/ehdb/issues/241)): EHDB's **projection /
+read-model engine** — the engine that builds + serves the materialized
+read-models the control plane queries, off the Phase-6 event-log tail,
+retiring the **PostgreSQL materializer**. Design note:
+[Projection / Read-Model Engine (Phase 7)](Design-Projection-Read-Model-Engine).
+**Design + engine slice + disabled-by-default shadow only — reads are NOT
+cut over off Postgres (a later gated step, Phase 9).**
+
+- **ehdb** — PR [#243](https://github.com/noetl/ehdb/pull/243). New
+  `ehdb-reference::projection`: the `ProjectionDriver` trait (`apply` /
+  `read_execution_state` / `read_event` / `list_executions` / `checkpoint`)
+  and `LocalReferenceProjectionEngine`, composing the append-only stream
+  primitives over one `noetl_projection_log` store (per-execution scope via
+  `noetl.projection.exec.<id>` subject). Materializes the event read-model
+  (keyed on `event_id`, the `ON CONFLICT DO NOTHING` twin), the folded
+  execution-state read-model (the `projection_snapshot` twin), and a durable
+  consumer checkpoint (the `event_stream.position` twin). Apply is idempotent
+  / exactly-once keyed on the Phase-6 global sequence (skip `<= checkpoint` +
+  `event_id` dedup); rebuild-from-log is deterministic (batch-boundary
+  independent). `ProjectionEventInput::from_event_log_record` bridges the
+  Phase-6 tail; `compare_projection_parity` is the pure key/value/checkpoint
+  parity vs the authoritative materializer. `ehdb-local-reference` gains
+  `projection-apply` / `projection-read-exec` / `projection-read-event` /
+  `projection-list` / `projection-checkpoint` / `projection-from-eventlog`
+  (eventlog→projection bridge) / `projection-suite` (distinct exit codes
+  0/3/4/5). 19 unit tests (73 in the crate); clippy -D warnings + fmt.
+- **worker** — `src/ehdb/projection.rs` shadow behind
+  `NOETL_EHDB_PROJECTION=off|shadow|primary` (default `off`): `shadow`
+  dual-materializes the read-models from the event-log tail alongside the
+  Postgres materializer + compares parity **without serving reads or touching
+  the authoritative materializer**; `primary` recognised but not activated
+  (compile-time `PRIMARY_SERVE_ACTIVATED = false`). Secret-free
+  `noetl_ehdb_projection_*` metrics; control-plane guard.
+- **Boundary preserved:** the projection engine materializes read-models by
+  *consuming* the log — it never authors an event (the #103 sole-writer stays
+  the only `noetl.event` writer), platform-only, bounded, secret-free.
+- **Validation:** the built `ehdb-local-reference` drives `projection-suite`
+  (exit 0, parity holds), idempotent re-apply (all skipped-below-checkpoint),
+  invalid id → exit 4, and the eventlog→projection bridge folds correctly.
+  In-container kind run **deferred — env build eviction** (the worker-rust
+  image is a ~110-min cold build; same standing-evidence pattern as Phase 6/E).
+  No GKE.
+
 ## 2026-07-05: Phase 6 started — event-log core engine + driver interface + disabled-by-default shadow
 
 First implementation slice of the completion program (Roadmap Phase 6,
