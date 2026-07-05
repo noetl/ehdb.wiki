@@ -1,10 +1,13 @@
 # Design: Projection / Read-Model Engine (Phase 7)
 
-Status: **design + engine slice landed, shadow wiring landed** (2026-07-05).
-The engine slice is merged (`ehdb-reference::projection`); the worker
-dual-materializes it as a disabled-by-default shadow. **Cutover to serving
-reads from EHDB is NOT part of this phase** — it is a later, separately-gated
-step (Phase 9).
+Status: **design + engine slice merged ([ehdb#243](https://github.com/noetl/ehdb/pull/243),
+`e0f1c0f`); worker shadow wiring merged
+([worker#157](https://github.com/noetl/worker/pull/157), `eadc3a5`)**
+(2026-07-05). The engine slice is merged (`ehdb-reference::projection`); the
+worker dual-materializes it as a disabled-by-default shadow
+(`src/ehdb/projection.rs`, `NOETL_EHDB_PROJECTION=off|shadow|primary`, default
+`off`). **Cutover to serving reads from EHDB is NOT part of this phase** — it is
+a later, separately-gated step (Phase 9).
 
 Tracks: [noetl/ehdb#241](https://github.com/noetl/ehdb/issues/241)
 (completion program) ·

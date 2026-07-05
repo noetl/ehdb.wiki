@@ -127,9 +127,9 @@ system reaches its self-hosting milestone.
   checkpoint) into one `noetl_projection_log` store. Apply is idempotent /
   exactly-once on the global sequence; rebuild-from-log is deterministic;
   `compare_projection_parity` + the worker disabled-by-default shadow
-  (`NOETL_EHDB_PROJECTION`) prove the read-models track the materializer
-  without serving reads. **Read-cutover off Postgres stays a later gated
-  step (Phase 9).** See
+  (`NOETL_EHDB_PROJECTION`, [worker#157](https://github.com/noetl/worker/pull/157)
+  `eadc3a5`) prove the read-models track the materializer without serving reads.
+  **Read-cutover off Postgres stays a later gated step (Phase 9).** See
   [Design: Projection / Read-Model Engine](Design-Projection-Read-Model-Engine).
 - The first Rust workspace is live with local reference crates for
   catalog, immutable object storage, stream replay, retrieval metadata,

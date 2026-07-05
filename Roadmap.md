@@ -847,8 +847,11 @@ documented rollback, kind before GKE).
 
 ### Phase 7: Projection / Read-Model Engine
 
-**Status: in progress — design + engine slice landed, disabled-by-default
-shadow wiring landed (2026-07-05).** Design note:
+**Status: in progress — design + engine slice merged
+([ehdb#243](https://github.com/noetl/ehdb/pull/243), `e0f1c0f`) +
+disabled-by-default worker shadow wiring merged
+([worker#157](https://github.com/noetl/worker/pull/157), `eadc3a5`)
+(2026-07-05).** Design note:
 [Projection / Read-Model Engine (Phase 7)](Design-Projection-Read-Model-Engine).
 **Read-cutover off Postgres is NOT part of this phase** — it stays a later,
 separately-gated step (Phase 9).
@@ -873,12 +876,14 @@ Landed this slice:
   CLI `projection-apply` / `projection-read-exec` / `projection-read-event` /
   `projection-list` / `projection-checkpoint` / `projection-from-eventlog` /
   `projection-suite`.
-- **worker** — `src/ehdb/projection.rs` shadow behind
+- **worker** ([worker#157](https://github.com/noetl/worker/pull/157),
+  `eadc3a5`) — `src/ehdb/projection.rs` shadow behind
   `NOETL_EHDB_PROJECTION=off|shadow|primary` (default `off`): `shadow`
   dual-materializes the read-models from the event-log tail alongside the
   Postgres materializer + compares parity **without serving reads or touching
   the authoritative materializer**; `primary` recognised but not activated
-  (compile-time `PRIMARY_SERVE_ACTIVATED = false`).
+  (compile-time `PRIMARY_SERVE_ACTIVATED = false`). Pins `ehdb-reference` to
+  the merged #243 rev `e0f1c0f`.
 
 Acceptance (met by this slice, except the gated cutover):
 

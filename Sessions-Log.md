@@ -29,22 +29,32 @@ cut over off Postgres (a later gated step, Phase 9).**
   `projection-list` / `projection-checkpoint` / `projection-from-eventlog`
   (eventlog→projection bridge) / `projection-suite` (distinct exit codes
   0/3/4/5). 19 unit tests (73 in the crate); clippy -D warnings + fmt.
-- **worker** — `src/ehdb/projection.rs` shadow behind
+- **worker** — PR [#157](https://github.com/noetl/worker/pull/157)
+  (merged `eadc3a5`). `src/ehdb/projection.rs` shadow behind
   `NOETL_EHDB_PROJECTION=off|shadow|primary` (default `off`): `shadow`
   dual-materializes the read-models from the event-log tail alongside the
-  Postgres materializer + compares parity **without serving reads or touching
-  the authoritative materializer**; `primary` recognised but not activated
-  (compile-time `PRIMARY_SERVE_ACTIVATED = false`). Secret-free
-  `noetl_ehdb_projection_*` metrics; control-plane guard.
+  Postgres materializer + compares parity (`compare_projection_parity`)
+  **without serving reads or touching the authoritative materializer**;
+  `primary` recognised but not activated (compile-time
+  `PRIMARY_SERVE_ACTIVATED = false`). Secret-free `noetl_ehdb_projection_*`
+  metrics; control-plane guard; bounded apply batch. Pins `ehdb-reference` to
+  the merged #243 rev `e0f1c0f`. 13 unit tests; clippy -D warnings + fmt.
 - **Boundary preserved:** the projection engine materializes read-models by
   *consuming* the log — it never authors an event (the #103 sole-writer stays
   the only `noetl.event` writer), platform-only, bounded, secret-free.
-- **Validation:** the built `ehdb-local-reference` drives `projection-suite`
-  (exit 0, parity holds), idempotent re-apply (all skipped-below-checkpoint),
-  invalid id → exit 4, and the eventlog→projection bridge folds correctly.
-  In-container kind run **deferred — env build eviction** (the worker-rust
-  image is a ~110-min cold build; same standing-evidence pattern as Phase 6/E).
-  No GKE.
+- **Validation:** engine side — the built `ehdb-local-reference` drives
+  `projection-suite` (exit 0, parity holds), idempotent re-apply (all
+  skipped-below-checkpoint), invalid id → exit 4, and the eventlog→projection
+  bridge folds correctly. Worker side — 63 `ehdb::` unit tests pass (13 in
+  `projection.rs`), clippy `-D warnings` + fmt clean, and the built
+  `ehdb-selfcheck` binary proves: `projection-suite` **disabled** → byte-identical
+  no-op + empty metrics (exit 0); **shadow** (worker role) → `apply_1`
+  materialized 3 / `apply_2_replay` applied 0, parity holds, secret-free
+  `noetl_ehdb_projection_*` metrics render (exit 0); **control-plane** (server)
+  role → `guard_refused` (exit 4); **primary** → `primary_unavailable`, inert
+  (exit 4). In-container kind run **deferred — env build eviction** (the
+  worker-rust image is a ~110-min cold build; same standing-evidence pattern as
+  Phase 6/E). No GKE.
 
 ## 2026-07-05: Phase 6 started — event-log core engine + driver interface + disabled-by-default shadow
 
