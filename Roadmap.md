@@ -654,18 +654,41 @@ Integration handoff phases (from the
   Phase C no-regression). See the Architecture page's *Worker/Playbook
   Event-Stream Drain* section. Tracks
   [#234](https://github.com/noetl/ehdb/issues/234).
-- **Phase E — system WASM store integration: next (RUST-FIRST).** The
-  remaining integration handoff phases on the
-  [Claude handoff page](https://github.com/noetl/ehdb/wiki/Claude-Handoff-EHDB-NoETL-Integration)
-  — move NoETL system playbook library resolution toward EHDB-owned
-  system library manifests + environment/channel bindings (worker/system
-  WASM execution stays in-role), then RAG retrieval — build on the same
-  disabled-by-default, worker/playbook/system-only, kind-before-GKE
-  discipline. Per the owner directive (2026-07-04), Phase E is **Rust-first
-  from the start**: the worker/playbook integration lives in `worker-rust`
-  and invokes the `ehdb` crate in-process (no subprocess shell-out), with
-  Python reduced to a thin binding over the Rust core. See the Architecture
-  page's *Architecture Decision: Rust-first EHDB worker integration* section.
+- **Phase E — system WASM store integration: FIRST SLICE DONE (2026-07-05,
+  RUST-FIRST).** The EHDB side landed as
+  [#239](https://github.com/noetl/ehdb/pull/239) (ehdb `9bb5928`): bounded
+  `publish` / `bind` / `resolve` helpers for immutable system WASM library
+  manifests + mutable environment/channel bindings in `ehdb-reference`. The
+  worker side landed as [noetl/worker#154](https://github.com/noetl/worker/pull/154)
+  (merge `3162b1d`): a new in-process `src/ehdb/systemstore.rs` bridges those
+  helpers — publish (one atomic immutable-manifest commit), bind (channel
+  (re)bind; rebind hot-replaces the active module, prior manifests retained),
+  resolve (read-only replay; never-bound ⇒ `Absent` probe) — plus a
+  `noetl_ehdb_systemstore_*` metric family and `ehdb-selfcheck`
+  publish-system/bind-system/resolve-system + a `system-suite` A→E driver.
+  Every boundary the Phase C/D helpers enforce is preserved and tested:
+  disabled-by-default strict no-op (byte-identical `/metrics`), control-plane
+  guard (gateway/api/server refused before any runtime opens), bounded
+  (module-size + capability-count caps; over-bound publishes `Rejected`;
+  WASM execution stays host-side/sandboxed — EHDB only catalogs the module
+  ref), stateless (runtime opened + dropped per call), event-log-authoritative
+  (private JSONL, never `noetl.event`). Kind-validated against the worker-rust
+  image (`localhost/local/noetl:ehdb-phase-e`, `kind-noetl`, distinct
+  `ehdb-phase-e-selfcheck` pod): disabled no-op (empty metrics), enabled A–D
+  drive, enabled Phase-E system-suite (absent→publish→bind→resolve rev1→
+  publish→rebind→resolve rev2), control-plane `server` refused (exit 4, no
+  data), oversized publish `Rejected` (exit 3), 0 `noetl.event` writes,
+  secret-free metrics, Rust stack 0 restarts. No GKE. Per the owner directive
+  (2026-07-04) Phase E is Rust-first: the integration lives in `worker-rust`
+  and invokes the `ehdb` crate in-process (no subprocess), Python retired.
+  **Next slice — bounded RAG retrieval** (the *system-WASM store → RAG*
+  direction): DEFERRED because the merged `ehdb-reference` slice exposes no
+  bounded retrieval helper. `ehdb-retrieval` has `search_similar` /
+  `search_text` / `search_hybrid`, but they are not surfaced through the
+  `ehdb-reference` helper layer worker-rust consumes — a follow-up ehdb slice
+  (a bounded `*_retrieval_*` helper) is the prerequisite before worker-rust
+  can wire RAG. Tracks
+  [#234](https://github.com/noetl/ehdb/issues/234).
 
 ### Integration debt: re-home Phase B–D worker integration into worker-rust — DONE (2026-07-04)
 

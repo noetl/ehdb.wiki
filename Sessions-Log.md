@@ -1,5 +1,44 @@
 # Sessions Log
 
+## 2026-07-05: EHDB Phase E first slice — system WASM store wired into worker-rust
+
+Phase E (system-WASM store → RAG) starts, Rust-first. The **first slice — the
+system WASM library store** — is DONE end to end:
+
+- **ehdb side** already merged: [#239](https://github.com/noetl/ehdb/pull/239)
+  → ehdb `main` `9bb5928` — bounded `publish` / `bind` / `resolve`
+  `*_system_module` helpers in `ehdb-reference` (immutable module manifests +
+  environment/channel bindings).
+- **worker side**: [noetl/worker#154](https://github.com/noetl/worker/pull/154)
+  **MERGED** (squash `3162b1d`). New in-process `src/ehdb/systemstore.rs`
+  bridges the helpers (matches the Phase C/D pattern), a
+  `noetl_ehdb_systemstore_*` metric family, and `ehdb-selfcheck`
+  publish-system/bind-system/resolve-system + a `system-suite` A→E driver.
+  Bumps `ehdb-reference` `3cefba9`→`9bb5928`.
+- **Boundaries** (unit + integration tested): disabled-by-default no-op
+  (byte-identical `/metrics`), control-plane guard (gateway/api/server
+  refused), bounded (`NOETL_EHDB_SYSTEM_MAX_MODULE_BYTES` 16 MiB/256 MiB,
+  `NOETL_EHDB_SYSTEM_MAX_CAPABILITIES` 16/64; over-bound `Rejected`), stateless,
+  event-log-authoritative (private JSONL, never `noetl.event`). WASM execution
+  stays host-side/sandboxed — EHDB catalogs the module ref only.
+- **Kind-validated** against the worker-rust image
+  (`localhost/local/noetl:ehdb-phase-e`, `kind-noetl`, distinct
+  `ehdb-phase-e-selfcheck` pod on node `noetl-control-plane`,
+  provider `kind://podman/...`): disabled no-op (empty metrics) A–D + Phase E,
+  enabled A–D drive, enabled Phase-E system-suite
+  (absent→publish→bind→resolve rev1→publish→rebind→resolve rev2, `ok:true`),
+  control-plane `server`/`api` refused (exit 4, `resolve:null`), oversized
+  publish `Rejected` (exit 3), unsupported target `Invalid` (exit 4), 0
+  `noetl.event` writes (only PublishLibrary/BindLibrary in the private log),
+  secret-free `noetl_ehdb_systemstore_*` metrics, Rust stack 0 restarts.
+  **No GKE.**
+- **ai-meta pointers** (gitlink-only, each commit only its own gitlink):
+  `repos/worker` → `3162b1d` (subsumes #153 `d6226a2`, which never reached
+  ai-meta `main`), `repos/ehdb` → `9bb5928`, `repos/ehdb-wiki` → this commit.
+- **Next slice — bounded RAG retrieval** — DEFERRED: no bounded retrieval
+  helper in the merged `ehdb-reference` slice; needs a follow-up ehdb slice.
+  Umbrella [#234](https://github.com/noetl/ehdb/issues/234) stays OPEN.
+
 ## 2026-07-05: EHDB re-home COMPLETE — both PRs merged, #238 closed
 
 The Python-retire review gate cleared (approved), so the re-home is done:
