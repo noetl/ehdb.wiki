@@ -1,5 +1,26 @@
 # Sessions Log
 
+## 2026-07-05: EHDB re-home COMPLETE — both PRs merged, #238 closed
+
+The Python-retire review gate cleared (approved), so the re-home is done:
+
+- **noetl/noetl#691 MERGED** (merge commit `ff3a920f`) — the Python EHDB path
+  is retired; noetl `main` carries zero `noetl/core/ehdb_*` modules (guard test
+  in place). Pairs with **noetl/worker#153** (`d6226a2`, merged 2026-07-04),
+  which owns the integration in `worker-rust` in process.
+- **Re-validated in kind** against the worker-rust image
+  (`localhost/noetl-worker:ehdb-test`, `kind-noetl`, distinct `ehdb-*` Job name):
+  disabled no-op (metrics empty), enabled worker full drive, cross-process
+  durable cursor (fresh process sees `acked_sequence` advanced), control-plane
+  guard refused (no write), secret-free metrics, event-log-authoritative. Rust
+  stack 0 restarts. No GKE.
+- **ai-meta pointers**: `repos/noetl` → `ff3a920f`, `repos/ehdb-wiki` → this
+  commit (`repos/worker` → `d6226a2` bumped 2026-07-04). Each pointer-bump
+  commit carries only its own gitlink.
+- **[noetl/ehdb#238](https://github.com/noetl/ehdb/issues/238) CLOSED**; umbrella
+  [#234](https://github.com/noetl/ehdb/issues/234) stays open for Phase E
+  (Rust-first).
+
 ## 2026-07-04: EHDB worker integration re-homed into worker-rust (Rust-only); Python path retired
 
 Implements the Rust-first decision below (owner directive) — closes the

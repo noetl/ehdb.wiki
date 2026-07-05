@@ -691,17 +691,18 @@ event-writer import).
 - **worker-rust** — [noetl/worker#153](https://github.com/noetl/worker/pull/153)
   **MERGED** (`d6226a2`). Ships `ehdb-selfcheck` for in-image validation.
 - **Python retire** — [noetl/noetl#691](https://github.com/noetl/noetl/pull/691)
-  removes the Python EHDB modules / wiring / bundled helper binary so the
-  Python path can never run as a parallel implementation. **Open, awaiting
-  required review** (protected `main`).
+  **MERGED** (merge commit `ff3a920f`) — removes the Python EHDB modules /
+  wiring / bundled helper binary so the Python path can never run as a parallel
+  implementation; adds a guard test. noetl `main` now carries zero
+  `noetl/core/ehdb_*` modules.
 - Kind-validated against the worker-rust image (`kind-noetl`): disabled no-op
   (byte-identical), enabled worker full drive, cross-process durable cursor,
   control-plane guard refused (no write), secret-free metrics,
-  event-log-authoritative. No GKE.
+  event-log-authoritative. No GKE. Rust stack undisturbed (0 restarts).
 
-Tracked in [noetl/ehdb#238](https://github.com/noetl/ehdb/issues/238) (closes
-when the Python retire merges); Phase E is Rust-first so it does not add to
-this debt.
+**Both PRs merged; [noetl/ehdb#238](https://github.com/noetl/ehdb/issues/238)
+is CLOSED — the re-home is complete.** Phase E (system WASM store → RAG) is
+Rust-first from the start so it does not re-open this debt.
 
 ## Phase 6: PostgreSQL Replacement Path
 

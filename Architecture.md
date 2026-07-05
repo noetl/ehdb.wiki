@@ -353,8 +353,8 @@ Phase B–D integration in process
 — readiness preflight, bounded data-plane append/read, and the event-stream
 project/consume/ack durable-consumer drain, calling the `ehdb-reference` crate
 directly with **no subprocess**. The Python EHDB path is retired
-([noetl/noetl#691](https://github.com/noetl/noetl/pull/691), open/awaiting
-required review) so it is no longer a parallel implementation. Every boundary
+([noetl/noetl#691](https://github.com/noetl/noetl/pull/691) **MERGED**
+`ff3a920f`) so it is no longer a parallel implementation. Every boundary
 carries over and is tested (disabled-by-default byte-identical no-op,
 control-plane guard, bounded + stateless, secret-free metrics,
 event-log-authoritative). See the Roadmap *Integration debt* section for the
