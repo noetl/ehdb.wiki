@@ -32,9 +32,11 @@ to end, unblocking the RAG direction the first slice had deferred:
   top-k truncation → empty → over-limit rejected, `ok:true`,
   `metrics_secret_free`), over-limit `Rejected` (exit 3), control-plane `server`
   refused (exit 4, `retrieve:null`), secret-free `noetl_ehdb_rag_*` metrics.
-  In-container `kind-noetl` validation (image `localhost/local/noetl:ehdb-rag`,
-  distinct `ehdb-rag-selfcheck` pod) is being confirmed against the worker-rust
-  image (a ~110-min cold build). **No GKE.**
+  **In-container `kind-noetl` validation deferred** (image
+  `localhost/local/noetl:ehdb-rag`, distinct `ehdb-rag-selfcheck` pod): the
+  worker-rust image is a ~110-min cold build (the `ehdb-reference` rev bump
+  busts the cargo-chef dependency cache) that timed out in this environment —
+  the built `ehdb-selfcheck` drive above is the standing evidence. **No GKE.**
 - **ai-meta pointers** (gitlink-only, each commit only its own gitlink):
   `repos/ehdb` → `c2aaad5`, `repos/worker` → `d1ebaf2`, `repos/ehdb-wiki` →
   this commit.

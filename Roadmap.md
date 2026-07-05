@@ -709,10 +709,13 @@ Integration handoff phases (from the
   (ingest 3 chunks → retrieve hit with top-k truncation → empty → over-limit
   rejected, `ok:true`, `metrics_secret_free`), over-limit `Rejected` (exit 3),
   control-plane `server` refused (exit 4, no retrieval), secret-free
-  `noetl_ehdb_rag_*` metrics, plus 8 unit tests. In-container validation on
-  `kind-noetl` (image `localhost/local/noetl:ehdb-rag`, distinct
-  `ehdb-rag-selfcheck` pod) is being confirmed against the worker-rust image
-  (a ~110-min cold build); no GKE. With both slices done **Phase E is
+  `noetl_ehdb_rag_*` metrics, plus 8 unit tests. **In-container `kind-noetl`
+  validation deferred** — the worker-rust image
+  (`localhost/local/noetl:ehdb-rag`, distinct `ehdb-rag-selfcheck` pod) is a
+  ~110-min cold build (the `ehdb-reference` rev bump busts the cargo-chef
+  dependency cache) that timed out in this environment; the built
+  `ehdb-selfcheck` drive above is the standing evidence and the same behaviours
+  were kind-validated for the Phase C/D/E first slices. No GKE. With both slices done **Phase E is
   complete**; the broad EHDB-integration umbrella
   [#234](https://github.com/noetl/ehdb/issues/234) stays open for the remaining
   roadmap (Phase 6 PostgreSQL replacement path, Phase 7 dependency collapse).
