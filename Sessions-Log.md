@@ -1,5 +1,30 @@
 # Sessions Log
 
+## 2026-07-04: Rust-first EHDB worker-integration decision + Phase D pointer finalized
+
+Documentation / decision session (no product code).
+
+- **Phase D pointer finalized.** [noetl/noetl#690](https://github.com/noetl/noetl/pull/690)
+  merged (merge commit `04d3e273`); the `ai-meta` `repos/noetl` pointer was
+  bumped to it, completing the Phase D pointer set (ehdb `3cefba9` +
+  ehdb-wiki `064b29a` were already bumped). #234 stays OPEN for Phase E.
+- **Architecture Decision (owner directive): Rust-first EHDB worker
+  integration; Python as thin wrapper.** The EHDB storage engine is already
+  Rust (the `ehdb` crate: `append`/`read`/`project`/`consume`/`ack`). The
+  Phase B–D worker/playbook integration glue (readiness hook, data-plane
+  step, event-stream drain) was added in the **legacy Python worker runtime**
+  (`noetl/core`), shelling out to the Rust binary as a subprocess — but prod
+  runs `worker-rust`, so those disabled-by-default Python hooks do not execute
+  in prod (they only exercise against the Python worker, as a stopgap). Target:
+  the integration lives in `worker-rust` invoking the `ehdb` crate in-process
+  (no subprocess shell-out), with Python reduced to a thin binding over the
+  Rust core (the "Polars model"). Captured on the Architecture page
+  (*Architecture Decision: Rust-first EHDB worker integration*) and the Roadmap
+  (*Integration debt* item + Phase E marked Rust-first).
+- **Tracking issue:** [noetl/ehdb#238](https://github.com/noetl/ehdb/issues/238)
+  — re-home Phase B–D worker integration into `worker-rust`; tracks
+  [#234](https://github.com/noetl/ehdb/issues/234).
+
 ## 2026-07-04: NoETL Integration Phase D — Worker/Playbook Event-Stream Drain
 
 The **event-stream integration path**: a bounded, disabled-by-default

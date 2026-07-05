@@ -654,14 +654,36 @@ Integration handoff phases (from the
   Phase C no-regression). See the Architecture page's *Worker/Playbook
   Event-Stream Drain* section. Tracks
   [#234](https://github.com/noetl/ehdb/issues/234).
-- **Phase E — system WASM store integration: next.** The remaining
-  integration handoff phases on the
+- **Phase E — system WASM store integration: next (RUST-FIRST).** The
+  remaining integration handoff phases on the
   [Claude handoff page](https://github.com/noetl/ehdb/wiki/Claude-Handoff-EHDB-NoETL-Integration)
   — move NoETL system playbook library resolution toward EHDB-owned
   system library manifests + environment/channel bindings (worker/system
   WASM execution stays in-role), then RAG retrieval — build on the same
   disabled-by-default, worker/playbook/system-only, kind-before-GKE
-  discipline.
+  discipline. Per the owner directive (2026-07-04), Phase E is **Rust-first
+  from the start**: the worker/playbook integration lives in `worker-rust`
+  and invokes the `ehdb` crate in-process (no subprocess shell-out), with
+  Python reduced to a thin binding over the Rust core. See the Architecture
+  page's *Architecture Decision: Rust-first EHDB worker integration* section.
+
+### Integration debt: re-home Phase B–D worker integration into worker-rust
+
+The Phase B–D worker/playbook integration glue (readiness hook, data-plane
+step, event-stream drain) was added in the **legacy Python worker runtime**
+(`noetl/core`), shelling out to the Rust `ehdb-local-reference` binary as a
+subprocess. Prod runs `worker-rust`, so those disabled-by-default Python
+hooks do not execute in prod — they only exercise against the Python worker,
+as a stopgap.
+
+**Debt item: re-home Phase B–D worker integration from Python (`noetl/core`)
+into `worker-rust`, invoking the `ehdb` crate in-process (no subprocess
+shell-out); reduce Python to a thin wrapper/binding over the Rust core (the
+"Polars model").** The EHDB storage engine is already Rust
+(`append`/`read`/`project`/`consume`/`ack`); this closes the gap so the
+integration ships in the runtime that actually runs in prod. Tracked in
+[noetl/ehdb#238](https://github.com/noetl/ehdb/issues/238); Phase E is
+Rust-first so it does not add to this debt.
 
 ## Phase 6: PostgreSQL Replacement Path
 

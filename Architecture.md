@@ -314,6 +314,43 @@ green with no regression; kind-validated on `kind-noetl` (disabled no-op
 control-plane gateway guard refused with no write, secret-free metrics,
 Phase C append/read no-regression). Nothing on GKE/prod.
 
+### Architecture Decision: Rust-first EHDB worker integration (Python as thin wrapper)
+
+**Decision (owner directive, 2026-07-04): the EHDB worker/playbook
+integration is Rust-first.** It must live in `worker-rust` and invoke the
+`ehdb` crate in-process; the Python code in `noetl/core` becomes a thin
+wrapper/binding over the Rust core, not a parallel implementation.
+
+Why this is a decision and not just the current state:
+
+- **The EHDB storage engine is already Rust.** The `ehdb` crate/binary
+  provides `append` / `read` / `project` / `consume` / `ack` — the actual
+  storage-and-stream engine is Rust today.
+- **The Phase B–D integration glue is Python, in the legacy runtime.** The
+  worker/playbook readiness hook (Phase B), data-plane step (Phase C), and
+  event-stream drain (Phase D) were added in the **legacy Python worker
+  runtime** (`noetl/core`), as a thin adapter that shells out to the Rust
+  `ehdb-local-reference` binary as a subprocess.
+- **Prod runs `worker-rust`, so those Python hooks do not execute in prod.**
+  The Phase B–D Python hooks only exercise against the Python worker. They are
+  a disabled-by-default **stopgap** — useful for validating the integration
+  contract and boundary in Python, but not the runtime that ships to
+  production.
+
+Target design:
+
+- **`worker-rust` owns the integration in-process.** It calls the `ehdb`
+  crate directly, with **no subprocess shell-out** to the
+  `ehdb-local-reference` binary.
+- **Python reduces to a thin binding over the Rust core.** This is the
+  "Polars model": Python bindings over a Rust core, not a second
+  implementation kept in sync by hand.
+
+The current Python B–D hooks stay in place as a disabled-by-default stopgap
+until the integration is re-homed into `worker-rust`. Re-homing that
+integration (Phase B–D) from Python into `worker-rust` is tracked as roadmap
+debt, and **Phase E (system WASM store → RAG) is Rust-first from the start**.
+
 ## First-Class Catalog
 
 The catalog is not an external service bolted onto the database. It is
