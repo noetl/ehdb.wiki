@@ -904,6 +904,13 @@ Phase-10 tunable surface; the **primary read-serving cutover off Postgres**
 
 ### Phase 8: KV/State + Object/Blob + Vector Engines
 
+Status: **in progress** — design (all three engines) +
+[KV/state engine slice](Design-KV-Object-Vector-Engines-Phase-8) merged
+([ehdb#244](https://github.com/noetl/ehdb/pull/244)) with a
+disabled-by-default worker KV shadow; **object/blob + vector slices remain**;
+no tier cut over to primary (that is Phase 9). Design note:
+[KV/State + Object/Blob + Vector Engines (Phase 8)](Design-KV-Object-Vector-Engines-Phase-8).
+
 EHDB takes over NoETL's **internal** platform tiers currently on **NATS
 KV** (coherence state — chain heads, exec descriptors), the **external
 object store** (platform artifacts, result-tier payloads, Arrow IPC),
@@ -913,6 +920,8 @@ Acceptance:
 
 - Platform KV/state, object/blob, and vector reads/writes served by EHDB
   engines under dual-run verify against the incumbents.
+  - ✅ KV/state engine + disabled-by-default worker shadow (parity
+    presence/value/TTL); **object/blob + vector engines remain**.
 - The platform-only boundary holds — no business-connector target moves.
 - Per-tier rollback documented; kind-validated.
 

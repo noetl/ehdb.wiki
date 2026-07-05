@@ -244,7 +244,8 @@ explicit completion trajectory (see [Roadmap](Roadmap) for detail):
    materializer.
 3. **Phase 8 — KV / State + Object/Blob + Vector Engines.** EHDB takes
    over NoETL's internal NATS-KV, object store, and Qdrant platform
-   tiers.
+   tiers. Design + first (KV/state) engine slice landed:
+   [Design: KV/State + Object/Blob + Vector Engines (Phase 8)](Design-KV-Object-Vector-Engines-Phase-8).
 4. **Phase 9 — External-Dependency Retirement (Kubernetes-only).** The
    NoETL platform runs self-sufficient on k8s with no external infra
    dependency for platform functionality.

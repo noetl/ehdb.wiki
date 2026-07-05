@@ -1,0 +1,315 @@
+# Design: KV/State + Object/Blob + Vector Engines (Phase 8)
+
+Status: **design (all three engines) + first engine slice (KV/state) merged
+([ehdb#244](https://github.com/noetl/ehdb/pull/244), `e2547200`); worker KV shadow
+wiring merged ([worker#158](https://github.com/noetl/worker/pull/158),
+`7876be06`)** (2026-07-05). The **object/blob** and **vector** engines
+are **enumerated below as follow-up slices — not built in this slice.** No tier is
+cut over to primary; the KV engine ships disabled-by-default as a shadow only.
+
+Tracks: [noetl/ehdb#241](https://github.com/noetl/ehdb/issues/241)
+(completion program) ·
+[RFC](RFC-Server-EHDB-Coupling-and-Storage-Substrate) (decided) ·
+[Roadmap](Roadmap) Phase 8 · builds on
+[Design: Event-Log Core Engine (Phase 6)](Design-Event-Log-Core-Engine) +
+[Design: Projection / Read-Model Engine (Phase 7)](Design-Projection-Read-Model-Engine).
+
+Phases 6–7 put EHDB *underneath* NoETL's event log and *on top* of its tail as the
+read-model builder. **Phase 8 takes over the three remaining internal platform
+storage tiers**: the **NATS-KV** platform-state tier, the **external object store**
+platform-artifact tier, and the **Qdrant** platform-vector tier. Each is a separate
+engine that mirrors the Phase 6/7 **driver + disabled-by-default shadow** shape, so
+the tier is driver-selectable back to its incumbent (Roadmap Phase 10) and the
+cutover to serving from EHDB stays a later, separately-gated step (Phase 9).
+
+## The boundary this preserves
+
+**Platform state only — never business data.** All three engines store NoETL's own
+platform tiers: coherence/breaker state (KV), platform artifacts and Arrow-IPC
+state shards (object/blob), and platform RAG/catalog embeddings (vector).
+Tenant/domain KV, tenant object buckets, and business vector collections stay in
+**external** systems reached by playbook connectors and never move — that is the
+hard boundary the RFC draws and Phase 8 keeps.
+
+**These tiers never author the event log.** KV entries, objects, and vectors are
+**derived state, artifacts, and indexes** — not events. None of these engines writes
+a `noetl.event`; event authorship stays with the gateway/server producer path
+(unchanged since Phase 6). Each engine is structurally asserted to hold no
+NoETL-event writer.
+
+**Loose server↔EHDB coupling.** Server/gateway stay control-plane-only and
+stateless; the worker/system data-plane roles embed the engines in-process. A
+control-plane role that reaches any of these data-plane engines is refused by the
+guard before an engine opens — the same boundary the event-log/projection shadows
+enforce.
+
+## What the three internal tiers are today (the contracts to mirror)
+
+Confirmed by a source survey of the worker (fresh clone of `noetl/worker` main).
+Business-data uses of the same stores (via playbook connectors) are **out of scope**
+and must stay external.
+
+### KV/state tier → NATS JetStream Key-Value
+
+| Internal keyspace | Where | Value | Access | Classification |
+|---|---|---|---|---|
+| **`noetl_subscription_circuit`** bucket, key `circuit.<subscription_id>` | worker `src/spool_runtime.rs` (RFC #90 Phase 4) | JSON `CircuitRegistry` snapshot | `get` (rehydrate on restart) + `put` (persist each breaker transition); `history=1`; no TTL; no CAS | **platform** — the worker's own subscription circuit-breaker resilience state |
+| **ChainHeads / ExecDescriptor** coherence keys ([#115](https://github.com/noetl/ai-meta/issues/115)) | program-scale multi-replica coherence | chain head / execution descriptor records | last-write-wins; multi-replica reads | **platform** — folds into the same tier as it moves off NATS-KV |
+
+The concrete worker-owned bucket is a plain get/put store with `history=1`
+(latest-revision) and no TTL/CAS in use today; the KV engine's interface is the
+**superset** (get/put/delete/scan/CAS/TTL) so future platform KV keyspaces
+(coherence, cursors) fold in without a new tier. **Note:** the #115 ChainHeads /
+ExecDescriptor keys live in server-side code paths (outside this session's repo
+scope); the worker's only in-repo NATS-KV bucket is `noetl_subscription_circuit`.
+The #115/#166 WAL index and Feather state-shards are **not** NATS-KV — they are the
+in-memory WAL index and the object tier below.
+
+### Object/blob tier → external object store (GCS/S3)
+
+| Internal artifact | Key scheme | Format | Access | TTL/GC |
+|---|---|---|---|---|
+| **State shard** (`#166`) | `noetl/env=…/region=…/cell=…/shard=s<NNNN>/…/execution=<eid>/state/<open\|sealed>.feather` | Arrow IPC (Feather) slim chain | `object_put` (throttled, `state_materializer.rs`) / `object_get` (cold-load on drive miss, `state_reader.rs`) | open-shard idle TTL + max-open ceiling (writer-side) |
+| **Result tier** (`#104`) | `noetl/…/execution=<eid>/results/<step>/<frame>/<row>/<attempt>.<feather\|json>` | Arrow Feather (tabular) or JSON | `object_put` / `object_get` (`result_materializer.rs`, `result_resolver.rs`) | server-managed; derivable from WAL |
+
+Both are **content-derivable** platform artifacts (rebuildable from the WAL), and —
+critically — the worker already reaches them **through the server's
+`/api/internal/objects/{key}` API** (`src/client/control_plane.rs`), honoring the
+[data-access boundary](https://github.com/noetl/ai-meta/blob/main/agents/rules/data-access-boundary.md).
+The EHDB object engine therefore sits **underneath the server's object endpoint** (or
+behind the worker's object client as a selectable driver), not as a new direct-store
+path.
+
+### Vector tier → Qdrant (already in-process via Phase E)
+
+Platform RAG/retrieval vectors (playbook/runtime-surface docs, chunks, embeddings,
+vector-index metadata). **The worker has no external Qdrant client** — RAG retrieval
+already runs **in-process** via the EHDB Phase-E path (`src/ehdb/rag.rs` over
+`ehdb-reference`'s bounded retrieval helper, ingest/retrieve, top-k/byte/time caps,
+data-plane-guarded). So the Phase-8 vector slice is largely about **formalizing a
+`VectorDriver` interface + shadow-parity harness** over the engine that already
+exists, not about removing a live external dependency from the worker. Any residual
+external Qdrant usage for platform vectors (e.g. server-side catalog embeddings)
+becomes the shadow's parity ground truth.
+
+## Three engines, one shape
+
+Each engine mirrors the Phase 6/7 driver + shadow pattern: a `*Driver` trait so the
+tier is selectable (Phase 10), a `LocalReference*` EHDB implementation over the
+bounded append-only stream/object primitives, secret-free views, bounded ops, and a
+pure `compare_*_parity` for the worker's disabled-by-default shadow.
+
+### 1. KV/state — `KvStateDriver` (this slice, merged)
+
+Interface (`ehdb-reference::kv`, [ehdb#244](https://github.com/noetl/ehdb/pull/244)):
+
+```rust
+pub trait KvStateDriver {
+    fn driver_name(&self) -> &'static str;
+    fn put(&self, req: &KvPutRequest) -> Result<KvPutOutcome>;      // + CAS + TTL
+    fn get(&self, req: &KvGetRequest) -> Result<KvGetOutcome>;      // TTL-aware
+    fn delete(&self, req: &KvDeleteRequest) -> Result<KvDeleteOutcome>;
+    fn scan(&self, req: &KvScanRequest) -> Result<KvScanOutcome>;   // bucket + prefix
+}
+```
+
+**Storage over EHDB primitives.** Each write is one append to a single canonical
+`noetl_kv_state` stream, scoped by a per-key subject `noetl.kv.<bucket>.<hex(key)>`.
+A `get` is the latest record of that key's subject-filtered replay; a bucket `scan`
+is the `noetl.kv.<bucket>.>` replay folded to the latest record per key. Keys
+carrying `.`/`/` (real NoETL keys like `circuit.12345`) are **hex-encoded into a
+single subject token**; the original key rides in the record envelope so scans
+reconstruct real keys. `KeepAll` retention keeps the whole write history, so any
+past state is a replay (append-only, immutable, replay-is-truth).
+
+**Semantics vs NATS-KV.**
+
+| Property | NATS-KV | EHDB KV engine |
+|---|---|---|
+| Read | latest revision (`history=1`) | latest record of the key's subject replay |
+| Delete | `delete`/`purge` | tombstone record; subsequent `get` = absent (idempotent) |
+| CAS | `update` with expected revision | `put` with `KvCasExpectation::{Absent, Version(n)}` → distinct **conflict** outcome, never appends on conflict |
+| TTL | per-key TTL | **clock-free** — caller supplies absolute `expires_at_ms` at write + `now_ms` at read; a read past expiry is absent |
+| Version | KV revision | monotonic per-key version (advances across tombstones) |
+
+**Bounded + secret-free:** 1 MiB value cap (over-cap ⇒ *rejected*), 4096-entry scan
+ceiling, no bucket/key/value in any outcome that reaches a metric.
+
+**Shadow parity — `compare_kv_parity`.** Given the authoritative NATS-KV view of a
+key and the EHDB `get` result, it checks **presence** (both present/absent),
+**value** (byte-equal when both present), and **TTL** (equal expiry when both
+present), with a single divergence reason. This is the dual-write proof: the worker
+writes the authoritative NATS-KV path unchanged, *also* writes the EHDB engine, then
+compares — never serving a read from EHDB.
+
+### 2. Object/blob — `ObjectBlobDriver` (follow-up slice)
+
+Proposed interface (over `ehdb-storage`'s `ImmutableObjectStore` + content-addressed
+`ObjectDigest`):
+
+```rust
+pub trait ObjectBlobDriver {
+    fn driver_name(&self) -> &'static str;
+    fn put(&self, req: &ObjectPutRequest) -> Result<ObjectPutOutcome>;   // content-addressed
+    fn get(&self, req: &ObjectGetRequest) -> Result<ObjectGetOutcome>;   // digest-verified
+    fn list(&self, req: &ObjectListRequest) -> Result<ObjectListOutcome>;// prefix scan
+    fn delete(&self, req: &ObjectDeleteRequest) -> Result<ObjectDeleteOutcome>;
+    fn locate(&self, req: &ObjectLocateRequest) -> Result<ObjectLocateOutcome>; // presign-equivalent handle
+}
+```
+
+- **Storage over EHDB primitives.** EHDB already carries an immutable object store
+  (`ehdb-storage`: `ObjectPath`, `ObjectDigest::sha256`, `LocalObjectStore`,
+  `ImmutableObjectStore::get_verified`, placement/replication) — the object engine
+  wraps it as a driver, keeping the existing `noetl/env=…/execution=…/state|results/…`
+  key scheme verbatim so keys stay stable across the cutover.
+- **Semantics vs external store.** Immutable + content-checked (length + SHA-256
+  verified on read, the `get_verified` twin); `list` = prefix scan; `delete` for
+  GC-managed tiers; `locate` returns a read handle (the presign-equivalent — EHDB is
+  in-cluster so it hands back an internal object URI, not a signed external URL).
+  Object writes are already server-mediated (`/api/internal/objects/{key}`), so the
+  engine sits under that endpoint.
+- **Shadow parity.** Dual-write each platform artifact into the EHDB object store
+  alongside the external store, then compare **digest + byte-length + retrievability**
+  for the same key. Because artifacts are content-addressed, parity is a digest
+  equality check — cheap and exact.
+- **Config:** `NOETL_EHDB_OBJECT = off | shadow | primary` (default `off`).
+
+### 3. Vector — `VectorDriver` (follow-up slice)
+
+Proposed interface (over `ehdb-retrieval` / the Phase-E in-process retrieval helper):
+
+```rust
+pub trait VectorDriver {
+    fn driver_name(&self) -> &'static str;
+    fn upsert(&self, req: &VectorUpsertRequest) -> Result<VectorUpsertOutcome>;
+    fn query(&self, req: &VectorQueryRequest) -> Result<VectorQueryOutcome>;   // top-k
+    fn delete(&self, req: &VectorDeleteRequest) -> Result<VectorDeleteOutcome>;
+}
+```
+
+- **Storage over EHDB primitives.** EHDB's retrieval crate + the Phase-E RAG helper
+  already ingest documents/chunks/embeddings and answer bounded top-k queries
+  in-process; the vector engine formalizes that as a `VectorDriver` over platform
+  collections (playbook/runtime-surface docs, catalog embeddings), scoped by
+  tenant/namespace/model like the RAG helper.
+- **Semantics vs Qdrant.** `upsert` (points + payload), `query` (top-k by cosine,
+  bounded by top-k/byte/time caps — the existing RAG bounds), `delete` (by
+  point/collection). Because the worker is **already in-process**, this slice is
+  additive (a driver interface + shadow harness), not a dependency removal in the
+  worker.
+- **Shadow parity.** Compare the EHDB top-k result set against the authoritative
+  Qdrant result for the same query: **id-set parity** (same top-k point ids) +
+  **score-order parity** (monotonic ranking) within a tolerance, since float scores
+  differ across engines. Never serve retrieval from EHDB under the shadow.
+- **Config:** `NOETL_EHDB_VECTOR = off | shadow | primary` (default `off`).
+
+## Slice ordering
+
+1. **KV/state (this slice)** — smallest, most self-contained tier (one concrete
+   worker bucket; plain get/put with a clean CAS/TTL superset), so it lands the
+   Phase-8 driver+shadow pattern for the other two to copy.
+2. **Object/blob (next)** — EHDB already owns an immutable object store and the keys
+   are content-addressed, so the parity check is a digest equality — a low-risk
+   dual-write. Lands second because the artifact tier is the highest-volume platform
+   tier and benefits most from EHDB co-location (state-shard cold-load, `#166`).
+3. **Vector (last)** — the engine already runs in-process (Phase E), so this is the
+   least urgent: a driver-interface + shadow-harness formalization rather than a
+   live-dependency cutover. Lands last, once the KV/object slices have proven the
+   Phase-8 shadow shape end-to-end.
+
+Primary cutover of **any** tier is out of scope for every Phase-8 slice — it is the
+Phase-9 gated step (dual-run verify + documented per-tier rollback, kind before GKE).
+
+## Config surface
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `NOETL_EHDB_KV` | `off` | KV driver selection: `off` / `shadow` / `primary`. Unrecognised ⇒ `off`. |
+| `NOETL_EHDB_OBJECT` | `off` | Object/blob driver selection (follow-up slice). |
+| `NOETL_EHDB_VECTOR` | `off` | Vector driver selection (follow-up slice). |
+
+Each respects the existing EHDB contract (`NOETL_EHDB_ENABLED` +
+`NOETL_EHDB_MODE=local_reference` + data-plane `NOETL_EHDB_CLIENT_ROLE` +
+`NOETL_EHDB_LOCAL_REFERENCE_LOG`). `primary` is recognised but **inert** in every
+slice — a compile-time `PRIMARY_SERVE_ACTIVATED = false` per tier makes serving
+structurally impossible until the Phase-9 cutover.
+
+## Shadow / dual-write validation strategy (shared)
+
+All three engines ship disabled by default and follow the same three-mode contract
+as the event-log/projection shadows:
+
+- **off** — strict no-op. No engine opened, no metric recorded; `/metrics` and
+  behaviour byte-identical to a build without the wiring.
+- **shadow** — every authoritative write is **also** applied to the EHDB engine and
+  the two are compared (`compare_kv_parity` / digest parity / top-k parity). Reads are
+  **never** served from EHDB; the incumbent path is untouched.
+- **primary** — recognised but refused with a distinct outcome; the compile-time
+  guard makes serving structurally impossible this phase.
+
+Observability: secret-free `noetl_ehdb_kv_* / _object_* / _vector_*` metric families
+(op-family shape, labels `operation` + `outcome` only — never a bucket, key, value,
+object path, or query text). Disabled ⇒ no lines rendered.
+
+## CLI
+
+`ehdb-selfcheck` (worker-side, shipped in the worker image) gains the KV shadow verbs
+(`mirror-kv` / `kv-suite`) with the standard exit-code contract (0 ok / 3 rejected /
+4 guard-refused|invalid|primary-unavailable / 5 unavailable|parity-mismatch), for
+in-image kind validation, mirroring the event-log/projection selfcheck verbs. Object
+and vector verbs land with their slices.
+
+**Standing validation evidence** (2026-07-05, no image build — the ~110-min worker
+image build evicts the session, so the in-container kind run is **DEFERRED** as in
+Phase 6/7): `cargo test ehdb-reference` → 91 passed (18 new KV engine tests);
+`cargo test ehdb::kv` → 13 passed; `clippy -D warnings` clean; built `ehdb-selfcheck`
+binary proves `off` = disabled no-op + empty metrics (exit 0), `shadow mirror-kv` =
+`mirrored` with presence/value/TTL parity (exit 0), `kv-suite` = 7/7 engine
+capabilities + secret-free metrics (exit 0), control-plane role = `guard_refused`
+(exit 4), `primary` = `primary_unavailable` inert (exit 4).
+
+## Assumptions where the current internal usage is ambiguous
+
+- **KV keyspace breadth.** Only one concrete worker-owned NATS-KV bucket
+  (`noetl_subscription_circuit`) is in the worker repo; the `#115` ChainHeads /
+  ExecDescriptor coherence keys live in server-side paths (outside this session's
+  scope). The KV engine's interface is the superset so those fold in without a tier
+  change; their exact keyspace/value shapes are confirmed when the server side moves.
+- **KV values are UTF-8.** The engine value type is `String` (the circuit snapshot is
+  `serde_json::to_vec` → valid UTF-8). A future non-UTF-8 platform KV value hex/base64
+  encodes at the caller layer, matching the event-log engine's `payload: String`.
+- **Object engine sits under the server object endpoint.** The worker already reaches
+  the object tier via `/api/internal/objects/{key}`, so the object driver is selected
+  behind that endpoint (or the worker's object client), not a new direct-store path —
+  preserving the data-access boundary.
+- **Vector is already in-process.** The worker has no external Qdrant client; the
+  vector slice formalizes a driver over the existing Phase-E retrieval rather than
+  cutting a live dependency. Server-side catalog-embedding Qdrant usage (if any)
+  becomes the shadow's parity ground truth.
+- **TTL/versioning shape.** NATS-KV `history=1` + no TTL is the incumbent's actual
+  usage; the engine offers monotonic versioning + clock-free TTL as a superset so
+  richer platform keyspaces (leases, cursors) fold in without a redesign.
+
+## What remains after this slice
+
+- **Object/blob engine** (`ObjectBlobDriver` over `ehdb-storage`) + worker
+  `NOETL_EHDB_OBJECT` shadow, digest-parity dual-write for state-shards + result-tier.
+- **Vector engine** (`VectorDriver` over `ehdb-retrieval`/Phase-E RAG) + worker
+  `NOETL_EHDB_VECTOR` shadow, top-k parity.
+- Production KV store format (segmented + indexed) + compaction for the primary path.
+- NATS-KV / external-object-store / Qdrant `*Driver` implementations for the tunable
+  surface (Phase 10) so dual-run can select either engine per tier.
+- **Primary cutover of each tier** — the separately-gated Phase-9 step (dual-run
+  verify + documented rollback, kind before GKE).
+
+## Related
+
+- [Design: Event-Log Core Engine (Phase 6)](Design-Event-Log-Core-Engine) — the
+  driver + shadow shape this design mirrors.
+- [Design: Projection / Read-Model Engine (Phase 7)](Design-Projection-Read-Model-Engine)
+  — the second application of that shape.
+- [Roadmap](Roadmap) — Phase 8 definition + Phases 9–10.
+- [RFC: Completion Program](RFC-Server-EHDB-Coupling-and-Storage-Substrate) — the
+  decided coupling + substrate shape (KV/object/vector tiers).
+- [Architecture](Architecture) — embedded roles + Rust-first worker integration.
