@@ -346,10 +346,20 @@ Target design:
   "Polars model": Python bindings over a Rust core, not a second
   implementation kept in sync by hand.
 
-The current Python B–D hooks stay in place as a disabled-by-default stopgap
-until the integration is re-homed into `worker-rust`. Re-homing that
-integration (Phase B–D) from Python into `worker-rust` is tracked as roadmap
-debt, and **Phase E (system WASM store → RAG) is Rust-first from the start**.
+**Implemented (2026-07-04).** The re-home shipped: `worker-rust` now owns the
+Phase B–D integration in process
+([`noetl/worker` `src/ehdb`](https://github.com/noetl/worker/tree/main/src/ehdb),
+[noetl/worker#153](https://github.com/noetl/worker/pull/153) MERGED `d6226a2`)
+— readiness preflight, bounded data-plane append/read, and the event-stream
+project/consume/ack durable-consumer drain, calling the `ehdb-reference` crate
+directly with **no subprocess**. The Python EHDB path is retired
+([noetl/noetl#691](https://github.com/noetl/noetl/pull/691), open/awaiting
+required review) so it is no longer a parallel implementation. Every boundary
+carries over and is tested (disabled-by-default byte-identical no-op,
+control-plane guard, bounded + stateless, secret-free metrics,
+event-log-authoritative). See the Roadmap *Integration debt* section for the
+kind-validation evidence. **Phase E (system WASM store → RAG) is Rust-first
+from the start.**
 
 ## First-Class Catalog
 

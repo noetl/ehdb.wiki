@@ -667,23 +667,41 @@ Integration handoff phases (from the
   Python reduced to a thin binding over the Rust core. See the Architecture
   page's *Architecture Decision: Rust-first EHDB worker integration* section.
 
-### Integration debt: re-home Phase B–D worker integration into worker-rust
+### Integration debt: re-home Phase B–D worker integration into worker-rust — DONE (2026-07-04)
 
 The Phase B–D worker/playbook integration glue (readiness hook, data-plane
-step, event-stream drain) was added in the **legacy Python worker runtime**
-(`noetl/core`), shelling out to the Rust `ehdb-local-reference` binary as a
-subprocess. Prod runs `worker-rust`, so those disabled-by-default Python
-hooks do not execute in prod — they only exercise against the Python worker,
-as a stopgap.
+step, event-stream drain) was originally added in the **legacy Python worker
+runtime** (`noetl/core`), shelling out to the Rust `ehdb-local-reference`
+binary as a subprocess. Prod runs `worker-rust`, so those disabled-by-default
+Python hooks never executed in prod — a stopgap.
 
-**Debt item: re-home Phase B–D worker integration from Python (`noetl/core`)
-into `worker-rust`, invoking the `ehdb` crate in-process (no subprocess
-shell-out); reduce Python to a thin wrapper/binding over the Rust core (the
-"Polars model").** The EHDB storage engine is already Rust
-(`append`/`read`/`project`/`consume`/`ack`); this closes the gap so the
-integration ships in the runtime that actually runs in prod. Tracked in
-[noetl/ehdb#238](https://github.com/noetl/ehdb/issues/238); Phase E is
-Rust-first so it does not add to this debt.
+**Re-homed (owner directive 2026-07-04): the EHDB worker/playbook integration
+is now Rust-only.** `worker-rust` owns it in process
+([`noetl/worker` `src/ehdb`](https://github.com/noetl/worker/tree/main/src/ehdb)),
+calling the `ehdb-reference` crate directly (`summarize` / `append` / `read` /
+`consume` / `ack`) with **no subprocess shell-out** — readiness (non-fatal
+bootstrap preflight), bounded data-plane append/read, and the event-stream
+project/consume/ack durable-consumer drain. Every boundary the Python stopgap
+enforced is preserved and tested: disabled-by-default strict no-op
+(byte-identical `/metrics`), control-plane guard (gateway/api/server refused),
+bounded + stateless, secret-free `noetl_ehdb_*` metrics, and the
+event-log-authoritative invariant (structurally asserted — no NoETL
+event-writer import).
+
+- **worker-rust** — [noetl/worker#153](https://github.com/noetl/worker/pull/153)
+  **MERGED** (`d6226a2`). Ships `ehdb-selfcheck` for in-image validation.
+- **Python retire** — [noetl/noetl#691](https://github.com/noetl/noetl/pull/691)
+  removes the Python EHDB modules / wiring / bundled helper binary so the
+  Python path can never run as a parallel implementation. **Open, awaiting
+  required review** (protected `main`).
+- Kind-validated against the worker-rust image (`kind-noetl`): disabled no-op
+  (byte-identical), enabled worker full drive, cross-process durable cursor,
+  control-plane guard refused (no write), secret-free metrics,
+  event-log-authoritative. No GKE.
+
+Tracked in [noetl/ehdb#238](https://github.com/noetl/ehdb/issues/238) (closes
+when the Python retire merges); Phase E is Rust-first so it does not add to
+this debt.
 
 ## Phase 6: PostgreSQL Replacement Path
 

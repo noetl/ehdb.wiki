@@ -1,5 +1,41 @@
 # Sessions Log
 
+## 2026-07-04: EHDB worker integration re-homed into worker-rust (Rust-only); Python path retired
+
+Implements the Rust-first decision below (owner directive) — closes the
+integration debt: the EHDB worker/playbook integration now lives in
+`worker-rust`, in process, and the Python EHDB path is retired.
+
+- **worker-rust in-process integration** —
+  [noetl/worker#153](https://github.com/noetl/worker/pull/153) **MERGED**
+  (squash `d6226a2`). New `src/ehdb` module: `contract` + `guard` (control-plane
+  boundary), `readiness` (non-fatal bootstrap preflight over
+  `summarize_local_reference`), `dataplane` (bounded append/read), `eventstream`
+  (bounded project/consume/ack durable-consumer drain), `metrics` (secret-free
+  `noetl_ehdb_*` appended to the worker `/metrics`). Depends on the
+  `ehdb-reference` crate as a git dep pinned to `3cefba9` — no subprocess. Ships
+  an `ehdb-selfcheck` bin for in-image validation. Disabled-by-default strict
+  no-op; control-plane guard; bounded + stateless; secret-free metrics;
+  event-log-authoritative (no NoETL event-writer import, structurally asserted).
+- **Python path retired** —
+  [noetl/noetl#691](https://github.com/noetl/noetl/pull/691) deletes the Python
+  EHDB modules (`noetl.core.ehdb_*`), the worker bootstrap wiring, the step
+  CLIs / smoke scripts, and stops bundling the `ehdb-local-reference` binary in
+  the Python images; adds a guard test. **Open, awaiting required review**
+  (protected `main`) — not merged.
+- **Kind validation** against the worker-rust image (`kind-noetl`,
+  `localhost/noetl-worker:ehdb-test`): disabled no-op (byte-identical, metrics
+  empty), enabled worker full drive (readiness ready → append → read → project →
+  consume → ack), **cross-process durable cursor** (fresh process sees the
+  advanced ack cursor), control-plane guard refused (exit 4, no log written),
+  secret-free metrics, event-log-authoritative (only the EHDB JSONL written). No
+  GKE. Running Rust stack undisturbed (server-rust + system-pool 0 restarts).
+- **Pointers**: `ai-meta` `repos/worker` → `d6226a2`, `repos/ehdb-wiki` → this
+  commit. `repos/noetl` deferred until noetl#691 merges.
+- Tracks [noetl/ehdb#238](https://github.com/noetl/ehdb/issues/238) (closes on
+  the Python-retire merge) under umbrella
+  [#234](https://github.com/noetl/ehdb/issues/234).
+
 ## 2026-07-04: Rust-first EHDB worker-integration decision + Phase D pointer finalized
 
 Documentation / decision session (no product code).
