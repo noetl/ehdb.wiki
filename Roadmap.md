@@ -894,8 +894,8 @@ Acceptance (met by this slice, except the gated cutover):
   independent, unit-proved).
 - ✅ Read-cutover + rollback-to-Postgres documented — **primary-serve
   IMPLEMENTED + MERGED as Phase 9 tier 2 (2026-07-05, ehdb#248 + worker#162);
-  kind dual-run BATCHED (podman VM wedged); prod/GKE cutover STILL GATED on
-  user.** See Phase 9 tier 2 below.
+  kind dual-run VALIDATED (2026-07-05, in-cluster); prod/GKE cutover STILL GATED
+  on user.** See Phase 9 tier 2 below.
 
 **Remaining before Phase 8:** production projection store format (segmented +
 indexed) + compaction for primary-serve; richer execution-state fold (full
@@ -961,17 +961,23 @@ The five cutovers, each independent:
 
 | # | Tier | Shadow flag (Phase 8, `off`→`shadow`) | Phase-9 cutover (`shadow`→`primary`) | Incumbent retired | Status |
 |---|---|---|---|---|---|
-| 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run PENDING; prod/GKE cutover STILL GATED on user** |
-| 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED; prod/GKE cutover STILL GATED on user** |
-| 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED (combined tier 3-5); prod/GKE cutover STILL GATED on user** |
-| 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED (combined tier 3-5); prod/GKE cutover STILL GATED on user** |
-| 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant | **primary-serve IMPLEMENTED + MERGED (2026-07-06); kind dual-run BATCHED (combined tier 3-5); prod/GKE cutover STILL GATED on user** |
+| 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run VALIDATED (2026-07-05, in-cluster); prod/GKE cutover STILL GATED on user** |
+| 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run VALIDATED (2026-07-05, in-cluster); prod/GKE cutover STILL GATED on user** |
+| 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run VALIDATED (2026-07-06, in-cluster); prod/GKE cutover STILL GATED on user** |
+| 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run VALIDATED (2026-07-06, in-cluster); prod/GKE cutover STILL GATED on user** |
+| 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant | **primary-serve IMPLEMENTED + MERGED (2026-07-06); kind dual-run VALIDATED (2026-07-06, in-cluster); prod/GKE cutover STILL GATED on user** |
 
-**All five per-tier primary cutovers are now IMPLEMENTED + MERGED** (each
-activated + reversible). Every tier stays driver-selectable back to its incumbent
-(Phase 10) so a cutover is reversible. What remains for Phase 9 is the combined
-tier 3-5 in-kind dual-run (tiers 1–2 already kind-validated) and the prod/GKE
-cutover — **still gated on the user, per tier**.
+**Phase 9 is CODE-COMPLETE (2026-07-06): all five per-tier primary cutovers are
+IMPLEMENTED + MERGED *and* in-kind dual-run VALIDATED in-cluster** (each
+activated + reversible; tiers 1–2 validated 2026-07-05, tiers 3–5 validated in a
+combined in-cluster run 2026-07-06 — worker `v5.65.0` image `v5.65.0-p9`
+`7d30b250d261`, native-arm64, loaded into `kind-noetl`; Job `ehdb-p9-t345` ns
+`ehdb-p9-validate`, pod on node `noetl-control-plane`, container kernel
+`6.19.7-200.fc43.aarch64` — NOT the macOS host; pod Succeeded, 0 restarts). Every
+tier stays driver-selectable back to its incumbent (Phase 10) so a cutover is
+reversible. **The one thing that remains is the prod/GKE cutover — still gated on
+the user, per tier. Nothing in prod changed** (prod runs worker `v5.52.0`; all
+`NOETL_EHDB_*` flags default off).
 
 #### Tier 1 (event log) — primary-serve implemented + merged (2026-07-05)
 
@@ -1159,13 +1165,20 @@ true + `keys_after_revert:3` (NATS-KV path restored whole on flip-back to
 `shadow`, zero data loss) + secret-free `noetl_ehdb_kv_*` metrics (exit 0);
 control-plane role `server ⇒` `guard_refused` (exit 4).
 
-**Kind dual-run: BATCHED — combined tier 3-5 run to follow.** Tiers 3–5 (KV,
-object, vector) are being activated as review-only/merged releases; a single
-worker image build validates the three sequential releases in-cluster in one
-batched dual-run session (mirroring the tier-1/2 in-cluster procedure on node
-`noetl-control-plane`, context `kind-noetl`, not GKE). No worker image was built
-for tier 3. **prod/GKE cutover stays GATED on the user** — nothing in prod
-changed.
+**Kind dual-run: VALIDATED 2026-07-06 (in-cluster).** Worker `v5.65.0` image
+`localhost/noetl-worker:v5.65.0-p9` (`7d30b250d261`, native-arm64, ships
+`ehdb-selfcheck`) was loaded into `kind-noetl` and `ehdb-selfcheck
+kv-primary-serve` ran in Job `ehdb-p9-t345` (ns `ehdb-p9-validate`) on node
+`noetl-control-plane` — container kernel `6.19.7-200.fc43.aarch64`, Alpine
+3.22, NOT the macOS host; context `kind-noetl`, API `https://127.0.0.1:61866`.
+Evidence: `off ⇒` `disabled` + `metrics_empty` (exit 0); `primary` (worker
+role) ⇒ `outcome:served_primary` + `served_by_ehdb:true` + `reversible:true` +
+`dual_run_holds:true` (5 served-read parities, `present_ok`/`value_ok`/`ttl_ok`
+against a NATS-KV mirror applied in lockstep) + `put_ok`/`get_ok`/`scan_ok`/
+`cas_ok`/`delete_ok`/`ttl_ok`/`replay_matches` all true + `keys_after_revert:3`
++ secret-free `noetl_ehdb_kv_*` metrics (exit 0); `primary` (server role) ⇒
+`guard_refused` (exit 4). Pod Succeeded, 0 restarts. **prod/GKE cutover stays
+GATED on the user** — nothing in prod changed.
 
 ##### Tier-3 rollback procedure (KV / state)
 
@@ -1234,13 +1247,19 @@ digest parities, `present_ok`/`digest_ok`/`length_ok`/`retrievable_ok`,
 `shadow`, zero data loss) + secret-free `noetl_ehdb_object_*` metrics (exit 0);
 control-plane role `server ⇒` `guard_refused` (exit 4).
 
-**Kind dual-run: BATCHED — combined tier 3-5 run to follow.** Tiers 3–5 (KV,
-object, vector) are being activated as merged releases; a single worker image
-build validates the three sequential releases in-cluster in one batched dual-run
-session (mirroring the tier-1/2 in-cluster procedure on node
-`noetl-control-plane`, context `kind-noetl`, not GKE). No worker image was built
-for tier 4. **prod/GKE cutover stays GATED on the user** — nothing in prod
-changed.
+**Kind dual-run: VALIDATED 2026-07-06 (in-cluster).** Same worker `v5.65.0`
+image (`v5.65.0-p9` `7d30b250d261`) + Job `ehdb-p9-t345` (ns `ehdb-p9-validate`,
+node `noetl-control-plane`, container kernel `6.19.7-200.fc43.aarch64`, NOT the
+macOS host; context `kind-noetl`). Evidence for `ehdb-selfcheck
+object-primary-serve`: `off ⇒` `disabled` no-op (exit 0); `primary` (worker
+role) ⇒ `outcome:served_primary` + `served_by_ehdb:true` + `reversible:true` +
+`dual_run_holds:true` (4 served-read parities, `digest_ok`/`length_ok`/
+`present_ok`/`retrievable_ok` — content-addressed digest integrity against the
+object-store mirror) + `put_ok`/`get_ok`/`list_ok`/`locate_ok`/`delete_ok` +
+`replay_matches` true + `keys_after_revert:3` + secret-free `noetl_ehdb_object_*`
+metrics (exit 0); `primary` (server role) ⇒ `guard_refused` (exit 4). Pod
+Succeeded, 0 restarts. **prod/GKE cutover stays GATED on the user** — nothing in
+prod changed.
 
 ##### Tier-4 rollback procedure (object / blob)
 
@@ -1310,13 +1329,21 @@ parities, `ids_ok`/`order_ok`/`monotonic_ok`, `divergence:null`) +
 control-plane role `server ⇒` `guard_refused` (exit 4); over-limit dimensionality
 `⇒` `rejected` (exit 3).
 
-**Kind dual-run: BATCHED — combined tier 3-5 run to follow.** Tiers 3–5 (KV,
-object, vector) were activated as sequential merged releases; a single worker
-image build validates the three releases in-cluster in one batched dual-run
-session (mirroring the tier-1/2 in-cluster procedure on node
-`noetl-control-plane`, context `kind-noetl`, not GKE). No worker image was built
-for tier 5. **prod/GKE cutover stays GATED on the user** — nothing in prod
-changed.
+**Kind dual-run: VALIDATED 2026-07-06 (in-cluster).** Same worker `v5.65.0`
+image (`v5.65.0-p9` `7d30b250d261`, the LATEST release — contains all five tiers
+from sequential merges) + Job `ehdb-p9-t345` (ns `ehdb-p9-validate`, node
+`noetl-control-plane`, container kernel `6.19.7-200.fc43.aarch64`, NOT the macOS
+host; context `kind-noetl`). Evidence for `ehdb-selfcheck vector-primary-serve`:
+`off ⇒` `disabled` no-op (exit 0); `primary` (worker role) ⇒
+`outcome:served_primary` + `served_by_ehdb:true` + `reversible:true` +
+`dual_run_holds:true` (3 top-k parities, `ids_ok` (id-set) / `order_ok`
+(rank-order) / `monotonic_ok` (score-monotonicity) against the Qdrant mirror) +
+`upsert_ok`/`query_ok`/`delete_ok` + `query_returned:3` (bounded top-k cap) +
+`replay_matches` true + `candidates_after_revert:3` + secret-free
+`noetl_ehdb_vector_*` metrics (exit 0); `primary` (server role) ⇒ `guard_refused`
+(exit 4). Pod Succeeded, 0 restarts. **This is the last per-tier in-kind
+validation — Phase 9 is now CODE-COMPLETE.** **prod/GKE cutover stays GATED on
+the user** — nothing in prod changed.
 
 ##### Tier-5 rollback procedure (vector)
 

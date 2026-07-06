@@ -1,5 +1,43 @@
 # Sessions Log
 
+## 2026-07-06: Phase 9 tiers 3–5 (KV / object / vector) — in-kind dual-run VALIDATED → Phase 9 CODE-COMPLETE
+
+The combined tier 3–5 in-cluster dual-run — the last validation step before
+Phase 9 is code-complete — **passed**. Tiers 1–2 were already kind-validated
+(2026-07-05); this run closes tiers 3, 4, 5, so **all five per-tier primary
+cutovers are now IMPLEMENTED + MERGED *and* in-kind dual-run VALIDATED. Phase 9
+is CODE-COMPLETE.** **LOCAL kind only — no GKE/gcloud, no prod cutover; the
+prod/GKE cutover stays gated on the user, per tier.** Nothing in prod changed
+(prod worker `v5.52.0`; all `NOETL_EHDB_*` flags default off). No `repos/noetl`
+or `repos/server` changes (Codex-active).
+
+- **Build** — worker `v5.65.0` (`ceedbba`, the latest release, contains all five
+  tiers from sequential merges) built native-arm64 from `repos/worker/Dockerfile`
+  → `localhost/noetl-worker:v5.65.0-p9` (`7d30b250d261`, ships `ehdb-selfcheck`);
+  cargo-chef cook re-ran because the `ehdb-reference` pin bumped
+  `d08013c5 → 0f47fe3f` (DuckDB C++ amalgamation was the long pole). Loaded into
+  the `kind-noetl` node's containerd (`ctr -n k8s.io images import`).
+- **In-cluster run** — Job `ehdb-p9-t345` (ns `ehdb-p9-validate`) on node
+  `noetl-control-plane`; container kernel `6.19.7-200.fc43.aarch64`, Alpine 3.22
+  — **the host kernel is the container's, NOT the macOS host** (context
+  `kind-noetl`, API `https://127.0.0.1:61866`). Pod Succeeded, 0 restarts. The
+  umbrella switch `NOETL_EHDB_ENABLED=1` + per-tier `primary` + worker-role
+  `NOETL_EHDB_LOCAL_REFERENCE_LOG` drive the served path; server role stays
+  `guard_refused`.
+- **Tier 3 (KV)** — `served_primary` + `served_by_ehdb:true` + `reversible:true`
+  + `dual_run_holds:true` (5 parities present/value/ttl vs NATS-KV) +
+  put/get/scan/CAS/delete/TTL ok + `keys_after_revert:3`; server ⇒ `guard_refused`.
+- **Tier 4 (object)** — `served_primary` + `dual_run_holds:true` (4 parities
+  digest/length/present/retrievable — content-addressed digest integrity vs the
+  object store) + put/get/list/locate/delete ok + `keys_after_revert:3`; server
+  ⇒ `guard_refused`.
+- **Tier 5 (vector)** — `served_primary` + `dual_run_holds:true` (3 top-k
+  parities ids/order/monotonic vs Qdrant) + upsert/query-topk/delete ok +
+  `query_returned:3` (bounded top-k cap) + `candidates_after_revert:3`; server ⇒
+  `guard_refused`.
+- All three tiers: `metrics_secret_free:true`; `off ⇒ disabled` byte-identical
+  no-op (exit 0). No divergence, no failures.
+
 ## 2026-07-06: Phase 9 tier 5 (vector) — primary-serve IMPLEMENTED + MERGED (ALL FIVE TIERS DONE)
 
 The **fifth and final** per-tier primary cutover — serving NoETL's internal
