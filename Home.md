@@ -106,6 +106,22 @@ system reaches its self-hosting milestone.
 
 ## Current Implementation Notes
 
+- **EHDB completion program (Phases 6–10) — CODE-COMPLETE (2026-07-06).**
+  Every platform tier has a built + shadow-verified engine (Phases 6–8), a
+  per-tier reversible primary cutover (Phase 9, all five kind-validated), and
+  a consolidated **backend-selection surface** (Phase 10). The only remaining
+  step is the prod/GKE cutover, gated on the user, per tier; nothing in prod
+  has changed (prod worker `v5.52.0`, all `NOETL_EHDB_*` flags default off).
+- **Phase 10 (tunable-backend config surface) — IMPLEMENTED (2026-07-06).**
+  The scattered `NOETL_EHDB_*` per-tier flags are consolidated into one
+  coherent schema (`ehdb-reference::backends`: `PlatformTier` / `TierMode` /
+  `Backend` / `BackendMatrix`, resolved umbrella-enable → per-tier mode →
+  derived backend `primary ⇒ EHDB / else incumbent`), with coherence
+  validation + a secret-free render and an `ehdb-selfcheck config` verb
+  ([ehdb#252](https://github.com/noetl/ehdb/pull/252) `4c0df81` +
+  [worker#166](https://github.com/noetl/worker/pull/166) `v5.66.0`).
+  Backward-compatible, no behavior change; EHDB is the default, not a lock-in.
+  See [Backend Configuration](Backend-Configuration).
 - **Phase 6 (event-log core engine) — in progress.** `ehdb-reference`
   now exposes the event-log core engine behind the `EventLogDriver`
   trait (`append` / `scan_global` / `read_execution` / `tail` / `ack`),

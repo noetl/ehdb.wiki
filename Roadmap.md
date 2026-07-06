@@ -789,6 +789,15 @@ absorbed into this trajectory: Phase 6 (log store) + Phase 7
 (projections) cover the Postgres-materializer replacement; Phases 8–9
 cover dependency collapse; Phase 10 is the tunable driver surface.
 
+> **Program status (2026-07-06): CODE-COMPLETE.** Phases 6–8 built +
+> shadow-verified every platform-tier engine; Phase 9 activated each tier's
+> reversible primary cutover (all five IMPLEMENTED + MERGED + in-kind dual-run
+> VALIDATED); Phase 10 landed the consolidated
+> [Backend Configuration](Backend-Configuration) surface. The whole program
+> is code-complete and kind-validated — the only remaining step is the
+> **prod/GKE cutover, gated on the user, per tier.** Nothing in prod has
+> changed (prod worker `v5.52.0`; all `NOETL_EHDB_*` flags default off).
+
 ### Phase 6: Event-Log Core Engine (event-sourcing bottleneck fix)
 
 **Status: in progress — design + disabled-by-default shadow slice landed
@@ -1381,9 +1390,10 @@ Acceptance:
 
 ### Phase 10: Tunable-Backend Config Surface
 
-The per-tier **driver interface** that makes EHDB the default while
-keeping every platform tier selectable back to the incumbent engine —
-so Phase 9's self-sufficiency is a default, not a lock-in.
+The per-tier **backend-selection surface** that makes EHDB the default
+while keeping every platform tier selectable back to the incumbent engine —
+so Phase 9's self-sufficiency is a default, not a lock-in. **Full
+reference:** [Backend Configuration](Backend-Configuration).
 
 | Platform tier | Default | Selectable back to |
 |---|---|---|
@@ -1401,6 +1411,41 @@ Acceptance:
   overlay pins any tier back to its incumbent.
 - Each tier selection is dual-run verifiable with a documented rollback;
   kind-validated; no GKE rollout without it.
+
+**Status: IMPLEMENTED (2026-07-06).** The config surface landed — a single
+coherent schema resolved from the existing `NOETL_EHDB_*` env, no breaking
+rename:
+
+- **ehdb** — [#252](https://github.com/noetl/ehdb/pull/252) (merged
+  `4c0df81`): `ehdb-reference::backends` — `PlatformTier` (the five tiers,
+  each with its env var + incumbent), `TierMode {off|shadow|primary}`,
+  `Backend {ehdb|external}` + `backend_for_mode` (`primary` ⇒ EHDB, else the
+  incumbent), and `BackendMatrix` with coherence `validate()` (rejects
+  `shadow`/`primary` without `NOETL_EHDB_ENABLED`, or a data-plane tier on a
+  control-plane role) + a secret-free `to_json()`. Pure data — reads no env,
+  opens no engine.
+- **worker** — [#166](https://github.com/noetl/worker/pull/166) (released
+  `v5.66.0`): `src/ehdb/backends.rs` `resolve(&EnvMap)` maps the process env
+  into the matrix by reading each tier's mode through the **same**
+  `<Tier>Mode::from_env` parser the runtime dispatch uses (backward-compatible
+  by construction — the consolidated view can never drift). New
+  `ehdb-selfcheck config` verb prints the resolved 5-tier backend+mode matrix
+  (secret-free; exit 0 coherent, 4 incoherent).
+
+Selfcheck evidence (`ehdb-selfcheck config`, batched with the Phase-9 kind
+runs): all-external default ⇒ 5×`backend:external`, exit 0; all-EHDB (enabled
+worker, 5×`primary`) ⇒ 5×`backend:ehdb`, exit 0; mixed (log+vector `primary`,
+projection `shadow`) ⇒ per-tier ehdb/external, exit 0; `primary` without
+enable ⇒ `coherent:false`, exit 4; data-plane tier on `gateway` role ⇒
+`coherent:false`, exit 4; sensitive-keyed env present ⇒ `secret_free:true`,
+0 leaks. No behavior change; disabled-by-default strict no-op intact.
+
+**With Phase 10 the whole EHDB completion program (Phases 6–10) is
+code-complete and kind-validated.** Every platform tier has a built +
+shadow-verified engine, a per-tier reversible primary cutover (Phase 9), and
+a consolidated backend-selection surface (Phase 10). The only remaining step
+is the **prod/GKE cutover — gated on the user, per tier**; nothing in prod
+has changed (prod runs worker `v5.52.0`, all `NOETL_EHDB_*` flags default off).
 
 ## Standing Engineering Rules
 

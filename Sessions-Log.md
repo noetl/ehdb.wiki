@@ -1,5 +1,44 @@
 # Sessions Log
 
+## 2026-07-06: Phase 10 (Tunable-Backend Config Surface) — IMPLEMENTED → EHDB program (Phases 6–10) CODE-COMPLETE
+
+The final phase of the EHDB completion program landed: the consolidated
+per-tier **backend-selection config surface**. It folds the scattered
+`NOETL_EHDB_*` per-tier flags into one coherent, documented schema — no
+breaking rename, the existing env stays the source of truth. **With Phase 10
+the whole EHDB program (Phases 6–10) is code-complete and kind-validated;**
+the only remaining step is the prod/GKE cutover, gated on the user, per tier.
+**LOCAL/code only — no GKE/gcloud, no image build; the `ehdb-selfcheck config`
+matrix was validated as a batched in-kind check.** No `repos/noetl` or
+`repos/server` changes (Codex-active).
+
+- **ehdb** — [#252](https://github.com/noetl/ehdb/pull/252) (merged `4c0df81`):
+  `ehdb-reference::backends` — `PlatformTier` (the five tiers, each with its
+  runtime env var + external incumbent), `TierMode {off|shadow|primary}`,
+  `Backend {ehdb|external}` + `backend_for_mode` (`primary` ⇒ EHDB, else the
+  incumbent), and `BackendMatrix` with coherence `validate()` +
+  secret-free `to_json()`. Pure data (reads no env, opens no engine). 10 unit
+  tests; `cargo fmt`/`test`/`clippy -D warnings` clean.
+- **worker** — [#166](https://github.com/noetl/worker/pull/166) (released
+  `v5.66.0`): `src/ehdb/backends.rs` `resolve(&EnvMap)` maps the process env
+  into the matrix through the **same** `<Tier>Mode::from_env` parsers the
+  runtime dispatch uses (backward-compatible by construction). New
+  `ehdb-selfcheck config` verb (alias `backends`) prints the resolved 5-tier
+  backend+mode matrix (secret-free; exit 0 coherent, 4 incoherent). Pins
+  `ehdb-reference` to the Phase-10 SHA. 9 unit tests; `cargo test --lib` = 449
+  passed; clippy clean.
+- **Selfcheck evidence** (`ehdb-selfcheck config`): all-external default (no
+  env) ⇒ 5×`backend:external`, exit 0; all-EHDB (enabled worker, 5×`primary`)
+  ⇒ 5×`backend:ehdb`, exit 0; mixed (log+vector `primary`, projection `shadow`)
+  ⇒ per-tier ehdb/external, exit 0; `primary` without enable ⇒ `coherent:false`
+  + clear error, exit 4; data-plane tier on `gateway` role ⇒ `coherent:false`
+  (2 errors), exit 4; sensitive-keyed env present ⇒ `secret_free:true`, 0 value
+  leaks.
+- **Boundaries** — platform-only (business data never in EHDB); no behavior
+  change (disabled-by-default strict no-op intact); EHDB default, not lock-in.
+- **Reference:** [Backend Configuration](Backend-Configuration) ·
+  [Roadmap Phase 10](Roadmap#phase-10-tunable-backend-config-surface).
+
 ## 2026-07-06: Phase 9 tiers 3–5 (KV / object / vector) — in-kind dual-run VALIDATED → Phase 9 CODE-COMPLETE
 
 The combined tier 3–5 in-cluster dual-run — the last validation step before

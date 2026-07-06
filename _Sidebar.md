@@ -12,6 +12,7 @@
 - [Event-Log Core Engine (Phase 6)](Design-Event-Log-Core-Engine)
 - [Projection / Read-Model Engine (Phase 7)](Design-Projection-Read-Model-Engine)
 - [KV/State + Object/Blob + Vector Engines (Phase 8)](Design-KV-Object-Vector-Engines-Phase-8)
+- [Backend Configuration (Phase 10)](Backend-Configuration)
 
 ## GitHub
 
