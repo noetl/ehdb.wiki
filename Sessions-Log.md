@@ -1,5 +1,38 @@
 # Sessions Log
 
+## 2026-07-05: Phase 9 tier 1 (event log) — primary-serve implemented + merged (kind dual-run pending)
+
+The **first per-tier primary cutover** of the completion program — the event-log
+tier, the bottleneck fix that motivated the whole program — is **built,
+activated, reversible, and merged**. Under `NOETL_EHDB_EVENTLOG=primary` the
+EHDB event-log engine now serves the platform event log authoritatively (append
++ read + tail + ack + replay), dual-run parity-checked against the incumbent.
+**No prod/GKE cutover was performed — that is a separate later step gated on the
+user.** LOCAL/kind scope only.
+
+- **ehdb** — [#247](https://github.com/noetl/ehdb/pull/247) (merged `7f014c9`):
+  `exercise_primary_serve` + `EventLogPrimaryEvent` +
+  `EventLogPrimaryServeReport` (served-by-EHDB proof over the full authoritative
+  cycle) + `eventlog-primary-serve` CLI verb. Reversible + additive toward the
+  incumbent (`KeepAll` log, replay-is-truth proven).
+- **worker** — [#161](https://github.com/noetl/worker/pull/161) (merged
+  `ddf41de`, released `v5.61.0` `7e98538`): `PRIMARY_SERVE_ACTIVATED`
+  `false → true` (reversible via the runtime flag); `serve_primary_cycle` +
+  `EventLogServeResult` + `ehdb-selfcheck eventlog-primary-serve` verb that
+  proves served-by-EHDB **and** reversibility (flip back to `shadow`, log
+  replays whole). Pins ehdb `7f014c9`.
+- **Local proof** (same binary the image ships): off ⇒ byte-identical no-op;
+  primary ⇒ `served_by_ehdb:true` + `reversible:true` + secret-free metrics;
+  control-plane ⇒ `guard_refused`.
+- **Kind dual-run: PENDING — environment blocker** (local podman VM ssh gateway
+  wedged; worker-rust image is the ~110-min cold build that evicted in prior
+  phases). Follow-up session builds the image, loads into `kind-noetl`, reruns
+  the verb in-cluster.
+- **Boundaries held**: platform-only; event authorship unchanged (gateway/server
+  stay the gatekeeper — primary changes only the serving engine underneath);
+  loose coupling; control-plane guard-refused; never authors a NoETL event.
+- Rollback procedure documented on [Roadmap](Roadmap#tier-1-rollback-procedure-event-log).
+
 ## 2026-07-05: Phase 8 vector engine slice landed — Phase 8 shadow-complete (all three engines)
 
 Third and final Phase-8 engine slice (Roadmap Phase 8,

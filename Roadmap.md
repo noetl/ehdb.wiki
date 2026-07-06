@@ -957,18 +957,80 @@ to `primary` (EHDB serves reads, the incumbent is retired for that tier) as a
 history, a documented per-tier rollback, kind-validated before any GKE rollout.
 The five cutovers, each independent:
 
-| # | Tier | Shadow flag (Phase 8, `off`→`shadow`) | Phase-9 cutover (`shadow`→`primary`) | Incumbent retired |
-|---|---|---|---|---|
-| 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` |
-| 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer |
-| 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV |
-| 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) |
-| 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant |
+| # | Tier | Shadow flag (Phase 8, `off`→`shadow`) | Phase-9 cutover (`shadow`→`primary`) | Incumbent retired | Status |
+|---|---|---|---|---|---|
+| 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run PENDING; prod/GKE cutover STILL GATED on user** |
+| 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
+| 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
+| 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
+| 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
 
-Each row's `primary` mode is recognised but **inert today** (compile-time
-`PRIMARY_SERVE_ACTIVATED = false` per tier) — activating it is the Phase-9 work,
-not a config flip. The tier stays driver-selectable back to its incumbent
-(Phase 10) so a cutover is reversible.
+Tiers 2–5 stay recognised but **inert today** (compile-time
+`PRIMARY_SERVE_ACTIVATED = false` per tier) — activating each is the Phase-9
+work, not a config flip. Every tier stays driver-selectable back to its
+incumbent (Phase 10) so a cutover is reversible.
+
+#### Tier 1 (event log) — primary-serve implemented + merged (2026-07-05)
+
+The first per-tier primary cutover — the reason for the whole program (the
+event-log bottleneck) — is **built and merged**, activated behind
+`NOETL_EHDB_EVENTLOG=primary`, **reversible**, and dual-run-verified. The
+prod/GKE cutover remains a **separate later step gated on the user** — nothing
+in prod changed.
+
+- **ehdb** — [#247](https://github.com/noetl/ehdb/pull/247) (merged `7f014c9`):
+  `ehdb-reference::eventlog` gains `exercise_primary_serve` +
+  `EventLogPrimaryEvent` + `EventLogPrimaryServeReport::served_by_ehdb()` — one
+  authoritative cycle through every serving leg (append → global scan →
+  per-execution scoped read → durable tail → ack → fresh-driver replay) that
+  asserts the JetStream+Postgres semantics are preserved (monotonic gapless
+  global sequence, per-execution scope, durable cursor advance, replay-is-truth)
+  and dual-run parity-checks each append against the incumbent sequence. CLI
+  verb `eventlog-primary-serve`.
+- **worker** — [#161](https://github.com/noetl/worker/pull/161) (merged
+  `ddf41de`, released `v5.61.0` `7e98538`): `src/ehdb/eventlog.rs` flips
+  `PRIMARY_SERVE_ACTIVATED` `false → true`; `primary` mode now serves the append
+  authoritatively (outcome `served_primary`, or `primary_divergence` on dual-run
+  divergence). `serve_primary_cycle` drives the full authoritative cycle and
+  then **demonstrates reversibility** (flip back to `shadow`, mirror one more
+  event over the same log, confirm it replays whole). `ehdb-selfcheck
+  eventlog-primary-serve` verb emits the served-by-EHDB proof + reversibility +
+  secret-free metrics; off/disabled stays a byte-identical no-op.
+
+Local proof (same `ehdb-selfcheck` binary the worker image ships; debug host
+build, logic identical to release): `off ⇒` byte-identical no-op (exit 0);
+`primary ⇒` `served_by_ehdb:true` + `reversible:true` + secret-free metrics
+(exit 0); control-plane role `⇒` `guard_refused` (exit 4).
+
+**Kind dual-run: PENDING — environment blocker.** The local podman VM's ssh
+gateway was wedged this session (standard stop/start recovery did not restore
+it) and the worker-rust image is the ~110-min cold build that has evicted in
+prior EHDB phases. A follow-up session builds the worker image, loads it into
+`kind-noetl` (distinct `ehdb-*` names, never GKE), and reruns
+`ehdb-selfcheck eventlog-primary-serve` in-cluster to reproduce the served +
+reversible proof under a real drive, then flips back to `shadow` to confirm the
+incumbent path is restored intact.
+
+##### Tier-1 rollback procedure (event log)
+
+Two independent levers restore the JetStream+Postgres incumbent with zero data
+loss:
+
+1. **Runtime flag (operational, instant, no redeploy).** Set
+   `NOETL_EHDB_EVENTLOG=shadow` (or `off`) on the worker/system pool. The
+   incumbent is authoritative again immediately. Zero data loss: the primary
+   path only ever *appends* to the EHDB `KeepAll` log and never mutates or
+   deletes anything the incumbent owns, so the incumbent's store is exactly as
+   it was and the EHDB log stays whole on disk for a later re-enable.
+2. **Compile-time kill switch (structural).** Set
+   `PRIMARY_SERVE_ACTIVATED = false` in `src/ehdb/eventlog.rs` and redeploy —
+   `primary` then degrades to `primary_unavailable` regardless of config, making
+   serving structurally unreachable.
+
+Lever 1 is the operational rollback used during a cutover window; lever 2 is the
+belt-and-suspenders structural revert. Event authorship is never affected by
+either — the gateway/server stay the gatekeeper of what is appended; only the
+serving engine underneath changes.
 
 Acceptance:
 

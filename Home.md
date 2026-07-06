@@ -117,6 +117,14 @@ system reaches its self-hosting milestone.
   disabled-by-default shadow prove the engine tracks the authoritative
   log without serving it. See
   [Design: Event-Log Core Engine](Design-Event-Log-Core-Engine).
+  **Phase 9 tier 1 — event-log primary cutover implemented + merged
+  (2026-07-05).** Under `NOETL_EHDB_EVENTLOG=primary` the engine now serves
+  the log authoritatively (append + read + tail + ack + replay), dual-run
+  parity-checked against the incumbent and reversible
+  ([ehdb#247](https://github.com/noetl/ehdb/pull/247) `7f014c9` +
+  [worker#161](https://github.com/noetl/worker/pull/161) `v5.61.0`). Kind
+  dual-run pending; **prod/GKE cutover still gated on the user.** See the
+  [Roadmap Phase 9 tier-1 section](Roadmap#tier-1-event-log--primary-serve-implemented--merged-2026-07-05).
 - **Phase 7 (projection / read-model engine) — in progress.**
   `ehdb-reference` now exposes the projection engine behind the
   `ProjectionDriver` trait (`apply` / `read_execution_state` /
