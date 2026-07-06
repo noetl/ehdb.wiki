@@ -122,8 +122,12 @@ system reaches its self-hosting milestone.
   the log authoritatively (append + read + tail + ack + replay), dual-run
   parity-checked against the incumbent and reversible
   ([ehdb#247](https://github.com/noetl/ehdb/pull/247) `7f014c9` +
-  [worker#161](https://github.com/noetl/worker/pull/161) `v5.61.0`). Kind
-  dual-run pending; **prod/GKE cutover still gated on the user.** See the
+  [worker#161](https://github.com/noetl/worker/pull/161) `v5.61.0`). **Kind
+  dual-run VALIDATED 2026-07-05** (in-cluster on `kind-noetl` node
+  `noetl-control-plane`, image `v5.62.0` `sha256:9d222db6`: `served_by_ehdb:true`
+  + `reversible:true` + `dual_run_holds:true` + secret-free metrics;
+  control-plane `⇒ guard_refused`); **prod/GKE cutover still gated on the
+  user.** See the
   [Roadmap Phase 9 tier-1 section](Roadmap#tier-1-event-log--primary-serve-implemented--merged-2026-07-05).
 - **Phase 7 (projection / read-model engine) — shadow complete; Phase 9 tier-2
   primary merged.**
@@ -145,7 +149,10 @@ system reaches its self-hosting milestone.
   incumbent materializer and reversible
   ([ehdb#248](https://github.com/noetl/ehdb/pull/248) `d08013c` +
   [worker#162](https://github.com/noetl/worker/pull/162) `v5.62.0` `36875e3`).
-  Kind dual-run batched; **prod/GKE cutover still gated on the user.** See
+  **Kind dual-run VALIDATED 2026-07-05** (same in-cluster Job on `kind-noetl`:
+  `served_by_ehdb:true` + `reversible:true` + `dual_run_holds:true` +
+  `rows_after_revert:3` + secret-free metrics; control-plane `⇒ guard_refused`);
+  **prod/GKE cutover still gated on the user.** See
   [Design: Projection / Read-Model Engine](Design-Projection-Read-Model-Engine)
   and the [Roadmap Phase 9 tier-2 section](Roadmap#tier-2-projection--read-model--primary-serve-implemented--merged-2026-07-05).
 - The first Rust workspace is live with local reference crates for

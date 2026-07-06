@@ -1,5 +1,51 @@
 # Sessions Log
 
+## 2026-07-05: Phase 9 tiers 1 & 2 — in-cluster kind dual-run VALIDATED
+
+The deferred in-cluster proof for both Phase 9 primary cutovers — event-log
+(tier 1) and projection / read-model (tier 2) — **ran and passed on the local
+kind cluster**. This closes the "kind dual-run PENDING/BATCHED" that the prior
+two sessions left open when the podman VM's ssh socket was wedged. **LOCAL/kind
+only — no prod/GKE cutover; that stays gated on the user. No new ehdb/worker
+code — pure validation of the already-merged v5.62.0.**
+
+- **Environment recovery** — the podman VM (`noetl-dev`) ssh socket was wedged
+  (handshake reset though the machine reported `running`); a `podman machine
+  stop`/`start` cycle reset it. Kind cluster `noetl` restarted (its
+  control-plane container had stopped). Proof it is **kind, not GKE**: `kubectl`
+  context `kind-noetl`, API server `https://127.0.0.1:61866`, node
+  `noetl-control-plane` (containerd, arm64 Fedora podman VM).
+- **Image** — worker `v5.62.0` (`36875e3`; ships **both** tiers + the
+  `ehdb-selfcheck` binary) built native-arm64 from the `repos/worker`
+  Dockerfile, saved to an archive, and loaded into the kind node's containerd
+  (`localhost/noetl-worker:v5.62.0-p9`, `sha256:9d222db6`, linux/arm64).
+- **In-cluster run** — a `batch/v1` Job (`ehdb-p9-dualrun`, namespace
+  `ehdb-p9-validate`, `imagePullPolicy: Never`) ran the shipped
+  `ehdb-selfcheck` verbs in a pod on node `noetl-control-plane`. Pod host kernel
+  `6.19.7-...fc43.aarch64` confirms the verbs executed **inside the kind
+  container**, not on the host. Pod `Succeeded`, `0` restarts, no crashloop.
+- **Tier 1 (event-log)** — `off ⇒` `ehdb:disabled` + `metrics_empty:true`
+  (exit 0); `primary ⇒` `served_primary` + `served_by_ehdb:true` +
+  `reversible:true` + `dual_run_holds:true` (3× `count_ok`/`order_ok`/
+  `sequence_ok`, `divergence:null`) + `replay_matches:true` + `scope_ok:true` +
+  `records_after_revert:4` (incumbent JetStream+Postgres path restored whole on
+  flip-back to `shadow`) + secret-free `noetl_ehdb_eventlog_*` metrics (exit 0);
+  `server` role `⇒` `guard_refused` (exit 4).
+- **Tier 2 (projection)** — `off ⇒` `ehdb:disabled` + `metrics_empty:true`
+  (exit 0); `primary ⇒` `served_primary` + `served_by_ehdb:true` +
+  `reversible:true` + `dual_run_holds:true` (`key_ok`/`value_ok`/`checkpoint_ok`,
+  `checkpoint_lag:0`) + `list_ok:true` + `read_event_ok:true` +
+  `replay_idempotent:true` + `replay_matches:true` + `scope_ok:true` +
+  `rows_after_revert:3` (Postgres-materializer read path restored whole on
+  flip-back) + secret-free `noetl_ehdb_projection_*` metrics (exit 0); `server`
+  role `⇒` `guard_refused` (exit 4).
+- **Boundaries held** — platform-only; event authorship unchanged (the cutover
+  changes only the serving engine, never who appends); loose coupling;
+  control-plane guard-refused; event log stays the source of truth
+  (replay-is-truth proven). repos/noetl + repos/server untouched (Codex lane).
+- Roadmap tier-1 + tier-2 rows flipped `PENDING`/`BATCHED → VALIDATED`; rollback
+  procedures unchanged (both levers still documented).
+
 ## 2026-07-05: Phase 9 tier 2 (projection / read-model) — primary-serve implemented + merged (kind dual-run batched)
 
 The **second per-tier primary cutover** of the completion program — the
@@ -28,10 +74,12 @@ user.** LOCAL/kind scope only.
 - **Local proof** (same binary the image ships): off ⇒ byte-identical no-op;
   primary ⇒ `served_by_ehdb:true` + `reversible:true` + secret-free metrics;
   control-plane ⇒ `guard_refused` (exit 4).
-- **Kind dual-run: BATCHED — environment blocker** (local podman VM ssh gateway
-  wedged; worker-rust image is the ~110-min cold build). Batched with the
-  tier-1 in-kind dual-run; a follow-up session builds the image, loads into
-  `kind-noetl`, reruns the verb in-cluster.
+- **Kind dual-run: VALIDATED 2026-07-05** — see the
+  [2026-07-05 in-cluster validation session](#2026-07-05-phase-9-tiers-1-2-in-cluster-kind-dual-run-validated)
+  entry at the top. `ehdb-selfcheck projection-primary-serve` ran in a Job pod
+  on kind node `noetl-control-plane` (image `v5.62.0` `sha256:9d222db6`):
+  `served_by_ehdb:true` + `reversible:true` + `dual_run_holds:true` + secret-free
+  metrics (exit 0); control-plane `⇒ guard_refused` (exit 4).
 - **Boundaries held**: platform-only; a projection is a derived read-model built
   by consuming the append-only event log — it never authors an event; loose
   coupling; control-plane guard-refused; event log stays the source of truth.
@@ -62,10 +110,13 @@ user.** LOCAL/kind scope only.
 - **Local proof** (same binary the image ships): off ⇒ byte-identical no-op;
   primary ⇒ `served_by_ehdb:true` + `reversible:true` + secret-free metrics;
   control-plane ⇒ `guard_refused`.
-- **Kind dual-run: PENDING — environment blocker** (local podman VM ssh gateway
-  wedged; worker-rust image is the ~110-min cold build that evicted in prior
-  phases). Follow-up session builds the image, loads into `kind-noetl`, reruns
-  the verb in-cluster.
+- **Kind dual-run: VALIDATED 2026-07-05** — see the
+  [2026-07-05 in-cluster validation session](#2026-07-05-phase-9-tiers-1-2-in-cluster-kind-dual-run-validated)
+  entry at the top. `ehdb-selfcheck eventlog-primary-serve` ran in a Job pod on
+  kind node `noetl-control-plane` (image `v5.62.0` `sha256:9d222db6`):
+  `served_by_ehdb:true` + `reversible:true` + `dual_run_holds:true` (3× append
+  parity) + secret-free metrics (exit 0); control-plane `⇒ guard_refused`
+  (exit 4).
 - **Boundaries held**: platform-only; event authorship unchanged (gateway/server
   stay the gatekeeper — primary changes only the serving engine underneath);
   loose coupling; control-plane guard-refused; never authors a NoETL event.

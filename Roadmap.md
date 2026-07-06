@@ -1005,14 +1005,22 @@ build, logic identical to release): `off ⇒` byte-identical no-op (exit 0);
 `primary ⇒` `served_by_ehdb:true` + `reversible:true` + secret-free metrics
 (exit 0); control-plane role `⇒` `guard_refused` (exit 4).
 
-**Kind dual-run: PENDING — environment blocker.** The local podman VM's ssh
-gateway was wedged this session (standard stop/start recovery did not restore
-it) and the worker-rust image is the ~110-min cold build that has evicted in
-prior EHDB phases. A follow-up session builds the worker image, loads it into
-`kind-noetl` (distinct `ehdb-*` names, never GKE), and reruns
-`ehdb-selfcheck eventlog-primary-serve` in-cluster to reproduce the served +
-reversible proof under a real drive, then flips back to `shadow` to confirm the
-incumbent path is restored intact.
+**Kind dual-run: VALIDATED (2026-07-05).** The podman VM was recovered
+(stop/start reset the wedged ssh socket), the worker `v5.62.0` image
+(`36875e3`, ships both tiers + `ehdb-selfcheck`) was built native-arm64, loaded
+into `kind-noetl` (image `sha256:9d222db6`), and `ehdb-selfcheck
+eventlog-primary-serve` ran **in-cluster** in a Job pod on node
+`noetl-control-plane` (namespace `ehdb-p9-validate`; pod host kernel
+`6.19.7-...fc43.aarch64` = the kind node, not the macOS host, not GKE;
+`kubectl` context `kind-noetl`, API server `https://127.0.0.1:61866`).
+Evidence: `off ⇒` `ehdb:disabled` + `metrics_empty:true` (exit 0);
+`primary ⇒` `outcome:served_primary` + `served_by_ehdb:true` + `reversible:true`
++ `dual_run_holds:true` (3× `count_ok`/`order_ok`/`sequence_ok`, `divergence:null`)
++ `replay_matches:true` + `scope_ok:true` + `records_after_revert:4` (incumbent
+path restored whole on flip-back to `shadow`, zero data loss) + secret-free
+`noetl_ehdb_eventlog_*` metrics (exit 0); control-plane role `server ⇒`
+`guard_refused` (exit 4). Pod `Succeeded`, `0` restarts. **prod/GKE cutover
+stays GATED on the user** — nothing in prod changed.
 
 ##### Tier-1 rollback procedure (event log)
 
@@ -1071,14 +1079,19 @@ build, logic identical to release): `off ⇒` byte-identical no-op (exit 0);
 `primary ⇒` `served_by_ehdb:true` + `reversible:true` + secret-free metrics
 (exit 0); control-plane role `⇒` `guard_refused` (exit 4).
 
-**Kind dual-run: BATCHED — environment blocker.** The local podman VM's ssh
-gateway was wedged this session and the worker-rust image is the ~110-min cold
-build; the in-cluster dual-run is batched with the tier-1 one. A follow-up
-session builds the worker image, loads it into `kind-noetl` (distinct `ehdb-*`
-names, never GKE), and reruns `ehdb-selfcheck projection-primary-serve`
-in-cluster to reproduce the served + reversible proof under a real drive, then
-flips back to `shadow` to confirm the incumbent materializer read path is
-restored intact.
+**Kind dual-run: VALIDATED (2026-07-05).** Batched with tier-1 on the same
+`v5.62.0` image (`36875e3`, `sha256:9d222db6`) in the same in-cluster Job pod on
+node `noetl-control-plane` (namespace `ehdb-p9-validate`, context `kind-noetl`,
+not the macOS host, not GKE). `ehdb-selfcheck projection-primary-serve`
+evidence: `off ⇒` `ehdb:disabled` + `metrics_empty:true` (exit 0);
+`primary ⇒` `outcome:served_primary` + `served_by_ehdb:true` + `reversible:true`
++ `dual_run_holds:true` (`key_ok`/`value_ok`/`checkpoint_ok`, `checkpoint_lag:0`,
+`divergence:null`) + `list_ok:true` (`list_count:2`) + `read_event_ok:true`
++ `replay_idempotent:true` + `replay_matches:true` + `scope_ok:true`
++ `rows_after_revert:3` (Postgres-materializer read path restored whole on
+flip-back to `shadow`, zero data loss) + secret-free `noetl_ehdb_projection_*`
+metrics (exit 0); control-plane role `server ⇒` `guard_refused` (exit 4). Pod
+`Succeeded`, `0` restarts. **prod/GKE cutover stays GATED on the user.**
 
 ##### Tier-2 rollback procedure (projection / read-model)
 
