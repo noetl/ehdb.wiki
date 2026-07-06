@@ -970,7 +970,7 @@ The five cutovers, each independent:
 
 | # | Tier | Shadow flag (Phase 8, `off`→`shadow`) | Phase-9 cutover (`shadow`→`primary`) | Incumbent retired | Status |
 |---|---|---|---|---|---|
-| 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run VALIDATED (2026-07-05, in-cluster); prod/GKE cutover STILL GATED on user** |
+| 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run VALIDATED (2026-07-05, in-cluster); [prod cutover runbook](Runbook-Prod-Cutover-EventLog) drafted 2026-07-06 — awaiting user go; prod/GKE cutover STILL GATED on user** |
 | 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run VALIDATED (2026-07-05, in-cluster); prod/GKE cutover STILL GATED on user** |
 | 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run VALIDATED (2026-07-06, in-cluster); prod/GKE cutover STILL GATED on user** |
 | 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run VALIDATED (2026-07-06, in-cluster); prod/GKE cutover STILL GATED on user** |
@@ -1057,6 +1057,19 @@ Lever 1 is the operational rollback used during a cutover window; lever 2 is the
 belt-and-suspenders structural revert. Event authorship is never affected by
 either — the gateway/server stay the gatekeeper of what is appended; only the
 serving engine underneath changes.
+
+##### Tier-1 prod cutover runbook (drafted 2026-07-06 — awaiting user go)
+
+The staged prod/GKE cutover procedure is drafted at
+[Runbook — Prod Cutover: Event-Log Tier](Runbook-Prod-Cutover-EventLog):
+Stage A (deploy worker `v5.66.0` flags-off, behavior-neutral) → Stage B
+(`shadow` in prod: dual-write + parity, incumbent still authoritative) → Stage C
+(`primary` flip). **Nothing has been executed** — it is a reviewable plan the
+user approves per stage. It flags one hard blocker for Stage C: the shipped
+`local_reference` backend is a pod-local JSONL file, which is safe for `shadow`
+but not durable/shared enough to be the authoritative store under `primary`
+without a PVC-backed/shared substrate + single-writer topology. Stages A–B are
+executable now; Stage C is gated on that durability decision.
 
 #### Tier 2 (projection / read-model) — primary-serve implemented + merged (2026-07-05)
 
