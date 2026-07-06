@@ -965,13 +965,13 @@ The five cutovers, each independent:
 | 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED; prod/GKE cutover STILL GATED on user** |
 | 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED (combined tier 3-5); prod/GKE cutover STILL GATED on user** |
 | 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED (combined tier 3-5); prod/GKE cutover STILL GATED on user** |
-| 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
+| 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant | **primary-serve IMPLEMENTED + MERGED (2026-07-06); kind dual-run BATCHED (combined tier 3-5); prod/GKE cutover STILL GATED on user** |
 
-Tiers 4–5 stay recognised but **inert today** (compile-time
-`PRIMARY_SERVE_ACTIVATED = false` per tier) — activating each is the Phase-9
-work, not a config flip. Tiers 1 (event log), 2 (projection), and 3 (KV / state)
-are activated (reversible). Every tier stays driver-selectable back to its
-incumbent (Phase 10) so a cutover is reversible.
+**All five per-tier primary cutovers are now IMPLEMENTED + MERGED** (each
+activated + reversible). Every tier stays driver-selectable back to its incumbent
+(Phase 10) so a cutover is reversible. What remains for Phase 9 is the combined
+tier 3-5 in-kind dual-run (tiers 1–2 already kind-validated) and the prod/GKE
+cutover — **still gated on the user, per tier**.
 
 #### Tier 1 (event log) — primary-serve implemented + merged (2026-07-05)
 
@@ -1265,6 +1265,82 @@ artifact** (content-derivable from the WAL), not an event — this tier never
 authors the event log; the cutover changes only which engine serves the platform
 object bytes, never the event log (the source of truth). Platform object tier
 only (state shards + result tier) — business object buckets never flow through it.
+
+#### Tier 5 (vector) — primary-serve implemented + merged (2026-07-06)
+
+The **fifth and final** per-tier primary cutover — serving NoETL's internal
+platform **vector tier from EHDB in place of the internal Qdrant retrieval path**
+(the platform RAG / catalog embeddings reached in-process via the Phase-E
+retrieval path) — is **built and merged**, activated behind
+`NOETL_EHDB_VECTOR=primary`, **reversible**, and dual-run-verified. It mirrors the
+tier-1 event-log, tier-2 projection, tier-3 KV, and tier-4 object patterns
+exactly. **With this tier all five Phase-9 primary-serve activations are
+implemented.** The prod/GKE cutover remains a **separate later step gated on the
+user** — nothing in prod changed. Business (tenant/domain) vector collections stay
+external, reached by playbook connectors — they never flow through this tier.
+
+- **ehdb** — [#251](https://github.com/noetl/ehdb/pull/251) (merged `0f47fe3`):
+  `ehdb-reference::vector` gains `exercise_primary_serve` + `VectorPrimaryInput` +
+  `VectorPrimaryServeReport::served_by_ehdb()` — one authoritative cycle through
+  every serving leg (upsert → served cosine top-k query → tombstone delete →
+  fresh-driver replay) that asserts the Qdrant retrieval semantics are preserved
+  (bounded cosine top-k ranking, tombstone delete, replay-is-truth) and dual-run
+  parity-checks each served query — **id-set + rank-order + score-monotonicity**
+  (`compare_vector_parity`) — against a Qdrant mirror ranked in lockstep with the
+  identical cosine scoring (an independent computation, not a copy of the engine's
+  output, so the parity is exact). CLI verb `vector-primary-serve`.
+- **worker** — [#165](https://github.com/noetl/worker/pull/165) (merged
+  `681782c`, released `v5.65.0` `ceedbba`): `src/ehdb/vector.rs` flips
+  `PRIMARY_SERVE_ACTIVATED` `false → true`; `primary` mode now serves the
+  retrieval op authoritatively (outcome `served_primary`, or `primary_divergence`
+  on dual-run divergence). `serve_primary_cycle` drives the full authoritative
+  cycle and then **demonstrates reversibility** (flip back to `shadow`, mirror one
+  more point over the same index, confirm the collection serves the whole live
+  set). `ehdb-selfcheck vector-primary-serve` verb emits the served-by-EHDB proof +
+  reversibility + secret-free metrics; off/disabled stays a byte-identical no-op.
+
+Local proof (same `ehdb-selfcheck` binary the worker image ships; debug host
+build, logic identical to release): `off ⇒` byte-identical no-op (`ehdb:disabled`
++ `metrics_empty:true`, exit 0); `primary ⇒` `outcome:served_primary` +
+`served_by_ehdb:true` + `reversible:true` + `dual_run_holds:true` (3 served-query
+parities, `ids_ok`/`order_ok`/`monotonic_ok`, `divergence:null`) +
+`upsert_ok`/`query_ok`/`delete_ok`/`replay_matches` all true +
+`candidates_after_revert:3` (Qdrant retrieval path restored whole on flip-back to
+`shadow`, zero data loss) + secret-free `noetl_ehdb_vector_*` metrics (exit 0);
+control-plane role `server ⇒` `guard_refused` (exit 4); over-limit dimensionality
+`⇒` `rejected` (exit 3).
+
+**Kind dual-run: BATCHED — combined tier 3-5 run to follow.** Tiers 3–5 (KV,
+object, vector) were activated as sequential merged releases; a single worker
+image build validates the three releases in-cluster in one batched dual-run
+session (mirroring the tier-1/2 in-cluster procedure on node
+`noetl-control-plane`, context `kind-noetl`, not GKE). No worker image was built
+for tier 5. **prod/GKE cutover stays GATED on the user** — nothing in prod
+changed.
+
+##### Tier-5 rollback procedure (vector)
+
+Two independent levers restore the internal Qdrant retrieval path with zero data
+loss:
+
+1. **Runtime flag (operational, instant, no redeploy).** Set
+   `NOETL_EHDB_VECTOR=shadow` (or `off`) on the worker/system pool. The internal
+   Qdrant retrieval path is the authoritative vector tier again immediately. Zero
+   data loss: the primary path only ever *appends* to the derived EHDB `KeepAll`
+   vector index and never mutates or deletes anything Qdrant owns, so Qdrant is
+   exactly as it was and the EHDB index stays whole on disk for a later re-enable.
+2. **Compile-time kill switch (structural).** Set `PRIMARY_SERVE_ACTIVATED = false`
+   in `src/ehdb/vector.rs` and redeploy — `primary` then degrades to
+   `primary_unavailable` regardless of config, making serving structurally
+   unreachable.
+
+Lever 1 is the operational rollback used during a cutover window; lever 2 is the
+belt-and-suspenders structural revert. A vector point is a **derived platform
+index entry** (content-derivable from the platform RAG source), not an event —
+this tier never authors the event log; the cutover changes only which engine
+serves platform retrieval, never the event log (the source of truth). Platform
+vectors only (RAG / catalog embeddings) — business vector collections never flow
+through it.
 
 Acceptance:
 

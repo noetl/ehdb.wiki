@@ -1,5 +1,48 @@
 # Sessions Log
 
+## 2026-07-06: Phase 9 tier 5 (vector) — primary-serve IMPLEMENTED + MERGED (ALL FIVE TIERS DONE)
+
+The **fifth and final** per-tier primary cutover — serving NoETL's internal
+platform **vector tier from EHDB in place of the internal Qdrant retrieval path**
+(the platform RAG / catalog embeddings reached in-process via the Phase-E
+retrieval path) — is built and merged, activated behind
+`NOETL_EHDB_VECTOR=primary`, reversible, and dual-run-verified. Mirrors the
+tier-1 event-log, tier-2 projection, tier-3 KV, and tier-4 object patterns
+exactly. **With this tier, all five Phase-9 primary-serve activations are
+implemented.** **LOCAL only — no prod/GKE cutover; that stays gated on the user,
+per tier.** No `repos/noetl` or `repos/server` changes (Codex-active).
+
+- **ehdb** — [#251](https://github.com/noetl/ehdb/pull/251) (merged `0f47fe3`):
+  `ehdb-reference::vector` gains `exercise_primary_serve` + `VectorPrimaryInput` +
+  `VectorPrimaryServeReport::served_by_ehdb()` — one authoritative cycle through
+  upsert → served cosine top-k query → tombstone delete → fresh-driver replay,
+  preserving the Qdrant retrieval semantics and dual-run parity-checking each
+  served query (id-set + rank-order + score-monotonicity) against a Qdrant mirror
+  ranked in lockstep via `compare_vector_parity`. CLI verb `vector-primary-serve`.
+  155 crate tests green; clippy `-D warnings` + fmt clean.
+- **worker** — [#165](https://github.com/noetl/worker/pull/165) (merged
+  `681782c`, released `v5.65.0` `ceedbba`): `src/ehdb/vector.rs` flips
+  `PRIMARY_SERVE_ACTIVATED` `false → true`; `mirror_upsert` serves authoritatively
+  under `primary` (`served_primary` / `primary_divergence`); new
+  `serve_primary_cycle` runs the cycle + demonstrates reversibility (flip back to
+  `shadow`, mirror one more point, confirm the whole live set serves).
+  `ehdb-selfcheck vector-primary-serve` verb proves served-by-EHDB + reversibility
+  + secret-free metrics. Pins `ehdb-reference` to `0f47fe3`.
+
+**Local proof** (`ehdb-selfcheck`, debug host): `off ⇒` no-op + empty metrics
+(exit 0); `primary ⇒` `served_by_ehdb:true` + `reversible:true` +
+`candidates_after_revert:3` + `dual_run_holds:true` (3 parities all hold) +
+secret-free `noetl_ehdb_vector_*` (exit 0); control-plane `server ⇒`
+`guard_refused` (exit 4); `shadow ⇒` `primary_unavailable` (exit 4); over-limit
+dims `⇒` `rejected` (exit 3).
+
+**Kind dual-run: BATCHED — combined tier 3-5 run to follow.** No worker image
+built this session. Reversible with two levers (runtime
+`NOETL_EHDB_VECTOR=primary→shadow/off` restores Qdrant instantly, zero data loss;
+compile-time `PRIMARY_SERVE_ACTIVATED=false` is the structural kill switch).
+Remaining Phase-9 work = the combined tier 3-5 in-kind dual-run (tiers 1–2 already
+kind-validated), then Phase 9 is code-complete — prod/GKE cutover gated on user.
+
 ## 2026-07-05: Phase 9 tier 4 (object / blob) — primary-serve IMPLEMENTED + MERGED
 
 The fourth per-tier primary cutover — serving NoETL's internal platform
