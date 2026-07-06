@@ -904,14 +904,17 @@ Phase-10 tunable surface; the **primary read-serving cutover off Postgres**
 
 ### Phase 8: KV/State + Object/Blob + Vector Engines
 
-Status: **in progress** — design (all three engines) + two slices merged:
-the [KV/state engine slice](Design-KV-Object-Vector-Engines-Phase-8)
+Status: **in progress — all three engine slices now shadow-complete**
+(2026-07-05): the [KV/state engine slice](Design-KV-Object-Vector-Engines-Phase-8)
 ([ehdb#244](https://github.com/noetl/ehdb/pull/244), worker KV shadow
-[worker#158](https://github.com/noetl/worker/pull/158)) and the **object/blob
-engine slice** ([ehdb#245](https://github.com/noetl/ehdb/pull/245), worker object
-shadow [worker#159](https://github.com/noetl/worker/pull/159), v5.59.0), both
-disabled-by-default worker shadows; **the vector slice remains**; no tier cut over
-to primary (that is Phase 9). Design note:
+[worker#158](https://github.com/noetl/worker/pull/158)), the **object/blob engine
+slice** ([ehdb#245](https://github.com/noetl/ehdb/pull/245), worker object shadow
+[worker#159](https://github.com/noetl/worker/pull/159), v5.59.0), and the
+**vector engine slice** ([ehdb#246](https://github.com/noetl/ehdb/pull/246), worker
+vector shadow [worker#160](https://github.com/noetl/worker/pull/160), v5.60.0) — all
+three disabled-by-default worker shadows. **Phase 8 stays in progress even though
+every engine is built + shadow-complete: no tier is cut over to primary — per-tier
+primary cutover is the separately-gated Phase 9 step.** Design note:
 [KV/State + Object/Blob + Vector Engines (Phase 8)](Design-KV-Object-Vector-Engines-Phase-8).
 
 EHDB takes over NoETL's **internal** platform tiers currently on **NATS
@@ -927,16 +930,45 @@ Acceptance:
     presence/value/TTL).
   - ✅ Object/blob engine + disabled-by-default worker shadow (content-addressed;
     parity digest/length/retrievability) for state-shards + result-tier.
-  - ⏳ **Vector engine remains** (the last Phase-8 slice).
+  - ✅ Vector engine + disabled-by-default worker shadow (bounded cosine top-k;
+    parity id-set/rank-order/score-monotonicity) over the platform RAG
+    collections — the last Phase-8 engine slice, formalizing the in-process
+    Phase-E retrieval path behind a `VectorDriver`.
 - The platform-only boundary holds — no business-connector target moves.
 - Per-tier rollback documented; kind-validated.
 
+> **Phase 8 → Phase 9 boundary.** All three engines are shadow-complete, but the
+> box below stays **unchecked** — a shadow proves parity, it does not serve reads.
+> Flipping any tier to primary (serving reads from EHDB, retiring the incumbent
+> for that tier) is a **Phase 9** step, gated and per-tier. See Phase 9 for the
+> five per-tier cutovers this unlocks.
+
 ### Phase 9: External-Dependency Retirement (Kubernetes-only)
 
-With Phases 6–8 landed, the NoETL platform runs **self-sufficient on
-Kubernetes** — no external NATS/JetStream, Postgres, Qdrant, or object
-store required for platform functionality. Only the k8s runtime remains
-a hard dependency.
+With Phases 6–8 landed (every platform-tier engine built + shadow-verified),
+the NoETL platform runs **self-sufficient on Kubernetes** — no external
+NATS/JetStream, Postgres, Qdrant, or object store required for platform
+functionality. Only the k8s runtime remains a hard dependency.
+
+**Phase 9 = per-tier primary cutover.** Phase 8 left every tier in `shadow`
+(dual-write + parity, incumbent still authoritative). Phase 9 flips each tier
+to `primary` (EHDB serves reads, the incumbent is retired for that tier) as a
+**separately-gated step per tier** — dual-run verify against the shadow parity
+history, a documented per-tier rollback, kind-validated before any GKE rollout.
+The five cutovers, each independent:
+
+| # | Tier | Shadow flag (Phase 8, `off`→`shadow`) | Phase-9 cutover (`shadow`→`primary`) | Incumbent retired |
+|---|---|---|---|---|
+| 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` |
+| 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer |
+| 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV |
+| 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) |
+| 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant |
+
+Each row's `primary` mode is recognised but **inert today** (compile-time
+`PRIMARY_SERVE_ACTIVATED = false` per tier) — activating it is the Phase-9 work,
+not a config flip. The tier stays driver-selectable back to its incumbent
+(Phase 10) so a cutover is reversible.
 
 Acceptance:
 

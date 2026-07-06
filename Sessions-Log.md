@@ -1,5 +1,65 @@
 # Sessions Log
 
+## 2026-07-05: Phase 8 vector engine slice landed — Phase 8 shadow-complete (all three engines)
+
+Third and final Phase-8 engine slice (Roadmap Phase 8,
+[#241](https://github.com/noetl/ehdb/issues/241)): EHDB's **vector engine** —
+the durable vector engine underneath NoETL's internal **platform vector** tier
+(RAG / catalog embeddings), formalizing the already-in-process Phase-E retrieval
+path behind a first-class `VectorDriver`. Design note:
+[KV/State + Object/Blob + Vector Engines (Phase 8)](Design-KV-Object-Vector-Engines-Phase-8).
+**With this slice, all three Phase-8 engines (KV + object + vector) are
+shadow-complete. No tier is cut over to primary — per-tier primary cutover is the
+separately-gated Phase 9 step, so Phase 8 stays in progress overall.**
+
+- **ehdb** — PR [#246](https://github.com/noetl/ehdb/pull/246) (merged `f6c5a6f`).
+  New `ehdb-reference::vector`: the `VectorDriver` trait (`upsert` / `query` (top-k)
+  / `delete`) and `LocalReferenceVectorDriver` over one canonical
+  `noetl_vector_index` stream (per-point subject
+  `noetl.vec.<hex(collection)>.<hex(point_id)>`, `KeepAll` retention → replay-is-truth).
+  Query is a bounded cosine top-k filtered to the query's model + dimensionality,
+  ranked descending with a deterministic point-id tie-break — the same scoring shape
+  as `ehdb_retrieval::InMemoryRetrievalCatalog::search_similar` (the Phase-E path).
+  Bounded + secret-free (`MAX_VECTOR_DIMENSIONS` 4096, `MAX_VECTOR_QUERY_TOP_K` 64,
+  `MAX_VECTOR_PAYLOAD_BYTES` 16 KiB; over-cap → rejected, empty/non-finite/zero →
+  invalid). `compare_vector_parity` = pure id-set + rank-order + score-monotonicity
+  parity (tolerance for cross-engine float slack). 17 vector engine tests; clippy
+  -D warnings + fmt.
+- **worker** — PR [#160](https://github.com/noetl/worker/pull/160) (merged `c7b8872`,
+  v5.60.0 `0f57625`). `src/ehdb/vector.rs` shadow behind
+  `NOETL_EHDB_VECTOR=off|shadow|primary` (default `off`): `shadow` dual-writes one
+  platform vector into the EHDB engine alongside the authoritative Qdrant path, then
+  reads back a self-retrieval top-k query and compares id-set/rank-order/monotonicity
+  parity **without serving reads or touching the authoritative Qdrant retrieval path**;
+  `primary` recognised but inert (compile-time `PRIMARY_SERVE_ACTIVATED = false`).
+  Secret-free `noetl_ehdb_vector_*` metrics; control-plane guard; structural
+  no-NoETL-event-writer test. `ehdb-selfcheck` gains `mirror-vector` / `vector-suite`.
+  Pins `ehdb-reference` to the merged #246 rev `f6c5a6f`. 14 unit tests; clippy
+  -D warnings + fmt.
+- **Boundary preserved:** the vector engine indexes derived platform embeddings — it
+  never authors an event; platform-only (business vector collections stay external on
+  their own Qdrant); bounded; secret-free; loose coupling (driver-selectable back to
+  Qdrant, Phase 10).
+- **Validation:** engine side — 17 vector engine tests + clippy/fmt clean. Worker side
+  — 14 `ehdb::vector` + 2 `ehdb::metrics` tests pass, clippy `-D warnings` + fmt clean,
+  and the built `ehdb-selfcheck` binary proves: `off` → byte-identical no-op + empty
+  metrics (exit 0); `shadow vector-suite` → 4/4 engine steps
+  (upsert/query-parity/top-k-truncate/delete) + secret-free
+  `noetl_ehdb_vector_*` metrics (exit 0); `shadow mirror-vector` → `mirrored`, top-k
+  parity holds (exit 0); **control-plane** (server) role → `guard_refused` (exit 4);
+  **primary** → `primary_unavailable`, inert (exit 4); over-limit dimensionality →
+  `rejected` (exit 3); zero vector → `invalid` (exit 4). In-container kind run
+  **deferred — env build eviction** (the worker-rust image is a ~110-min cold build;
+  same standing-evidence pattern as Phase 6/7/E). No GKE. repos/noetl + repos/server
+  untouched (Codex-active).
+- **Phase 8 → Phase 9 handoff:** Phase 8 is now engine-complete across all five
+  platform tiers (event-log, projection, KV, object, vector — the latter three from
+  Phase 8, the first two from Phases 6–7), each in disabled-by-default shadow. Phase 9
+  is the five independent per-tier **primary cutovers** (`shadow`→`primary`, EHDB
+  serves reads, incumbent retired for that tier), each gated + dual-run verified +
+  rollback-documented + kind-before-GKE. See the Phase-9 per-tier table in
+  [Roadmap](Roadmap).
+
 ## 2026-07-05: Phase 7 started — projection / read-model engine + driver interface + disabled-by-default shadow
 
 Second implementation slice of the completion program (Roadmap Phase 7,
