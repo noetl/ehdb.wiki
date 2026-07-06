@@ -1,5 +1,48 @@
 # Sessions Log
 
+## 2026-07-05: Phase 9 tier 3 (KV / state) — primary-serve IMPLEMENTED + MERGED
+
+The third per-tier primary cutover — serving NoETL's internal platform
+**KV/state tier from EHDB in place of the internal NATS-KV bucket** — is built
+and merged, activated behind `NOETL_EHDB_KV=primary`, reversible, and
+dual-run-verified. Mirrors the tier-1 event-log and tier-2 projection patterns
+exactly. **LOCAL only — no prod/GKE cutover; that stays gated on the user.** No
+`repos/noetl` or `repos/server` changes (Codex-active).
+
+- **ehdb** — [#249](https://github.com/noetl/ehdb/pull/249) (merged `73b1446`):
+  `ehdb-reference::kv` gains `exercise_primary_serve` + `KvPrimaryInput` +
+  `KvPrimaryServeReport::served_by_ehdb()` — one authoritative cycle through
+  put → per-key served get → bucket scan → optimistic CAS (versioned swap +
+  create-only conflict) → tombstone delete → absolute-TTL lease → fresh-driver
+  replay, preserving the NATS-KV semantics and dual-run parity-checking each
+  served read against a NATS-KV mirror via `compare_kv_parity`. CLI verb
+  `kv-primary-serve`.
+- **worker** — [#163](https://github.com/noetl/worker/pull/163) (merged
+  `ba9f829`, released `v5.63.0` `a7925e0`): `src/ehdb/kv.rs` flips
+  `PRIMARY_SERVE_ACTIVATED` `false → true`; `primary` serves the KV op
+  authoritatively (`served_primary` / `primary_divergence`); `serve_primary_cycle`
+  drives the cycle + demonstrates reversibility (flip back to `shadow`, mirror
+  one more key over the same store, confirm the whole live set serves).
+  `ehdb-selfcheck kv-primary-serve` verb.
+- **Local proof** (`ehdb-selfcheck kv-primary-serve`, host debug build): `off ⇒`
+  `ehdb:disabled` + `metrics_empty:true` (exit 0); `primary ⇒`
+  `outcome:served_primary` + `served_by_ehdb:true` + `reversible:true` +
+  `dual_run_holds:true` (5 served-read parities, `present_ok`/`value_ok`/`ttl_ok`,
+  `divergence:null`) + `put_ok`/`get_ok`/`scan_ok`/`cas_ok`/`delete_ok`/`ttl_ok`/
+  `replay_matches` all true + `keys_after_revert:3` (NATS-KV path restored whole
+  on flip-back, zero data loss) + secret-free `noetl_ehdb_kv_*` metrics (exit 0);
+  `server` role `⇒` `guard_refused` (exit 4).
+- **Kind dual-run: BATCHED** — combined tier 3-5 in-cluster run to follow (one
+  worker image build validates the three sequential releases). **No worker image
+  built this session.**
+- **Rollback** (two levers, zero data loss): runtime `NOETL_EHDB_KV=primary →
+  shadow/off` restores NATS-KV instantly; compile-time
+  `PRIMARY_SERVE_ACTIVATED = false` in `src/ehdb/kv.rs` is the structural kill
+  switch. Documented in Roadmap → Phase 9 → Tier-3 rollback procedure.
+
+Remaining after this: object + vector (2 tiers) + the combined tier 3-5
+in-cluster kind dual-run.
+
 ## 2026-07-05: Phase 9 tiers 1 & 2 — in-cluster kind dual-run VALIDATED
 
 The deferred in-cluster proof for both Phase 9 primary cutovers — event-log

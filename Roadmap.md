@@ -963,15 +963,15 @@ The five cutovers, each independent:
 |---|---|---|---|---|---|
 | 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run PENDING; prod/GKE cutover STILL GATED on user** |
 | 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED; prod/GKE cutover STILL GATED on user** |
-| 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
+| 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED (combined tier 3-5); prod/GKE cutover STILL GATED on user** |
 | 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
 | 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
 
-Tiers 3–5 stay recognised but **inert today** (compile-time
+Tiers 4–5 stay recognised but **inert today** (compile-time
 `PRIMARY_SERVE_ACTIVATED = false` per tier) — activating each is the Phase-9
-work, not a config flip. Tiers 1 (event log) and 2 (projection) are activated
-(reversible). Every tier stays driver-selectable back to its incumbent (Phase
-10) so a cutover is reversible.
+work, not a config flip. Tiers 1 (event log), 2 (projection), and 3 (KV / state)
+are activated (reversible). Every tier stays driver-selectable back to its
+incumbent (Phase 10) so a cutover is reversible.
 
 #### Tier 1 (event log) — primary-serve implemented + merged (2026-07-05)
 
@@ -1116,6 +1116,77 @@ belt-and-suspenders structural revert. A projection is a **derived read-model**
 built by consuming the append-only event log — it never authors an event; the
 cutover changes only which engine serves the read-models, never the event log
 (the source of truth).
+
+#### Tier 3 (KV / state) — primary-serve implemented + merged (2026-07-05)
+
+The third per-tier primary cutover — serving NoETL's internal platform
+**KV/state tier from EHDB in place of the internal NATS-KV bucket** (the worker's
+`noetl_subscription_circuit` breaker store today, the #115 program-scale
+coherence keys as they move off NATS-KV) — is **built and merged**, activated
+behind `NOETL_EHDB_KV=primary`, **reversible**, and dual-run-verified. It mirrors
+the tier-1 event-log and tier-2 projection patterns exactly. The prod/GKE cutover
+remains a **separate later step gated on the user** — nothing in prod changed.
+Business (tenant/domain) KV stays external, reached by playbook connectors — it
+never flows through this tier.
+
+- **ehdb** — [#249](https://github.com/noetl/ehdb/pull/249) (merged `73b1446`):
+  `ehdb-reference::kv` gains `exercise_primary_serve` + `KvPrimaryInput` +
+  `KvPrimaryServeReport::served_by_ehdb()` — one authoritative cycle through
+  every serving leg (put → per-key served get → bucket scan → optimistic CAS
+  (versioned swap + create-only conflict) → tombstone delete → absolute-TTL lease
+  → fresh-driver replay) that asserts the NATS-KV semantics are preserved
+  (last-writer-wins get, bucket scan, optimistic CAS, tombstone delete, absolute
+  TTL, replay-is-truth) and dual-run parity-checks each served read against a
+  NATS-KV mirror applied in lockstep via `compare_kv_parity`. CLI verb
+  `kv-primary-serve`.
+- **worker** — [#163](https://github.com/noetl/worker/pull/163) (merged
+  `ba9f829`, released `v5.63.0` `a7925e0`): `src/ehdb/kv.rs` flips
+  `PRIMARY_SERVE_ACTIVATED` `false → true`; `primary` mode now serves the KV op
+  authoritatively (outcome `served_primary`, or `primary_divergence` on dual-run
+  divergence). `serve_primary_cycle` drives the full authoritative cycle and then
+  **demonstrates reversibility** (flip back to `shadow`, mirror one more key over
+  the same store, confirm the store serves the whole live set). `ehdb-selfcheck
+  kv-primary-serve` verb emits the served-by-EHDB proof + reversibility +
+  secret-free metrics; off/disabled stays a byte-identical no-op.
+
+Local proof (same `ehdb-selfcheck` binary the worker image ships; debug host
+build, logic identical to release): `off ⇒` byte-identical no-op (`ehdb:disabled`
++ `metrics_empty:true`, exit 0); `primary ⇒` `outcome:served_primary` +
+`served_by_ehdb:true` + `reversible:true` + `dual_run_holds:true` (5 served-read
+parities, `present_ok`/`value_ok`/`ttl_ok`, `divergence:null`) +
+`put_ok`/`get_ok`/`scan_ok`/`cas_ok`/`delete_ok`/`ttl_ok`/`replay_matches` all
+true + `keys_after_revert:3` (NATS-KV path restored whole on flip-back to
+`shadow`, zero data loss) + secret-free `noetl_ehdb_kv_*` metrics (exit 0);
+control-plane role `server ⇒` `guard_refused` (exit 4).
+
+**Kind dual-run: BATCHED — combined tier 3-5 run to follow.** Tiers 3–5 (KV,
+object, vector) are being activated as review-only/merged releases; a single
+worker image build validates the three sequential releases in-cluster in one
+batched dual-run session (mirroring the tier-1/2 in-cluster procedure on node
+`noetl-control-plane`, context `kind-noetl`, not GKE). No worker image was built
+for tier 3. **prod/GKE cutover stays GATED on the user** — nothing in prod
+changed.
+
+##### Tier-3 rollback procedure (KV / state)
+
+Two independent levers restore the internal NATS-KV path with zero data loss:
+
+1. **Runtime flag (operational, instant, no redeploy).** Set `NOETL_EHDB_KV=shadow`
+   (or `off`) on the worker/system pool. The internal NATS-KV bucket is the
+   authoritative KV tier again immediately. Zero data loss: the primary path only
+   ever *appends* to the derived EHDB `KeepAll` KV stream and never mutates or
+   deletes anything NATS-KV owns, so the NATS-KV bucket is exactly as it was and
+   the EHDB store stays whole on disk for a later re-enable.
+2. **Compile-time kill switch (structural).** Set `PRIMARY_SERVE_ACTIVATED = false`
+   in `src/ehdb/kv.rs` and redeploy — `primary` then degrades to
+   `primary_unavailable` regardless of config, making serving structurally
+   unreachable.
+
+Lever 1 is the operational rollback used during a cutover window; lever 2 is the
+belt-and-suspenders structural revert. A KV entry is **derived platform state**,
+not an event — this tier never authors the event log; the cutover changes only
+which engine serves the platform KV state, never the event log (the source of
+truth). Platform KV only — business KV never flows through it.
 
 Acceptance:
 
