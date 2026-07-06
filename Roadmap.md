@@ -964,7 +964,7 @@ The five cutovers, each independent:
 | 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run PENDING; prod/GKE cutover STILL GATED on user** |
 | 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED; prod/GKE cutover STILL GATED on user** |
 | 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED (combined tier 3-5); prod/GKE cutover STILL GATED on user** |
-| 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
+| 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED (combined tier 3-5); prod/GKE cutover STILL GATED on user** |
 | 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
 
 Tiers 4–5 stay recognised but **inert today** (compile-time
@@ -1187,6 +1187,84 @@ belt-and-suspenders structural revert. A KV entry is **derived platform state**,
 not an event — this tier never authors the event log; the cutover changes only
 which engine serves the platform KV state, never the event log (the source of
 truth). Platform KV only — business KV never flows through it.
+
+#### Tier 4 (object / blob) — primary-serve implemented + merged (2026-07-05)
+
+The fourth per-tier primary cutover — serving NoETL's internal platform
+**object/blob tier from EHDB in place of the internal external object store**
+(the **state shards** `#166`, `state_materializer`/`state_reader`, and the
+**result tier** `#104`, `result_materializer`/`result_resolver`, both reached
+today through the server's `/api/internal/objects/{key}` API) — is **built and
+merged**, activated behind `NOETL_EHDB_OBJECT=primary`, **reversible**, and
+dual-run-verified. It mirrors the tier-1 event-log, tier-2 projection, and
+tier-3 KV patterns exactly. The prod/GKE cutover remains a **separate later step
+gated on the user** — nothing in prod changed. Business (tenant/domain) object
+buckets stay external, reached by playbook connectors — they never flow through
+this tier.
+
+- **ehdb** — [#250](https://github.com/noetl/ehdb/pull/250) (merged `bb42b8d`):
+  `ehdb-reference::object` gains `exercise_primary_serve` + `ObjectPrimaryInput` +
+  `ObjectPrimaryServeReport::served_by_ehdb()` — one authoritative cycle through
+  every serving leg (put → per-key digest-verified served get → prefix list →
+  in-cluster locate → tombstone delete → fresh-driver replay) that asserts the
+  external-store semantics are preserved (content-addressed put, digest-verified
+  get, prefix list, in-cluster locate, tombstone delete, replay-is-truth) and
+  dual-run **digest-parity**-checks each served read against an external-store
+  mirror applied in lockstep via `compare_object_parity` (the mirror digest is the
+  independent SHA-256 of the same bytes, so the parity is exact). CLI verb
+  `object-primary-serve`.
+- **worker** — [#164](https://github.com/noetl/worker/pull/164) (merged
+  `a100adf`, released `v5.64.0` `369e4c1`): `src/ehdb/object.rs` flips
+  `PRIMARY_SERVE_ACTIVATED` `false → true`; `primary` mode now serves the object
+  op authoritatively (outcome `served_primary`, or `primary_divergence` on
+  dual-run divergence). `serve_primary_cycle` drives the full authoritative cycle
+  and then **demonstrates reversibility** (flip back to `shadow`, mirror one more
+  object over the same store, confirm the store serves the whole live set).
+  `ehdb-selfcheck object-primary-serve` verb emits the served-by-EHDB proof +
+  reversibility + secret-free metrics; off/disabled stays a byte-identical no-op.
+
+Local proof (same `ehdb-selfcheck` binary the worker image ships; debug host
+build, logic identical to release): `off ⇒` byte-identical no-op (`ehdb:disabled`
++ `metrics_empty:true`, exit 0); `primary ⇒` `outcome:served_primary` +
+`served_by_ehdb:true` + `reversible:true` + `dual_run_holds:true` (4 served-read
+digest parities, `present_ok`/`digest_ok`/`length_ok`/`retrievable_ok`,
+`divergence:null`) +
+`put_ok`/`get_ok`/`list_ok`/`locate_ok`/`delete_ok`/`replay_matches` all true +
+`keys_after_revert:3` (external-store path restored whole on flip-back to
+`shadow`, zero data loss) + secret-free `noetl_ehdb_object_*` metrics (exit 0);
+control-plane role `server ⇒` `guard_refused` (exit 4).
+
+**Kind dual-run: BATCHED — combined tier 3-5 run to follow.** Tiers 3–5 (KV,
+object, vector) are being activated as merged releases; a single worker image
+build validates the three sequential releases in-cluster in one batched dual-run
+session (mirroring the tier-1/2 in-cluster procedure on node
+`noetl-control-plane`, context `kind-noetl`, not GKE). No worker image was built
+for tier 4. **prod/GKE cutover stays GATED on the user** — nothing in prod
+changed.
+
+##### Tier-4 rollback procedure (object / blob)
+
+Two independent levers restore the internal external object store path with zero
+data loss:
+
+1. **Runtime flag (operational, instant, no redeploy).** Set
+   `NOETL_EHDB_OBJECT=shadow` (or `off`) on the worker/system pool. The internal
+   external object store is the authoritative object tier again immediately. Zero
+   data loss: the primary path only ever *appends* to the derived EHDB `KeepAll`
+   object registry + content-addressed blob store and never mutates or deletes
+   anything the external store owns, so the external store is exactly as it was
+   and the EHDB store stays whole on disk for a later re-enable.
+2. **Compile-time kill switch (structural).** Set `PRIMARY_SERVE_ACTIVATED = false`
+   in `src/ehdb/object.rs` and redeploy — `primary` then degrades to
+   `primary_unavailable` regardless of config, making serving structurally
+   unreachable.
+
+Lever 1 is the operational rollback used during a cutover window; lever 2 is the
+belt-and-suspenders structural revert. An object is a **derived platform
+artifact** (content-derivable from the WAL), not an event — this tier never
+authors the event log; the cutover changes only which engine serves the platform
+object bytes, never the event log (the source of truth). Platform object tier
+only (state shards + result tier) — business object buckets never flow through it.
 
 Acceptance:
 

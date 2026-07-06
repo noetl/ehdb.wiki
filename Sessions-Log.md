@@ -1,5 +1,48 @@
 # Sessions Log
 
+## 2026-07-05: Phase 9 tier 4 (object / blob) — primary-serve IMPLEMENTED + MERGED
+
+The fourth per-tier primary cutover — serving NoETL's internal platform
+**object/blob tier from EHDB in place of the internal external object store**
+(the state shards `#166` + result tier `#104` reached through the server's
+`/api/internal/objects/{key}` API) — is built and merged, activated behind
+`NOETL_EHDB_OBJECT=primary`, reversible, and dual-run-verified. Mirrors the
+tier-1 event-log, tier-2 projection, and tier-3 KV patterns exactly. **LOCAL
+only — no prod/GKE cutover; that stays gated on the user.** No `repos/noetl` or
+`repos/server` changes (Codex-active).
+
+- **ehdb** — [#250](https://github.com/noetl/ehdb/pull/250) (merged `bb42b8d`):
+  `ehdb-reference::object` gains `exercise_primary_serve` + `ObjectPrimaryInput` +
+  `ObjectPrimaryServeReport::served_by_ehdb()` — one authoritative cycle through
+  put → per-key digest-verified served get → prefix list → in-cluster locate →
+  tombstone delete → fresh-driver replay, preserving the external-store semantics
+  and dual-run digest-parity-checking each served read against an external-store
+  mirror via `compare_object_parity`. CLI verb `object-primary-serve`.
+- **worker** — [#164](https://github.com/noetl/worker/pull/164) (merged
+  `a100adf`, released `v5.64.0` `369e4c1`): `src/ehdb/object.rs` flips
+  `PRIMARY_SERVE_ACTIVATED` `false → true`; `primary` serves the object op
+  authoritatively (`served_primary` / `primary_divergence`); `serve_primary_cycle`
+  drives the cycle + demonstrates reversibility (flip back to `shadow`, mirror
+  one more object over the same store, confirm the whole live set serves).
+  `ehdb-selfcheck object-primary-serve` verb.
+
+Local `ehdb-selfcheck` proof: `off ⇒` byte-identical no-op (exit 0); `primary ⇒`
+`served_primary` + `served_by_ehdb:true` + `reversible:true` +
+`keys_after_revert:3` + secret-free `noetl_ehdb_object_*` metrics (exit 0);
+control-plane `server ⇒` `guard_refused` (exit 4).
+
+- **Kind dual-run: BATCHED** — combined tier 3-5 in-cluster run to follow (one
+  worker image build validates the three sequential releases). No worker image
+  built for tier 4. **prod/GKE cutover stays GATED on the user.**
+
+Reversibility: runtime `NOETL_EHDB_OBJECT=primary → shadow/off` restores the
+external object store instantly (zero data loss); compile-time
+`PRIMARY_SERVE_ACTIVATED = false` is the structural kill switch. Platform object
+tier only (state shards + result tier); never authors the event log.
+
+Remaining after this: vector (1 tier) + the combined tier 3-5 in-cluster
+dual-run.
+
 ## 2026-07-05: Phase 9 tier 3 (KV / state) — primary-serve IMPLEMENTED + MERGED
 
 The third per-tier primary cutover — serving NoETL's internal platform
