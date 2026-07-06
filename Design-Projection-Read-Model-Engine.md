@@ -1,13 +1,16 @@
 # Design: Projection / Read-Model Engine (Phase 7)
 
-Status: **design + engine slice merged ([ehdb#243](https://github.com/noetl/ehdb/pull/243),
-`e0f1c0f`); worker shadow wiring merged
-([worker#157](https://github.com/noetl/worker/pull/157), `eadc3a5`)**
-(2026-07-05). The engine slice is merged (`ehdb-reference::projection`); the
-worker dual-materializes it as a disabled-by-default shadow
-(`src/ehdb/projection.rs`, `NOETL_EHDB_PROJECTION=off|shadow|primary`, default
-`off`). **Cutover to serving reads from EHDB is NOT part of this phase** — it is
-a later, separately-gated step (Phase 9).
+Status: **Phase 7 shadow merged ([ehdb#243](https://github.com/noetl/ehdb/pull/243),
+`e0f1c0f`; [worker#157](https://github.com/noetl/worker/pull/157), `eadc3a5`);
+Phase 9 tier-2 PRIMARY-serve merged ([ehdb#248](https://github.com/noetl/ehdb/pull/248),
+`d08013c`; [worker#162](https://github.com/noetl/worker/pull/162),
+`a56583c`, released `v5.62.0` `36875e3`)** (2026-07-05). The worker dual-materializes
+the engine as a disabled-by-default shadow and now, under
+`NOETL_EHDB_PROJECTION=primary`, **serves the read-models authoritatively from
+EHDB** in place of the PostgreSQL materializer — reversible via two levers (see
+[Roadmap](Roadmap) Phase 9 tier 2). **The prod/GKE cutover is a separate later
+step gated on the user; nothing in prod changed** (`NOETL_EHDB_PROJECTION`
+defaults `off`, prod stays on the incumbent).
 
 Tracks: [noetl/ehdb#241](https://github.com/noetl/ehdb/issues/241)
 (completion program) ·
@@ -179,11 +182,17 @@ NOETL_EHDB_PROJECTION = off | shadow | primary        (default: off)
   and the EHDB read-models are compared against the incumbent's output.
   **Reads are never served from EHDB; the authoritative materializer is
   untouched.**
-- **primary** — recognised but **NOT activated** in this phase. Requesting it
-  is refused with a distinct outcome and the worker stays on the incumbent.
-  A compile-time `PRIMARY_SERVE_ACTIVATED = false` makes serving structurally
-  impossible for this build; flipping it is the later, separately-gated
-  cutover (Phase 9).
+- **primary** — **EHDB serves the read-models authoritatively** (Phase 9 tier
+  2): the read-model queries the control plane makes (`list_executions`,
+  per-execution `read_execution_state`, `read_event`) are served by the EHDB
+  engine in place of the PostgreSQL materializer, while the served read-models
+  are dual-run parity-checked against the incumbent (`served_primary`, or
+  `primary_divergence` on divergence). `PRIMARY_SERVE_ACTIVATED = true` so this
+  build *can* serve; whether it *does* is the runtime `NOETL_EHDB_PROJECTION`
+  choice, so the cutover is reversible without a redeploy (flip back to
+  `shadow`/`off` restores the materializer read path with zero data loss; setting
+  `PRIMARY_SERVE_ACTIVATED = false` is the structural kill switch). See
+  [Roadmap](Roadmap) Phase 9 tier 2 for the rollback procedure.
 
 ### Parity checks (`compare_projection_parity`)
 

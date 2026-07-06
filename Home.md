@@ -125,7 +125,8 @@ system reaches its self-hosting milestone.
   [worker#161](https://github.com/noetl/worker/pull/161) `v5.61.0`). Kind
   dual-run pending; **prod/GKE cutover still gated on the user.** See the
   [Roadmap Phase 9 tier-1 section](Roadmap#tier-1-event-log--primary-serve-implemented--merged-2026-07-05).
-- **Phase 7 (projection / read-model engine) — in progress.**
+- **Phase 7 (projection / read-model engine) — shadow complete; Phase 9 tier-2
+  primary merged.**
   `ehdb-reference` now exposes the projection engine behind the
   `ProjectionDriver` trait (`apply` / `read_execution_state` /
   `read_event` / `list_executions` / `checkpoint`), with
@@ -137,8 +138,16 @@ system reaches its self-hosting milestone.
   `compare_projection_parity` + the worker disabled-by-default shadow
   (`NOETL_EHDB_PROJECTION`, [worker#157](https://github.com/noetl/worker/pull/157)
   `eadc3a5`) prove the read-models track the materializer without serving reads.
-  **Read-cutover off Postgres stays a later gated step (Phase 9).** See
-  [Design: Projection / Read-Model Engine](Design-Projection-Read-Model-Engine).
+  **Phase 9 tier 2 — projection primary cutover implemented + merged
+  (2026-07-05).** Under `NOETL_EHDB_PROJECTION=primary` the engine now serves the
+  read-models authoritatively (`list_executions` / per-execution
+  `read_execution_state` / `read_event`), dual-run parity-checked against the
+  incumbent materializer and reversible
+  ([ehdb#248](https://github.com/noetl/ehdb/pull/248) `d08013c` +
+  [worker#162](https://github.com/noetl/worker/pull/162) `v5.62.0` `36875e3`).
+  Kind dual-run batched; **prod/GKE cutover still gated on the user.** See
+  [Design: Projection / Read-Model Engine](Design-Projection-Read-Model-Engine)
+  and the [Roadmap Phase 9 tier-2 section](Roadmap#tier-2-projection--read-model--primary-serve-implemented--merged-2026-07-05).
 - The first Rust workspace is live with local reference crates for
   catalog, immutable object storage, stream replay, retrieval metadata,
   transaction replay, and reference-state rebuild from transaction

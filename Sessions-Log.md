@@ -1,5 +1,43 @@
 # Sessions Log
 
+## 2026-07-05: Phase 9 tier 2 (projection / read-model) — primary-serve implemented + merged (kind dual-run batched)
+
+The **second per-tier primary cutover** of the completion program — the
+projection / read-model tier — is **built, activated, reversible, and merged**,
+mirroring the tier-1 event-log pattern exactly. Under
+`NOETL_EHDB_PROJECTION=primary` the EHDB projection engine now serves the
+materialized read-models the control plane queries (`list_executions`,
+per-execution `read_execution_state`, `read_event`) authoritatively in place of
+the PostgreSQL materializer, dual-run parity-checked against the incumbent.
+**No prod/GKE cutover was performed — that is a separate later step gated on the
+user.** LOCAL/kind scope only.
+
+- **ehdb** — [#248](https://github.com/noetl/ehdb/pull/248) (merged `d08013c`):
+  `projection::exercise_primary_serve` + `ProjectionPrimaryInput` +
+  `ProjectionPrimaryServeReport::served_by_ehdb()` (served-by-EHDB proof over the
+  full authoritative cycle: apply → the three read-model query contracts →
+  checkpoint → idempotent re-apply → fresh-engine replay, dual-run
+  parity-checked) + `projection-primary-serve` CLI verb. Reversible + additive
+  toward the incumbent (`KeepAll` projection store, replay-is-truth proven).
+- **worker** — [#162](https://github.com/noetl/worker/pull/162) (merged
+  `a56583c`, released `v5.62.0` `36875e3`): `PRIMARY_SERVE_ACTIVATED` `false → true`
+  (reversible via the runtime flag); `serve_primary_cycle` +
+  `ProjectionServeResult` + `ehdb-selfcheck projection-primary-serve` verb that
+  proves served-by-EHDB **and** reversibility (flip back to `shadow`, one more
+  execution materialized, read-models replay whole). Pins ehdb `d08013c`.
+- **Local proof** (same binary the image ships): off ⇒ byte-identical no-op;
+  primary ⇒ `served_by_ehdb:true` + `reversible:true` + secret-free metrics;
+  control-plane ⇒ `guard_refused` (exit 4).
+- **Kind dual-run: BATCHED — environment blocker** (local podman VM ssh gateway
+  wedged; worker-rust image is the ~110-min cold build). Batched with the
+  tier-1 in-kind dual-run; a follow-up session builds the image, loads into
+  `kind-noetl`, reruns the verb in-cluster.
+- **Boundaries held**: platform-only; a projection is a derived read-model built
+  by consuming the append-only event log — it never authors an event; loose
+  coupling; control-plane guard-refused; event log stays the source of truth.
+  repos/noetl + repos/server untouched (Codex lane).
+- Rollback procedure documented on [Roadmap](Roadmap#tier-2-rollback-procedure-projection--read-model).
+
 ## 2026-07-05: Phase 9 tier 1 (event log) — primary-serve implemented + merged (kind dual-run pending)
 
 The **first per-tier primary cutover** of the completion program — the event-log

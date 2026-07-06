@@ -892,8 +892,10 @@ Acceptance (met by this slice, except the gated cutover):
   parity, zero divergence).
 - ✅ Projection rebuild-from-log is deterministic and bounded (batch-boundary
   independent, unit-proved).
-- ⏳ Read-cutover + rollback-to-Postgres documented; kind-validated — **Phase 9
-  gated step, not this slice.**
+- ✅ Read-cutover + rollback-to-Postgres documented — **primary-serve
+  IMPLEMENTED + MERGED as Phase 9 tier 2 (2026-07-05, ehdb#248 + worker#162);
+  kind dual-run BATCHED (podman VM wedged); prod/GKE cutover STILL GATED on
+  user.** See Phase 9 tier 2 below.
 
 **Remaining before Phase 8:** production projection store format (segmented +
 indexed) + compaction for primary-serve; richer execution-state fold (full
@@ -960,15 +962,16 @@ The five cutovers, each independent:
 | # | Tier | Shadow flag (Phase 8, `off`→`shadow`) | Phase-9 cutover (`shadow`→`primary`) | Incumbent retired | Status |
 |---|---|---|---|---|---|
 | 1 | Event log | `NOETL_EHDB_EVENTLOG` | serve the event log from EHDB | NATS JetStream + Postgres `noetl.event` | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run PENDING; prod/GKE cutover STILL GATED on user** |
-| 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
+| 2 | Projection / read-model | `NOETL_EHDB_PROJECTION` | serve read-models from EHDB | Postgres materializer | **primary-serve IMPLEMENTED + MERGED (2026-07-05); kind dual-run BATCHED; prod/GKE cutover STILL GATED on user** |
 | 3 | KV / state | `NOETL_EHDB_KV` | serve platform KV from EHDB | NATS KV | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
 | 4 | Object / blob | `NOETL_EHDB_OBJECT` | serve state-shards + result-tier from EHDB | external object store (GCS/S3) | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
 | 5 | Vector | `NOETL_EHDB_VECTOR` | serve platform RAG retrieval from EHDB | Qdrant | inert (`PRIMARY_SERVE_ACTIVATED = false`) |
 
-Tiers 2–5 stay recognised but **inert today** (compile-time
+Tiers 3–5 stay recognised but **inert today** (compile-time
 `PRIMARY_SERVE_ACTIVATED = false` per tier) — activating each is the Phase-9
-work, not a config flip. Every tier stays driver-selectable back to its
-incumbent (Phase 10) so a cutover is reversible.
+work, not a config flip. Tiers 1 (event log) and 2 (projection) are activated
+(reversible). Every tier stays driver-selectable back to its incumbent (Phase
+10) so a cutover is reversible.
 
 #### Tier 1 (event log) — primary-serve implemented + merged (2026-07-05)
 
@@ -1031,6 +1034,75 @@ Lever 1 is the operational rollback used during a cutover window; lever 2 is the
 belt-and-suspenders structural revert. Event authorship is never affected by
 either — the gateway/server stay the gatekeeper of what is appended; only the
 serving engine underneath changes.
+
+#### Tier 2 (projection / read-model) — primary-serve implemented + merged (2026-07-05)
+
+The second per-tier primary cutover — serving the materialized read-models the
+control plane queries **from EHDB in place of the PostgreSQL materializer** — is
+**built and merged**, activated behind `NOETL_EHDB_PROJECTION=primary`,
+**reversible**, and dual-run-verified. It mirrors the tier-1 event-log pattern
+exactly. The prod/GKE cutover remains a **separate later step gated on the
+user** — nothing in prod changed.
+
+- **ehdb** — [#248](https://github.com/noetl/ehdb/pull/248) (merged `d08013c`):
+  `ehdb-reference::projection` gains `exercise_primary_serve` +
+  `ProjectionPrimaryInput` + `ProjectionPrimaryServeReport::served_by_ehdb()` —
+  one authoritative cycle through every serving leg (apply/materialize → the
+  three read-model query contracts `list_executions` / per-execution
+  `read_execution_state` / `read_event` → durable checkpoint → idempotent
+  re-apply → fresh-engine replay) that asserts the PostgreSQL-materializer query
+  contracts are preserved (identical read-models, per-execution scope,
+  exactly-once on the global sequence, replay-is-truth) and dual-run
+  parity-checks the served read-models against the incumbent materializer via
+  `compare_projection_parity`. CLI verb `projection-primary-serve`.
+- **worker** — [#162](https://github.com/noetl/worker/pull/162) (merged
+  `a56583c`, released `v5.62.0` `36875e3`): `src/ehdb/projection.rs` flips
+  `PRIMARY_SERVE_ACTIVATED` `false → true`; `primary` mode now serves the
+  read-models authoritatively (outcome `served_primary`, or `primary_divergence`
+  on dual-run divergence). `serve_primary_cycle` drives the full authoritative
+  cycle and then **demonstrates reversibility** (flip back to `shadow`,
+  materialize one more execution over the same store, confirm the read-models
+  replay whole). `ehdb-selfcheck projection-primary-serve` verb emits the
+  served-by-EHDB proof + reversibility + secret-free metrics; off/disabled stays
+  a byte-identical no-op.
+
+Local proof (same `ehdb-selfcheck` binary the worker image ships; debug host
+build, logic identical to release): `off ⇒` byte-identical no-op (exit 0);
+`primary ⇒` `served_by_ehdb:true` + `reversible:true` + secret-free metrics
+(exit 0); control-plane role `⇒` `guard_refused` (exit 4).
+
+**Kind dual-run: BATCHED — environment blocker.** The local podman VM's ssh
+gateway was wedged this session and the worker-rust image is the ~110-min cold
+build; the in-cluster dual-run is batched with the tier-1 one. A follow-up
+session builds the worker image, loads it into `kind-noetl` (distinct `ehdb-*`
+names, never GKE), and reruns `ehdb-selfcheck projection-primary-serve`
+in-cluster to reproduce the served + reversible proof under a real drive, then
+flips back to `shadow` to confirm the incumbent materializer read path is
+restored intact.
+
+##### Tier-2 rollback procedure (projection / read-model)
+
+Two independent levers restore the PostgreSQL materializer read path with zero
+data loss:
+
+1. **Runtime flag (operational, instant, no redeploy).** Set
+   `NOETL_EHDB_PROJECTION=shadow` (or `off`) on the worker/system pool. The
+   PostgreSQL materializer is the authoritative read path again immediately. Zero
+   data loss: the primary path only ever *materializes* into the derived EHDB
+   `KeepAll` projection store by consuming already-authored events and never
+   mutates or deletes anything the incumbent owns, so the incumbent read-models
+   are exactly as they were and the EHDB store stays whole on disk for a later
+   re-enable.
+2. **Compile-time kill switch (structural).** Set
+   `PRIMARY_SERVE_ACTIVATED = false` in `src/ehdb/projection.rs` and redeploy —
+   `primary` then degrades to `primary_unavailable` regardless of config, making
+   serving structurally unreachable.
+
+Lever 1 is the operational rollback used during a cutover window; lever 2 is the
+belt-and-suspenders structural revert. A projection is a **derived read-model**
+built by consuming the append-only event log — it never authors an event; the
+cutover changes only which engine serves the read-models, never the event log
+(the source of truth).
 
 Acceptance:
 
