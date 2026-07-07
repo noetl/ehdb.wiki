@@ -1,10 +1,13 @@
 # Design: Durable Event-Log Backend (Phase 9 primary-serve prerequisite)
 
-Status: **first slice landed** (2026-07-06). The durable **segment store +
+Status: **slices 1–2 landed** (2026-07-07). The durable **segment store +
 crash recovery** is merged in `ehdb-reference::durable_eventlog`
-([ehdb#253](https://github.com/noetl/ehdb/pull/253)) behind the
+([ehdb#253](https://github.com/noetl/ehdb/pull/253)); **execution-affinity
+single-writer routing** is merged in `ehdb-reference::affinity` +
+`ehdb-reference::durable_eventlog_affinity`
+([ehdb#255](https://github.com/noetl/ehdb/pull/255)). Both behind the
 `EventLogStorageBackend` selector, disabled by default (`local_reference`
-stays the default). Execution-affinity routing, the shared/object-store
+stays the default; ownership defaults to single-owner). The shared/object-store
 tier, worker wiring, and kind soak are follow-up slices.
 
 Tracks: [noetl/ehdb#254](https://github.com/noetl/ehdb/issues/254)
@@ -143,23 +146,56 @@ and local-reference drivers and asserts identical observable results
 (sequence, `created_stream`, `log_record_count`, scan order, per-execution
 scope).
 
-## Single-writer-per-shard (execution-affinity — a later slice)
+## Single-writer-per-shard (execution-affinity — slice 2, landed)
 
-Coherence under multiple replicas needs exactly one writer per shard. The
-plan (per runbook §C and the
-[noetl/ai-meta#166](https://github.com/noetl/ai-meta/issues/166)
-execution-affinity work — XxHash64 `ShardConfig::owns` ownership) is to make
-each shard owned by exactly one replica = its sole writer, with reads routed
-to the owner or **cold-loaded** from the durable segments on a miss.
+Coherence under multiple replicas needs exactly one writer per shard. Slice 2
+([ehdb#255](https://github.com/noetl/ehdb/pull/255)) lands it, reusing the
+[noetl/ai-meta#166](https://github.com/noetl/ai-meta/issues/166) /
+[#116](https://github.com/noetl/ai-meta/issues/116) execution-affinity
+ownership so each shard is owned by exactly one replica = its sole writer.
 
-**This slice assumes the caller is the shard owner** (single writer) and
-does not wire affinity routing — that is the next slice. The segment format
-+ recovery here is exactly *what a shard owner writes and what a cold-load
-reads*, so the routing layer sits cleanly on top without reworking the disk
-format. The driver holds the store open behind a mutex (the owner keeps its
-index resident for O(1) locate); a genuine from-disk replay is a fresh
-`open` over the same root — what a pod restart or a new owner cold-loading a
-shard does.
+**The ownership hash is byte-identical to the worker/server.**
+`ehdb-reference::affinity::shard_for_i64` is `XxHash64(seed=0)` over the
+execution id's 8 little-endian bytes `% shard_count` — the same function as
+`noetl-worker` `src/sharding.rs::shard_for` and `noetl-server`
+`sharding::shard_for` (pinned `twox-hash = "1.6"`, same major). NoETL
+execution ids are snowflake `i64`s; EHDB stores them as decimal strings, so
+`shard_for_execution` parses the string back to the `i64` and routes through
+`shard_for_i64` — ownership agrees with the worker for every real execution.
+`ShardOwnership` mirrors the worker's `AffinityConfig`: a replica owns exactly
+its `shard_index` bucket, so a `shard_count`-replica pool partitions every
+execution to exactly one writer.
+
+**The routing layer** (`durable_eventlog_affinity::AffinityRoutedEventLog`,
+one instance = one replica) maps each execution to a per-shard
+`DurableSegmentStore` under `<root>/shard-<NNNN>/`:
+
+- **append** — the owner writes (`Routed::Served`); a non-owner is **refused
+  with no side effect** (`Routed::NotOwner { owner_shard }`) so the caller
+  re-routes to the owner. No bytes written, no sequence consumed, so a
+  re-route can never double-process.
+- **read** (`read_execution` / `scan_shard`) — the owner serves resident; a
+  non-owner **cold-loads** the durable segments **read-only**
+  (`ServedBy::NonOwnerColdLoad`).
+- **tail / ack** — durable-consumer writer state, so owner-only; a non-owner
+  is refused.
+
+The full `EventLogDriver` contract holds **within** each shard (gapless
+per-shard global sequence, per-execution scope, replay-is-truth); an
+execution's events always land in `shard-<shard_of(execution)>`. The owner
+keeps its owned-shard stores resident behind a mutex for O(1) locate; a
+cold-load is a fresh `DurableSegmentStore::open_read_only` over the shard's
+directory — what a new owner or a non-owner read does, and what a pod restart
+replays.
+
+**`open_read_only` is non-mutating by construction:** it refuses every write
+and never truncates a recovered torn tail (only the shard's single owner
+repairs its own tail on its own writable open), so a non-owner read can never
+mutate another owner's shard. That is the structural guarantee behind
+single-writer.
+
+The disk format (slice 1) is unchanged — the routing layer sits on top of the
+per-shard segment stores without reworking the segments.
 
 ## Backend selection (Phase-10 surface)
 
@@ -196,6 +232,32 @@ only when `DurableRecoveryReport::recovered()` holds. Example output:
  "payloads_match":true,"cursor_survived":true,"pending_after_restart":2,
  "divergence":null}}
 ```
+
+Slice 2 adds three affinity verbs:
+
+- `durable-eventlog-affinity --root <dir> [--shard-count <n>]` — the full
+  single-writer drive: spin up an `n`-replica pool over one root, partition a
+  deterministic execution set, and prove owner-writes / non-owner-refused /
+  single-writer-invariant / non-owner-cold-load-read / crash-recovery-under-
+  ownership. Exit 0 only when `AffinitySingleWriterReport::holds()`:
+
+  ```json
+  {"single_writer_holds":true,
+   "report":{"shard_count":2,"executions":4,"owner_appends":4,
+   "nonowner_refusals":4,"owner_writes_ok":true,"nonowner_refused_ok":true,
+   "single_writer_invariant":true,"coldload_read_ok":true,
+   "crash_recovery_ok":true,"divergence":null}}
+  ```
+
+- `durable-eventlog-affinity-append --root <dir> --shard-index <n>
+  --shard-count <n> --execution-id <id> --transaction-id <id> --payload
+  <text>` — one routed append. Exit `0` when the owner serves it, exit **`6`**
+  (distinct from the 3/4/5 engine-error codes) when refused as a non-owner, so
+  a shell / kind-soak harness can assert the routing decision directly.
+- `durable-eventlog-affinity-read --root <dir> --shard-index <n>
+  --shard-count <n> --execution-id <id> [--after <seq>] [--limit <n>]` — one
+  routed read; the JSON `served_by` is `owner_resident` or
+  `non_owner_cold_load`.
 
 ## Assumptions where the deploy/storage substrate is unclear (flag for the user)
 
@@ -237,12 +299,18 @@ on it.
 
 ## Remaining durable-backend slices
 
-1. **Segment store + crash recovery** — ✅ this slice
+1. **Segment store + crash recovery** — ✅ landed
    ([ehdb#253](https://github.com/noetl/ehdb/pull/253)).
-2. **Execution-affinity single-writer routing** — reuse XxHash64 ownership
-   so each shard has exactly one writer; reads route-to-owner or cold-load.
+2. **Execution-affinity single-writer routing** — ✅ landed
+   ([ehdb#255](https://github.com/noetl/ehdb/pull/255)): XxHash64 ownership
+   (byte-identical to worker/server) so each shard has exactly one writer;
+   non-owner writes refused (route-to-owner), non-owner reads cold-load
+   read-only.
 3. **Shared / object-store segment tier** — segments on a shared durable
    medium (PVC → EHDB object tier) with cold-load-on-miss for a new owner.
+   *(Next slice — the routed store is per-shard-directory, so a shared medium
+   under `<root>/shard-<NNNN>/` lets a new owner cold-load a shard it
+   inherits.)*
 4. **Worker wiring** — `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment` resolved
    in `worker-rust src/ehdb`, `ehdb-selfcheck` durable verb in the image.
 5. **Kind soak** — in-cluster dual-run + restart soak on `kind-noetl`.
