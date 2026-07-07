@@ -1,5 +1,54 @@
 # Sessions Log
 
+## 2026-07-07 (later still): projection runtime mirror LIVE-WIRED (windowed drain hook); vector mirror ready-but-unreachable (worker v5.69.0)
+
+Wired the two remaining EHDB tier mirrors into the live worker runtime, each with
+its correct per-tier seam ([worker#170](https://github.com/noetl/worker/pull/170),
+merged `fa64e0a` → release **v5.69.0** `96a8b6b`; refs
+[ehdb#234](https://github.com/noetl/ehdb/issues/234),
+[ehdb#241](https://github.com/noetl/ehdb/issues/241)).
+
+**projection — live-wired via a windowed cadence hook (NOT per-event).**
+`projection::shadow_project` is a *batch fold*: it reads back the WHOLE projection
+log (`list_executions`) and compares against a full authoritative fold + offset. A
+naive per-event hook against the long-lived, unboundedly-accumulating `KeepAll`
+store would report persistent **false key-divergence** (the store keeps every
+execution; the worker index evicts terminals it keeps) — a hook that fires but
+lies. The faithful seam shipped: the off-server state-builder drain
+(`state_builder::run_drain_loop`) buffers each drained batch's real events and, at
+the natural post-batch checkpoint, calls `projection::mirror_live_window` once per
+batch (on a `spawn_blocking` thread so sync engine I/O never stalls the drain
+reactor). Each call windows the batch into a **fresh throwaway per-window store**
+(unique temp log) so the read-back sees exactly the window's executions — no
+cross-window accumulation ⇒ no false divergence — and parity-checks the EHDB
+engine's fold against an **independent worker-side fold** (`fold_window_authoritative`).
+Bounded + stateless. Advances `noetl_ehdb_projection_*` on real drives.
+
+**vector — ready hook, documented-unreachable.** There is **no platform
+vector-upsert in the worker's live loop today**: RAG retrieval is read-only; RAG
+*ingest* writes a **lexical** fabric (`RagChunk` = text + checksum, not an embedding
+vector); `vector::mirror_upsert` is exercised only by `ehdb-selfcheck`. The
+ready-but-unwired `vector::mirror_live_upsert` + `runtime_hook_env` pair (tested to
+the same discipline) is provided so the future wire-up is one line, but is
+**deliberately not invoked** — fabricating a call site would create a hook that
+never mirrors a real upsert. Precise remaining seam: a future platform-RAG
+embed+upsert write site (`executor/command.rs`) calls it after the authoritative
+Qdrant upsert.
+
+- **Discipline (both tiers):** armed only when `NOETL_EHDB_ENABLED` +
+  `NOETL_EHDB_<TIER>=shadow` + data-plane role on the bounded local_reference
+  runtime; strict no-op off/disabled/primary/control-plane; errors panic-isolated
+  (best-effort, metrics only, authoritative path unaffected); secret-free.
+- **Tests:** per tier — arms on shadow-enabled data-plane / no-op disabled+off /
+  skipped control-plane / error-isolated; projection also proves the windowed
+  fold produces **no false divergence across repeated windows** (18 new; all 178
+  ehdb + 32 state_builder unit tests green). clippy `-D warnings` + fmt clean.
+- **Safety:** LOCAL/KIND-only; no GKE, no prod, no image build inline. Prod stays
+  worker `v5.52.0`, all `NOETL_EHDB_*` flags default off. object.rs subject-fix
+  (v5.68.1) + durable segment-store untouched (sibling-owned). **In-kind
+  live-drive re-proof (redeploy + `noetl_ehdb_projection_*` advancing on a real
+  drive) is PENDING redeploy.**
+
 ## 2026-07-07 (later): object subject-length defect FIXED — SHA-256 digest token (ehdb#256 → worker v5.68.1)
 
 Fixed the object-tier defect the v5.68.0 live-drive proof surfaced (below): the

@@ -120,7 +120,20 @@ system reaches its self-hosting milestone.
   `2ec2e2b`) — KV at the `SpoolRuntime::persist_circuit` NATS-KV write, object
   at the `ControlPlaneClient::object_put` chokepoint every object tier funnels
   through (both env-armed shadow, disabled-by-default, error-isolated; live-drive
-  proof pending the next image redeploy). And the read-only
+  proof pending the next image redeploy). And the **projection** tier's runtime
+  mirror is now wired too (worker `v5.69.0`,
+  [worker#170](https://github.com/noetl/worker/pull/170) `fa64e0a`) — via a
+  **windowed cadence hook** at the off-server state-builder drain's post-batch
+  checkpoint (`state_builder::run_drain_loop` → `projection::mirror_live_window`),
+  NOT a per-event hook: each drained batch is materialized into a fresh
+  throwaway per-window store and parity-checked against an independent worker-side
+  fold of the same window, so the batch fold produces no false key-divergence
+  (see [Design: Projection Read-Model Engine](Design-Projection-Read-Model-Engine)).
+  The **vector** tier's mirror is code-ready + tested but deliberately **not**
+  live-wired — no platform vector-upsert site exists in the worker loop today
+  (RAG ingest is lexical, not embedding vectors), so wiring it would create a
+  hook that never fires (documented seam: a future platform-RAG embed+upsert in
+  `executor/command.rs`). And the read-only
   [Query Interface](EHDB-Query-Interface) serves
   those mirrored executions **end-to-end** through the **noetl server v3.53.0**
   `/api/ehdb/*` API + the `noetl ehdb query` CLI
@@ -137,13 +150,16 @@ system reaches its self-hosting milestone.
   [runbook](Runbook-Prod-Cutover-EventLog) drafted, its Stage C blocked on the
   durable substrate). The durable-backend **later slices** (execution-affinity
   single-writer → shared object-store segment tier → worker wiring → kind
-  restart soak → prod durability sign-off). The **runtime mirror for the
-  remaining two tiers** — **projection** (deferred: `shadow_project` is a batch
-  materialize needing the incumbent's full fold; a per-event hook would report
-  false key-divergence) and **vector** (deferred: no live platform vector-upsert
-  exists in the worker loop yet) — eventlog + KV + object are wired live. The
+  restart soak → prod durability sign-off). All five runtime mirrors are now
+  code-wired: **eventlog + KV + object + projection** fire on live drives
+  (projection via the windowed drain hook, worker `v5.69.0`); **vector** is
+  code-ready + tested but **documented-unreachable** — no live platform
+  vector-upsert site exists in the worker loop yet, so its hook lands with a
+  future platform-RAG embed+upsert write site, not before. The
   **raw-tier query seam** (`/api/ehdb/tiers/{tier}` still returns
-  `501` → worker query handler follow-up).
+  `501` → worker query handler follow-up). Live-drive re-proof of the projection
+  mirror (`noetl_ehdb_projection_*` advancing on a real drive) is **PENDING the
+  next image redeploy**.
 - **Phase 10 (tunable-backend config surface) — IMPLEMENTED (2026-07-06).**
   The scattered `NOETL_EHDB_*` per-tier flags are consolidated into one
   coherent schema (`ehdb-reference::backends`: `PlatformTier` / `TierMode` /
