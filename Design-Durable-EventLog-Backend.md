@@ -1,14 +1,17 @@
 # Design: Durable Event-Log Backend (Phase 9 primary-serve prerequisite)
 
-Status: **slices 1–2 landed** (2026-07-07). The durable **segment store +
+Status: **slices 1–3 landed** (2026-07-07). The durable **segment store +
 crash recovery** is merged in `ehdb-reference::durable_eventlog`
 ([ehdb#253](https://github.com/noetl/ehdb/pull/253)); **execution-affinity
 single-writer routing** is merged in `ehdb-reference::affinity` +
 `ehdb-reference::durable_eventlog_affinity`
-([ehdb#255](https://github.com/noetl/ehdb/pull/255)). Both behind the
+([ehdb#255](https://github.com/noetl/ehdb/pull/255)); the **shared /
+object-store segment tier** is merged in
+`ehdb-reference::durable_eventlog_shared`
+([ehdb#258](https://github.com/noetl/ehdb/pull/258)). All behind the
 `EventLogStorageBackend` selector, disabled by default (`local_reference`
-stays the default; ownership defaults to single-owner). The shared/object-store
-tier, worker wiring, and kind soak are follow-up slices.
+stays the default; ownership defaults to single-owner; the shared tier is
+opt-in). Worker wiring and kind soak are follow-up slices.
 
 Tracks: [noetl/ehdb#254](https://github.com/noetl/ehdb/issues/254)
 (durable-backend program + slice checklist) ·
@@ -197,6 +200,81 @@ single-writer.
 The disk format (slice 1) is unchanged — the routing layer sits on top of the
 per-shard segment stores without reworking the segments.
 
+## Shared / object-store segment tier (slice 3, landed)
+
+Slice 2's non-owner cold-load reads the *non-owner's own local disk* — which,
+on a different pod with different local storage, is **empty**. Slice 3
+([ehdb#258](https://github.com/noetl/ehdb/pull/258),
+`ehdb-reference::durable_eventlog_shared`) makes the cold-load pull from a
+**shared durable medium** so a shard survives the loss of the writer's
+pod-local disk — the runbook §C durability gate's *"durable/shared EHDB log
+backend beyond `local_reference`"* resolution, made concrete.
+
+**The pluggable medium.** `SharedSegmentBackend` is the seam: `put_segment` /
+`get_segment` / `list_segment_ids`. `FilesystemSharedBackend` (a shared
+directory — a `ReadWriteMany`/`ReadWriteOnce` PVC on kind) is the bootstrapping
+impl; the **same trait** routes to EHDB's own durable object tier (Phase 8
+object engine) later — the self-sufficiency end-state — with no change to the
+routing/hydrate logic.
+
+**Fixed-width, digest-integrity-checked keys.** A segment is addressed by
+**position** — `(shard, segment_id)`, both bounded integers — so the shared-
+store object key is a **constant 40 chars**
+(`noetl.ehdb.seg.<shard:08x>.<segment_id:016x>`). The key width is independent
+of any payload, so it can never approach a subject-length cap on whatever
+medium backs the trait. This deliberately avoids the trap the object tier hit
+([noetl/ai-meta#234](https://github.com/noetl/ai-meta/issues/234): hex-encoding
+an arbitrary platform key into a NATS subject blew the 256-char subject cap).
+Each object carries a byte-length + XxHash64 content digest, so a truncated /
+corrupt shared object is a **hard error** on read, not a silently-shortened
+replay. (Segments are position-keyed, not content-hashed: the active segment is
+append-mutable, so a content-hash key would change every append and break
+listing — the digest is integrity metadata, not the key.)
+
+**The routing.** `SharedTierEventLog` (one instance = one replica) wraps the
+slice-2 `AffinityRoutedEventLog`:
+
+- **owner append** — writes locally (slice-1/2 fast path, `fsync`'d) **then
+  publishes** the shard's segments to the shared store (idempotent: a sealed
+  segment already published at its length is skipped; the growing active
+  segment is always re-published).
+- **non-owner read** (`read_execution` / `scan_shard`) — **cold-loads the
+  shard's segments from the shared store** into a scratch dir and opens a
+  slice-1 `DurableSegmentStore::open_read_only` over them. Replay is
+  byte-identical + sequence-preserving — the full `EventLogDriver` contract
+  holds because the materialized segments *are* the owner's segments.
+- **new owner inheriting a shard** — `hydrate_owned_shard` pulls the shard's
+  segments from shared into the new owner's *own* empty local dir before it
+  serves / appends, so a pod that never held the shard locally recovers it
+  zero-loss and continues the sequence. This is the crash-recovery-from-shared
+  path (a pod restart / reschedule onto a fresh node).
+- **tail / ack** — owner-only writer state; the consumer-create + ack frames
+  are published to shared too, so a new owner inherits the durable cursor.
+
+The `durable-eventlog-shared --root <dir> [--shard-count <n>]` selfcheck spins
+up a `shard_count`-replica pool with **separate local disks** over **one**
+shared store and proves owner-publish / non-owner-cold-load-from-shared /
+crash-recovery-from-shared / shared-store-miss-reads-empty / parity. Exit 0
+only when `SharedTierReport::holds`:
+
+```json
+{"shared_tier_holds":true,
+ "report":{"shard_count":2,"executions":2,"shared_segments":2,
+ "owner_published_ok":true,"nonowner_coldload_from_shared_ok":true,
+ "crash_recovery_from_shared_ok":true,"shared_miss_ok":true,"parity_ok":true,
+ "divergence":null}}
+```
+
+**Bootstrapping vs end-state (the assumption to flag).** The recommended
+bootstrapping medium is a **PVC-backed shared directory** (`FilesystemSharedBackend`)
+— durable-across-restart with the segment format unchanged. The
+self-sufficiency end-state is EHDB's **own** object tier holding the segments
+(a different `SharedSegmentBackend` impl behind the same trait). **Open
+assumptions:** for a PVC, a `ReadWriteMany` (or single-writer `ReadWriteOnce`)
+class on the target cluster; for the object-tier backend, object-store creds /
+workload-identity for the owning pool. Worker wiring of the selected medium is
+slice 4.
+
 ## Backend selection (Phase-10 surface)
 
 A new **storage-backend** axis, orthogonal to the Phase-10
@@ -259,6 +337,15 @@ Slice 2 adds three affinity verbs:
   routed read; the JSON `served_by` is `owner_resident` or
   `non_owner_cold_load`.
 
+Slice 3 adds the shared-tier drive:
+
+- `durable-eventlog-shared --root <dir> [--shard-count <n>]` — the full
+  shared-tier drive: a `shard_count`-replica pool with **separate local disks**
+  over **one** shared store, proving owner-publish / non-owner-cold-load-from-
+  shared / crash-recovery-from-shared (new owner, empty local disk) /
+  shared-store-miss-reads-empty / parity. Exit 0 only when
+  `SharedTierReport::holds`.
+
 ## Assumptions where the deploy/storage substrate is unclear (flag for the user)
 
 The **on-disk format is durable**; where that format *lives* is a
@@ -306,11 +393,11 @@ on it.
    (byte-identical to worker/server) so each shard has exactly one writer;
    non-owner writes refused (route-to-owner), non-owner reads cold-load
    read-only.
-3. **Shared / object-store segment tier** — segments on a shared durable
-   medium (PVC → EHDB object tier) with cold-load-on-miss for a new owner.
-   *(Next slice — the routed store is per-shard-directory, so a shared medium
-   under `<root>/shard-<NNNN>/` lets a new owner cold-load a shard it
-   inherits.)*
+3. **Shared / object-store segment tier** — ✅ landed
+   ([ehdb#258](https://github.com/noetl/ehdb/pull/258)): `SharedSegmentBackend`
+   trait (filesystem/PVC now, EHDB object tier later) + `SharedTierEventLog`
+   (owner publishes segments to shared; non-owner cold-loads / new owner
+   hydrates from shared); fixed-width digest-integrity-checked segment keys.
 4. **Worker wiring** — `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment` resolved
    in `worker-rust src/ehdb`, `ehdb-selfcheck` durable verb in the image.
 5. **Kind soak** — in-cluster dual-run + restart soak on `kind-noetl`.
