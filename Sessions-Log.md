@@ -1,5 +1,52 @@
 # Sessions Log
 
+## 2026-07-06: v5.67.0 event-log mirror PROVEN firing on a real in-kind drive (VM resized 6/20)
+
+Built worker `v5.67.0` (release `ae4164d`, PR #167 `d310c7b`) and ran it live
+in the kind stack in **SHADOW** on both data-plane pools, then drove a real
+playbook and confirmed the event-log mirror fires on real events — the runtime
+evidence the code-only entry below was missing.
+
+**Environment:** podman machine `noetl-dev` resized to **6 CPU / 20 GB** (was
+16 GB) and restarted; recovered a transient post-boot ssh/socket-gateway stall
+(podman socket + `noetl-control-plane` came up on their own within ~2 min).
+`kind-noetl` context, podman provider — **no GKE, no prod touched**.
+
+**Deploy (LOCAL kind only):** `localhost/noetl-worker:v5.67.0` (built native
+arm64, `CARGO_BUILD_JOBS=2`, `podman save` + `kind load image-archive`) rolled
+onto `noetl-worker-rust` (role=worker) + `noetl-worker-system-pool`
+(role=system), keeping the existing EHDB shadow env
+(`NOETL_EHDB_ENABLED=1`, all 5 tiers `=shadow`, `LOCAL_REFERENCE_LOG=/tmp/ehdb-shadow-ref.jsonl`).
+Server/gateway stayed control-plane (`auth-sync-167`, v3.49.0). No tier set to
+primary. Reversible: prior image `v5.66.0-p10`, `NOETL_EHDB_ENABLED-` ⇒ pure
+incumbent.
+
+**Real drive:** `automation/pft_sql_probe_v2` (postgres `SELECT 1 AS ok` →
+python `end`) via `POST /api/execute` → execution `332760742153424896`,
+status **COMPLETED**, 0 failed steps.
+
+**Mirror fired on the real drive (the whole point):**
+- `noetl_ehdb_eventlog_ops_total{operation="mirror",outcome="mirrored"}`
+  advanced across the drive — worker-rust **6 → 12** (the drive's exactly 6
+  events), system-pool **254 → 288**. `last_ok=1`, `last_degraded=0`,
+  only `outcome="mirrored"` (no error/degraded outcomes ever). Contrast:
+  v5.66.0 left these flat because the runtime hook wasn't wired.
+- `/tmp/ehdb-shadow-ref.jsonl` on **both** pools received exactly **6 entries
+  keyed to execution `332760742153424896`** (subject
+  `noetl.event.exec.332760742153424896`). Decoded worker-rust seq 8 = the
+  `call.done`/`step=start` event carrying the real SQL result
+  (`rows:[{ok:1}]`, `status:success`) — real execution data mirrored into EHDB.
+- Incumbent unaffected: Postgres `noetl.event` persisted all **13** events
+  (`playbook_started`→`playbook.completed`); shadow never served; **0 restarts**
+  on either pool; readiness `1`.
+
+**Bonus (query interface) DEFERRED:** `/api/ehdb/executions` 404s on the
+running server (v3.49.0 predates the v3.53.0 `/api/ehdb/*` surface). Needs the
+v3.53.0 server image loaded — out of scope for this worker-mirror validation.
+
+Left in SHADOW on v5.67.0 so the user can watch real mirroring. Prod unchanged
+(worker v5.52.0 / server v3.52.0, all EHDB flags off).
+
 ## 2026-07-06: Event-log shadow mirror wired into the LIVE event-emit path
 
 Closed the "runtime not wired" gap the [live-in-kind session](Sessions-Log)
