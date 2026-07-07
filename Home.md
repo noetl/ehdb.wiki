@@ -112,10 +112,16 @@ system reaches its self-hosting milestone.
   a consolidated **backend-selection surface** (Phase 10). The only remaining
   step is the prod/GKE cutover, gated on the user, per tier; nothing in prod
   has changed (prod worker `v5.52.0`, all `NOETL_EHDB_*` flags default off).
-- **Live in kind (LOCAL, SHADOW, prod untouched).** The event-log tier's
+- **Live in kind (LOCAL, SHADOW, prod untouched).** The **event-log** tier's
   runtime mirror is wired into the live `emit_event` path and proven on real
   drives (worker `v5.67.0`, [worker#167](https://github.com/noetl/worker/pull/167)
-  `d310c7b`), and the read-only [Query Interface](EHDB-Query-Interface) serves
+  `d310c7b`); the **KV** and **object** tiers' runtime mirrors are now wired
+  too (worker `v5.68.0`, [worker#168](https://github.com/noetl/worker/pull/168)
+  `2ec2e2b`) — KV at the `SpoolRuntime::persist_circuit` NATS-KV write, object
+  at the `ControlPlaneClient::object_put` chokepoint every object tier funnels
+  through (both env-armed shadow, disabled-by-default, error-isolated; live-drive
+  proof pending the next image redeploy). And the read-only
+  [Query Interface](EHDB-Query-Interface) serves
   those mirrored executions **end-to-end** through the **noetl server v3.53.0**
   `/api/ehdb/*` API + the `noetl ehdb query` CLI
   ([server#277](https://github.com/noetl/server/pull/277) `ec75812` +
@@ -131,9 +137,12 @@ system reaches its self-hosting milestone.
   [runbook](Runbook-Prod-Cutover-EventLog) drafted, its Stage C blocked on the
   durable substrate). The durable-backend **later slices** (execution-affinity
   single-writer → shared object-store segment tier → worker wiring → kind
-  restart soak → prod durability sign-off). The **runtime mirror for the other
-  four tiers** (projection / KV / object / vector — only eventlog is wired
-  live). The **raw-tier query seam** (`/api/ehdb/tiers/{tier}` still returns
+  restart soak → prod durability sign-off). The **runtime mirror for the
+  remaining two tiers** — **projection** (deferred: `shadow_project` is a batch
+  materialize needing the incumbent's full fold; a per-event hook would report
+  false key-divergence) and **vector** (deferred: no live platform vector-upsert
+  exists in the worker loop yet) — eventlog + KV + object are wired live. The
+  **raw-tier query seam** (`/api/ehdb/tiers/{tier}` still returns
   `501` → worker query handler follow-up).
 - **Phase 10 (tunable-backend config surface) — IMPLEMENTED (2026-07-06).**
   The scattered `NOETL_EHDB_*` per-tier flags are consolidated into one

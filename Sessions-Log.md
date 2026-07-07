@@ -1,5 +1,50 @@
 # Sessions Log
 
+## 2026-07-07: KV + object runtime mirrors wired into the live worker path (v5.68.0)
+
+Extended the event-log live-append hook (`v5.67.0`, worker#167) to two more
+tiers, replicating its env-armed / guarded / error-isolated shape. All
+shadow-only, best-effort, disabled-by-default, reversible. LOCAL/KIND-only — no
+GKE, no prod, no image build inline.
+
+- **KV — wired live.** `kv::runtime_hook_env` + `kv::mirror_live_put`, armed once
+  in `SpoolRuntime::build`, invoked in `persist_circuit` after the authoritative
+  NATS-KV circuit-state `put` (bucket `noetl_subscription_circuit` — the only
+  live platform NATS-KV write in the worker).
+- **object — wired live.** `object::runtime_hook_env` + `object::mirror_live_put`,
+  armed once in `ControlPlaneClient::new`, invoked in `object_put` after the
+  server durably accepts the object. `object_put` is the single chokepoint every
+  platform object tier (result-tier, state-shard, plugin intent) funnels through,
+  so this mirrors ALL live object puts with digest parity (bytes cloned only when
+  armed).
+- **projection — deferred (documented in `src/ehdb/mod.rs`).** `shadow_project`
+  is a batch materialize that reads back the whole accumulating projection log
+  and compares against a full authoritative fold; a per-event hook would report
+  persistent false key-divergence. Faithful seam = bounded windowed batch drive
+  feeding the incumbent fold — larger than a call-site hook.
+- **vector — deferred.** No live platform vector-upsert exists in the worker loop
+  today (platform RAG is in-process, read-only; `vector::mirror_upsert` is
+  exercised only by `ehdb-selfcheck`). A hook now would never fire.
+
+Each hook arms only when `NOETL_EHDB_ENABLED` + `NOETL_EHDB_<TIER>=shadow` + a
+data-plane role (worker/playbook/system) on the bounded `local_reference`
+runtime; strict no-op when off/disabled/primary or a control-plane role; engine
+errors panic-caught → `Unavailable`, metered, never propagated; secret-free
+`noetl_ehdb_{kv,object}_*` metrics advance on real ops.
+
+**Delivery:** [worker#168](https://github.com/noetl/worker/pull/168) merged
+(squash `2ec2e2b`) → **v5.68.0** (release `3927bdf`). 16 new unit tests (arms /
+no-op-off / no-op-tier-off-primary / skip-control-plane / error-isolated per
+tier); all 158 ehdb unit tests green; `cargo check` + clippy clean (no new
+lints); `ehdb-selfcheck` still builds.
+
+**Live-drive proof — PENDING (redeploy).** The live drive pool is on `v5.67.0`;
+`v5.68.0` carries these hooks. Follow-up: redeploy the worker image and drive a
+real playbook, confirming `noetl_ehdb_kv_*` (on a circuit persist) and
+`noetl_ehdb_object_*` (on a state-shard / result-tier put) shadow metrics
+advance. Refs [ehdb#234](https://github.com/noetl/ehdb/issues/234),
+[ehdb#241](https://github.com/noetl/ehdb/issues/241).
+
 ## 2026-07-06: EHDB program docs/hygiene consolidation (Roadmap + Home + MEMORY + issues to ground truth)
 
 Documentation-only reconciliation across the whole EHDB program — no code, no

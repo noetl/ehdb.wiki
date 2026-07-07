@@ -985,6 +985,33 @@ every engine is built + shadow-complete: no tier is cut over to primary — per-
 primary cutover is the separately-gated Phase 9 step.** Design note:
 [KV/State + Object/Blob + Vector Engines (Phase 8)](Design-KV-Object-Vector-Engines-Phase-8).
 
+**Runtime live-wiring (following the event-log tier, Phase 6).** The Phase-8
+shadow engines were exercised only by `ehdb-selfcheck`; wiring them into the
+worker's real runtime paths is a follow-on. Status (worker
+[worker#168](https://github.com/noetl/worker/pull/168), `v5.68.0`, `2ec2e2b`):
+- **KV — wired live.** `kv::mirror_live_put` invoked in
+  `SpoolRuntime::persist_circuit` after the authoritative NATS-KV circuit-state
+  `put` (bucket `noetl_subscription_circuit`; the only live platform NATS-KV
+  write in the worker).
+- **object — wired live.** `object::mirror_live_put` invoked in
+  `ControlPlaneClient::object_put`, the single chokepoint every platform object
+  tier (result-tier, state-shard, plugin intent) funnels through — mirrors ALL
+  live object puts with digest parity.
+- **projection — deferred.** `shadow_project` is a batch materialize that reads
+  back the whole accumulating projection log and compares against a full
+  authoritative execution-state fold; a per-event hook (at `emit_event` or the
+  off-server state builder's `WalEventIndex::apply`) would report persistent
+  false key-divergence. Faithful seam = a bounded windowed batch drive that also
+  supplies the incumbent materializer's fold — larger than a call-site hook.
+- **vector — deferred.** No live platform vector-upsert exists in the worker
+  loop today (platform RAG is in-process, read-only); a hook now would never
+  fire. It lands with a future platform-RAG ingest/embed write site.
+
+Each live hook arms only for `NOETL_EHDB_ENABLED` + `NOETL_EHDB_<TIER>=shadow` +
+a data-plane role, is a strict no-op otherwise, and is error-isolated
+(best-effort, metered, never propagated). Live-drive proof is pending the next
+image redeploy (the live pool is on `v5.67.0`; `v5.68.0` carries these hooks).
+
 EHDB takes over NoETL's **internal** platform tiers currently on **NATS
 KV** (coherence state — chain heads, exec descriptors), the **external
 object store** (platform artifacts, result-tier payloads, Arrow IPC),
