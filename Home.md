@@ -277,6 +277,11 @@ system reaches its self-hosting milestone.
   self-sufficient internal storage fabric (event-log engine fixing the
   event-sourcing bottleneck, projections, KV/object/vector) — k8s-only
   end-state, tunable per tier, **platform-only, never business data**.
+- [EHDB Query Interface](EHDB-Query-Interface): read-only query surface
+  over NoETL platform data — server `/api/ehdb/*` endpoints + the
+  `noetl ehdb query` CLI. Control-plane serves the projection/read-model
+  directly and routes raw data-plane tier queries to the worker;
+  secret-free, bounded, read-only.
 
 ## Repository Links
 

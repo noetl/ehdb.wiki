@@ -7,6 +7,10 @@
 - [Claude Handoff](Claude-Handoff-EHDB-NoETL-Integration)
 - [RFC: Completion Program](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
 
+## Query interface
+
+- [EHDB Query Interface](EHDB-Query-Interface)
+
 ## Runbooks
 
 - [Prod Cutover — Event-Log Tier (Phase 9, Tier 1)](Runbook-Prod-Cutover-EventLog)
