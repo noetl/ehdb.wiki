@@ -15,6 +15,39 @@ first slice landed via
 counterpart to the write/serve path built across Phases 6–10 (see the
 [Roadmap](Roadmap)).
 
+## Live in the kind stack (2026-07-06)
+
+The projection/read-model surface is now **running live end-to-end in
+the local `kind-noetl` stack** (podman provider, LOCAL only — not GKE,
+not prod). The full path is wired: a real drive lands events in
+`noetl.event`, the worker's EHDB event-log **shadow** (worker v5.67.0,
+`NOETL_EHDB_EVENTLOG=shadow` on both data-plane pools) mirrors those
+events into the reference tier, and the **noetl server v3.53.0**
+(carrying `/api/ehdb/*`) serves them back through `noetl ehdb query`.
+
+Proof — the mirrored drive `execution 332760742153424896`
+(`automation/pft_sql_probe_v2`, COMPLETED, 13 events) surfaced through
+every endpoint:
+
+- `GET /api/ehdb` → `200` (manifest, `read_only:true`, `control_plane:true`).
+- `GET /api/ehdb/executions` → `200`, list includes `332760742153424896`.
+- `GET /api/ehdb/executions/332760742153424896` → `200`, derived state
+  (`status=COMPLETED`, `current_node=playbook`, `event_count=13`).
+- `GET /api/ehdb/executions/332760742153424896/events` → `200`,
+  read-model rows (projected columns only).
+- `GET /api/ehdb/events` → `200` (global scan).
+- `GET /api/ehdb/tiers/{eventlog,kv}` → `501` with the routing
+  contract + `control_plane_guard` — the raw-tier seam is documented,
+  not yet wired.
+
+The **CLI** (`noetl ehdb query executions | execution <id> | events
+<id>`, table + `--json`, built from cli v4.12.0) returns the same real
+rows against the in-cluster server. Deploy shape stays control-plane:
+the server carries **no** `NOETL_EHDB_*` env and opens no data-plane
+tier storage — it serves read-models directly from `noetl.event` and
+routes raw tiers to the worker. Reversible: roll the server image back
+to the prior `localhost/noetl-server:auth-sync-167` to undo.
+
 ## Scope + guarantees
 
 - **Read-only.** No endpoint or subcommand mutates. There are no
