@@ -213,6 +213,77 @@ exit-code contract (0 ok / 3 rejected / 4 guard-refused-or-invalid /
   (Postgres `noetl.event` tier-GC lineage) and is deliberately not a
   knob here.
 
+## Runtime integration — the live event-append hook
+
+The shadow mirror is wired into the worker's **live** event path as of
+worker `v5.67.0` (noetl/worker#167), closing the gap the
+[2026-07-06 live-in-kind session](Sessions-Log) surfaced: before it,
+the only runtime EHDB hooks were the readiness preflight and the
+`/metrics` renderer, so the per-tier mirror engines ran **only** via
+`ehdb-selfcheck` + tests — a real drive did NOT dual-write into EHDB.
+
+### The seam
+
+The hook lives at the worker's single authoritative event-append
+chokepoint: **`ControlPlaneClient::emit_event`**
+(`repos/worker/src/client/control_plane.rs`). Every worker event path
+funnels through it — `EventEmitter::emit`, `emit_event_with_retry`,
+`spool_runtime`, `subscription`, and `plugin`. After the control plane
+durably accepts an event (`POST /api/events` returns success), the hook
+mirrors that just-authored event into the derived EHDB fabric via the
+**same** `eventlog::mirror_event` shadow dual-write + parity path the
+selfcheck exercises. Hooking the chokepoint (rather than one high-level
+emitter) means all live events are mirrored regardless of which path
+emitted them.
+
+Two functions in `src/ehdb/eventlog.rs` carry it:
+
+- `runtime_hook_env(env) -> Option<EnvMap>` — resolves the arming state
+  **once** at client construction (the process env is immutable for the
+  worker's lifetime, so the per-event path re-collects nothing). Returns
+  `Some(env)` — "mirror every live event" — **only** when
+  `NOETL_EHDB_ENABLED` is truthy **and** `NOETL_EHDB_EVENTLOG=shadow`
+  **and** the resolved contract is a data-plane role
+  (`worker`/`playbook`/`system`) with a local-reference log. Every other
+  case (disabled, tier `off`/`primary`, control-plane role, malformed
+  contract) returns `None` — a strict per-event no-op.
+- `mirror_live_event(env, execution_id, payload)` — the per-event call.
+  Panic-isolated (`catch_unwind`) and best-effort: engine errors surface
+  as metered non-`ok` outcomes and a panic is caught and returned as
+  `Unavailable`, so a mirror failure **never** propagates into the
+  authoritative event path. Passes `authoritative_sequence = None` (the
+  worker doesn't know the server-assigned global sequence at emit time),
+  so parity relies on the engine's count + monotonic-order invariant.
+
+### Invariants preserved
+
+- **Disabled-by-default / byte-identical.** No EHDB, tier `off`/
+  `primary`, or a control-plane role ⇒ the hook is a strict no-op and
+  `/metrics` is unchanged.
+- **Shadow never serves.** The live hook only mirrors; the incumbent
+  JetStream+Postgres path stays authoritative. Event authorship and
+  event-log semantics are untouched — the gateway/server remain the
+  gatekeeper of what is appended.
+- **Live metrics.** A real drive now advances
+  `noetl_ehdb_eventlog_ops_total{operation="mirror",…}` and the
+  `noetl_ehdb_eventlog_last_*` gauges — not just the selfcheck.
+
+### Remaining per-tier runtime hooks (follow-up slices)
+
+The event-log tier is wired first. The other four tier mirrors plug into
+the **same** `emit_event` seam (or the analogous state/projection write
+sites) in follow-up slices:
+
+| Tier | Engine module | Live write site to hook |
+| :-- | :-- | :-- |
+| projection | `ehdb/projection.rs` | read-model materialization on event apply |
+| kv / state | `ehdb/kv.rs` | state-cache / KV write path |
+| object / blob | `ehdb/object.rs` | result/object store put |
+| vector | `ehdb/vector.rs` | embedding/retrieval ingest path |
+
+Each is additive, shadow-only, disabled-by-default, and error-isolated,
+mirroring the event-log hook's shape.
+
 ## What remains before Phase 7
 
 - Production disk format (segmented append files + sparse offset index)

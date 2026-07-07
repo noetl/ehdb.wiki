@@ -1,5 +1,46 @@
 # Sessions Log
 
+## 2026-07-06: Event-log shadow mirror wired into the LIVE event-emit path
+
+Closed the "runtime not wired" gap the [live-in-kind session](Sessions-Log)
+below surfaced: the per-tier mirror engines only ran via `ehdb-selfcheck` +
+tests, so a real drive did **not** dual-write into EHDB. Now the **event-log**
+tier's shadow mirror fires on real events.
+
+**Change** (worker `v5.67.0`, noetl/worker#167 → merged `d310c7b`):
+- Hook site = `ControlPlaneClient::emit_event`, the single authoritative
+  event-append chokepoint every worker path funnels through (EventEmitter,
+  `emit_event_with_retry`, spool_runtime, subscription, plugin). After the
+  control plane accepts an event, the same `eventlog::mirror_event` shadow
+  dual-write + parity path the selfcheck drives mirrors it into the derived
+  EHDB fabric.
+- Armed once at construction by `eventlog::runtime_hook_env`: only
+  `NOETL_EHDB_ENABLED` + `NOETL_EHDB_EVENTLOG=shadow` + data-plane role +
+  local-reference log. Disabled / tier off|primary / control-plane role ⇒
+  strict per-event no-op, byte-identical `/metrics`.
+- `mirror_live_event` is panic-isolated + best-effort: a mirror failure
+  surfaces as a metered non-ok outcome and **never** propagates into the
+  authoritative event path. `authoritative_sequence=None` (count + order
+  parity). Shadow never serves; event authorship untouched.
+
+**Validation:** `cargo test --lib` 457 pass (7 new hook tests: arms only for
+enabled+shadow+data-plane; no-op when disabled/off/primary; skips
+control-plane; fires on shadow; guard-refused for control-plane role; engine
+error isolated). `cargo clippy --lib` clean. **LOCAL/code only — no GKE, no
+image build inline.**
+
+**PENDING — redeploy:** the in-kind live-drive proof (build `v5.67.0` image,
+redeploy to the shadow pool, run a pft drive, confirm `noetl_ehdb_eventlog_*`
+advances on a real execution) is a follow-up deploy step — the live pool is
+on `v5.66.0-p10` shadow; the next image carries this hook.
+
+**Follow-up slices:** projection / kv / object / vector tier mirrors plug into
+the same `emit_event` seam. See
+[Design: Event-Log Core Engine](Design-Event-Log-Core-Engine) →
+*Runtime integration*.
+
+Refs noetl/ehdb#241, noetl/ai-meta#234.
+
 ## 2026-07-06: EHDB deployed LIVE in the kind stack — SHADOW across all 5 tiers
 
 First time EHDB runs **inside the running kind `noetl` stack** (not a one-shot
