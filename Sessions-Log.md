@@ -1,5 +1,47 @@
 # Sessions Log
 
+## 2026-07-06: EHDB deployed LIVE in the kind stack — SHADOW across all 5 tiers
+
+First time EHDB runs **inside the running kind `noetl` stack** (not a one-shot
+Job). Deployed worker `v5.66.0` (Phase 10 config verb) as
+`localhost/noetl-worker:v5.66.0-p10` onto **both data-plane pools** with EHDB
+in **shadow** across all five tiers, dual-writing + parity-checking against the
+incumbents while real executions run, fully reversible. **LOCAL kind only — no
+GKE/gcloud, no prod** (prod stays `v5.52.0`, all flags off).
+
+**Deploy** (control plane untouched):
+- `noetl-worker-system-pool` — `NOETL_EHDB_CLIENT_ROLE=system`
+- `noetl-worker-rust` (user/shared pool) — `NOETL_EHDB_CLIENT_ROLE=worker`
+- env: `NOETL_EHDB_ENABLED=1`, `NOETL_EHDB_MODE=local_reference`,
+  `NOETL_EHDB_LOCAL_REFERENCE_LOG=/tmp/ehdb-shadow-ref.jsonl`,
+  `NOETL_EHDB_{EVENTLOG,PROJECTION,KV,OBJECT,VECTOR}=shadow`.
+
+**Evidence (all in-cluster):**
+- Boot readiness preflight `ok`, `outcome=empty`, role guard correct;
+  `/metrics` renders `noetl_ehdb_readiness_*` (disabled ⇒ zero ehdb lines).
+- `ehdb-selfcheck config` in the live pod: coherent, 5×`shadow`,
+  `backend=external` (shadow keeps the incumbent serving), secret-free, exit 0.
+- All 5 tier suites in the live pod (`eventlog/projection/kv/object/vector`):
+  `ok=true` — dual-write mirrored/materialized, parity holds.
+- Real drive `automation/pft_sql_probe_v2`: postgres `start` step succeeds
+  end-to-end; drive leaves shadow inert (only readiness on `/metrics`), events
+  persist to Postgres normally, 0 restarts.
+- Reversibility: `NOETL_EHDB_ENABLED=0` ⇒ byte-identical `/metrics`; back to
+  `=1` ⇒ live shadow again. **Left in shadow** so it can be observed.
+
+**Realizes Stage A/B of the
+[prod-cutover runbook](Runbook-Prod-Cutover-EventLog) in kind.** Note the
+runtime EHDB surface is the readiness preflight + `/metrics` renderer; the
+per-tier mirror/parity engines are exercised by the in-image `ehdb-selfcheck`
+binary (kind validation / operator preflight), not the worker's request path —
+so a real drive proves *non-interference*, and the shadow dual-write/parity is
+demonstrated via the in-pod selfcheck suites. GKE/prod cutover remains gated on
+the user, per tier.
+
+**Observe:** `kubectl --context kind-noetl exec <pool-pod> -c noetl-worker --
+/app/ehdb-selfcheck config`; port-forward the pod's `:9090` and
+`curl /metrics | grep noetl_ehdb`.
+
 ## 2026-07-06: Durable event-log backend — first slice (segment store + crash recovery)
 
 Landed the durable substrate the Phase-6 note deferred as "production disk
