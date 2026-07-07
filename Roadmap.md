@@ -800,11 +800,12 @@ cover dependency collapse; Phase 10 is the tunable driver surface.
 
 ### Phase 6: Event-Log Core Engine (event-sourcing bottleneck fix)
 
-**Status: in progress — design + disabled-by-default shadow slice landed
-(2026-07-05).** Design note:
+**Status: in progress — engine + disabled-by-default shadow slice landed
+(2026-07-05); the shadow mirror is now wired into the LIVE event-emit path and
+PROVEN on real in-kind drives (worker `v5.67.0`, 2026-07-06).** Design note:
 [Event-Log Core Engine (Phase 6)](Design-Event-Log-Core-Engine).
 Cutover to serving the log from EHDB (primary) stays a later,
-separately-gated step.
+separately-gated step (Phase 9 tier 1, below).
 
 The headline motivation. EHDB's event-log core engine becomes the
 durable persistence + ordering + serving layer for the append-only
@@ -846,6 +847,29 @@ Acceptance:
   authoritative path**; `primary` recognised but not activated
   (compile-time guard). Secret-free `noetl_ehdb_eventlog_*` metrics;
   control-plane guard; `ehdb-selfcheck mirror-eventlog` / `eventlog-suite`.
+- **Runtime mirror wired LIVE + proven on a real drive (worker `v5.67.0`,
+  [worker#167](https://github.com/noetl/worker/pull/167) merged `d310c7b`,
+  release `ae4164d`, 2026-07-06).** The shadow mirror now fires from the real
+  event-emit chokepoint `ControlPlaneClient::emit_event` (every worker path —
+  EventEmitter, retry, spool, subscription, plugin — funnels through it), not
+  only via `ehdb-selfcheck`/tests. Armed once at construction when
+  `NOETL_EHDB_ENABLED` + `NOETL_EHDB_EVENTLOG=shadow` + data-plane role +
+  local-reference log; disabled / off / primary / control-plane role ⇒ strict
+  per-event no-op (byte-identical `/metrics`). `mirror_live_event` is
+  panic-isolated + best-effort — a mirror failure surfaces as a metered non-ok
+  outcome and never propagates into the authoritative event path; shadow never
+  serves; event authorship untouched. **Proven live in the `kind-noetl` stack
+  (SHADOW, both data-plane pools, LOCAL only):** real drives
+  `automation/pft_sql_probe_v2` → executions `332760742153424896` and
+  `332760854506246144` each mirrored their exactly-6 events into the reference
+  tier (subject `noetl.event.exec.<id>`), `noetl_ehdb_eventlog_ops_total`
+  `mirror/mirrored` advancing, `last_ok=1`/`last_degraded=0`, 0 restarts, while
+  Postgres `noetl.event` persisted all events unaffected. **Only the eventlog
+  tier is wired live so far** — projection/kv/object/vector still mirror via
+  `ehdb-selfcheck`/tests only. GOTCHA: the pool is not sticky on `v5.67.0` — a
+  redeploy/recreate reverts it to `v5.66.0` and the mirror goes dark until
+  re-rolled. Prod unchanged. See the Sessions-Log entries for the live-drive
+  evidence.
 
 **Remaining before Phase 7:** production segmented disk format + offset
 index + compaction for primary-serve; sharded/multi-stream global

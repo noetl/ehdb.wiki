@@ -1,5 +1,35 @@
 # Sessions Log
 
+## 2026-07-06: EHDB program docs/hygiene consolidation (Roadmap + Home + MEMORY + issues to ground truth)
+
+Documentation-only reconciliation across the whole EHDB program — no code, no
+deploy, no prod/GKE, live kind stack (server `v3.53.0` + worker `v5.67.0`
+shadow) left running. Brought the tracking surfaces to one coherent current
+state:
+
+- **Roadmap** — Phase 6 status now states the shadow mirror is wired into the
+  LIVE `ControlPlaneClient::emit_event` path and proven on real in-kind drives
+  (`v5.67.0`, worker#167 `d310c7b`); added the runtime-mirror "Landed" bullet
+  with the two proven drives (`332760742153424896` + `332760854506246144`) and
+  the eventlog-only-so-far caveat.
+- **Home** — Phase 6 note reflects the live/proven mirror; added a *Live in
+  kind* bullet (runtime mirror + query interface end-to-end via server
+  `v3.53.0` + durable-backend slice 1 `ehdb#253`) and an explicit *What's NOT
+  done yet* bullet (prod cutovers gated, durable later slices, other-tier
+  runtime mirrors, raw-tier query seam).
+- **MEMORY.md** (ai-meta agent memory) — compacted the EHDB index block into a
+  program-status header + coherent bullets, flipped the resolved
+  "v5.66 mirror not wired → FIXED" gotcha to past tense, all 26 topic-file
+  pointers + PR/SHA references preserved.
+- **Issues** — posted the state-of-program summary on the completion umbrella
+  `ehdb#241`; cross-linked `ehdb#234` (dev umbrella), `ai-meta#178` (query
+  interface), and `ehdb#254` (durable backend). No issue closed — the program
+  continues (prod cutovers + durable later slices remain).
+
+Ground-truth cross-check confirmed against git/GitHub: ehdb HEAD `99c4570`
+(Phases 6-10 + durable slice 1 merged), ehdb-wiki `eef435c`, prod still worker
+`v5.52.0` / server `v3.52.0` with all `NOETL_EHDB_*` flags off.
+
 ## 2026-07-06: v5.67.0 event-log mirror PROVEN firing on a real in-kind drive (VM resized 6/20)
 
 Built worker `v5.67.0` (release `ae4164d`, PR #167 `d310c7b`) and ran it live

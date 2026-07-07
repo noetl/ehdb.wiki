@@ -112,6 +112,29 @@ system reaches its self-hosting milestone.
   a consolidated **backend-selection surface** (Phase 10). The only remaining
   step is the prod/GKE cutover, gated on the user, per tier; nothing in prod
   has changed (prod worker `v5.52.0`, all `NOETL_EHDB_*` flags default off).
+- **Live in kind (LOCAL, SHADOW, prod untouched).** The event-log tier's
+  runtime mirror is wired into the live `emit_event` path and proven on real
+  drives (worker `v5.67.0`, [worker#167](https://github.com/noetl/worker/pull/167)
+  `d310c7b`), and the read-only [Query Interface](EHDB-Query-Interface) serves
+  those mirrored executions **end-to-end** through the **noetl server v3.53.0**
+  `/api/ehdb/*` API + the `noetl ehdb query` CLI
+  ([server#277](https://github.com/noetl/server/pull/277) `ec75812` +
+  [cli#61](https://github.com/noetl/cli/pull/61) `v4.12.0`). A **durable
+  event-log backend** first slice (segmented `seg-*.eslog` store + crash
+  recovery, behind the `EventLogStorageBackend` selector) is merged
+  ([ehdb#253](https://github.com/noetl/ehdb/pull/253) `99c4570`; program
+  [ehdb#254](https://github.com/noetl/ehdb/issues/254)).
+- **What's NOT done yet (the program stays open — umbrellas
+  [ehdb#234](https://github.com/noetl/ehdb/issues/234) +
+  [ehdb#241](https://github.com/noetl/ehdb/issues/241)).** The prod/GKE per-tier
+  cutovers (gated on the user; tier-1
+  [runbook](Runbook-Prod-Cutover-EventLog) drafted, its Stage C blocked on the
+  durable substrate). The durable-backend **later slices** (execution-affinity
+  single-writer → shared object-store segment tier → worker wiring → kind
+  restart soak → prod durability sign-off). The **runtime mirror for the other
+  four tiers** (projection / KV / object / vector — only eventlog is wired
+  live). The **raw-tier query seam** (`/api/ehdb/tiers/{tier}` still returns
+  `501` → worker query handler follow-up).
 - **Phase 10 (tunable-backend config surface) — IMPLEMENTED (2026-07-06).**
   The scattered `NOETL_EHDB_*` per-tier flags are consolidated into one
   coherent schema (`ehdb-reference::backends`: `PlatformTier` / `TierMode` /
@@ -131,7 +154,12 @@ system reaches its self-hosting milestone.
   scope rides the `noetl.event.exec.<execution_id>` subject, and a
   durable consumer serves tail/ack. `compare_shadow_parity` + the worker
   disabled-by-default shadow prove the engine tracks the authoritative
-  log without serving it. See
+  log without serving it. **The shadow mirror is now wired into the live
+  `ControlPlaneClient::emit_event` path and PROVEN on real in-kind drives
+  (worker `v5.67.0`, [worker#167](https://github.com/noetl/worker/pull/167)
+  `d310c7b`) — executions `332760742153424896` + `332760854506246144` each
+  mirrored their 6 events into the reference tier, 0 restarts, incumbent
+  unaffected; only the eventlog tier is wired live so far.** See
   [Design: Event-Log Core Engine](Design-Event-Log-Core-Engine).
   **Phase 9 tier 1 — event-log primary cutover implemented + merged
   (2026-07-05).** Under `NOETL_EHDB_EVENTLOG=primary` the engine now serves
