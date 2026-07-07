@@ -1,5 +1,43 @@
 # Sessions Log
 
+## 2026-07-07 (later): object subject-length defect FIXED — SHA-256 digest token (ehdb#256 → worker v5.68.1)
+
+Fixed the object-tier defect the v5.68.0 live-drive proof surfaced (below): the
+object mirror rejected **every** real platform object key. Root cause was in
+`ehdb-reference::object` — the registry subject hex-encoded the **full** logical
+key (`noetl.obj.<hex(key)>`, 2 chars/byte), and `ehdb-stream::Subject::new` caps a
+subject at 256 chars, so any key past ~123 bytes overflowed → `InvalidIdentifier`.
+Real ~140-150-byte coordinate keys (state-shard `#166` / result-tier `#104`) all
+failed; `state_materializer`'s 2 real `object_put`s were rejected `outcome=invalid`
+by the correctly-armed worker hook.
+
+**Fix** ([ehdb#256](https://github.com/noetl/ehdb/pull/256), merged
+`bbc5047`; closes [ehdb#257](https://github.com/noetl/ehdb/issues/257)): the subject
+is now a fixed-width **SHA-256 digest token** (`noetl.obj.<sha256hex(key)>`, a
+constant 74 chars). The full key already lives in the record payload
+(`ObjectEnvelope.key`), so `get`/`list`/`locate` resolve the real key without ever
+reversing the subject; `latest_envelope` filters the replay to the exact key for
+digest-collision safety. Content-addressed blob path unchanged.
+
+- **Tests.** New `long_platform_key_subject_is_bounded_and_round_trips` (140-byte
+  real key, was rejected before; asserts subject `== 74` chars `< 256` and full
+  put/get/locate/list/delete round-trip) + `distinct_keys_get_distinct_bounded_subjects`.
+  202 crate tests green; clippy `-D warnings` + fmt clean; selfcheck
+  `object-primary-serve` seed keys switched to the real long coordinate form →
+  `served_by_ehdb: true`, exit 0.
+- **Other tiers.** KV (`noetl.kv.<bucket>.<hex(key)>`) carries the same latent
+  pattern but its only live path uses short `circuit.<id>` keys → unaffected; vector
+  / projection / eventlog left untouched (short execution ids, or owned by the
+  concurrent durable/mirror sibling). Follow-up: same digest fix for KV/vector.
+- **Worker.** ehdb-reference pin bumped `4c0df81` → `bbc5047`
+  ([worker#169](https://github.com/noetl/worker/pull/169)); semantic-release cut
+  **v5.68.1**. Pin + lockfile only, no worker code change.
+- **In-kind object-mirror re-proof PENDING** — a follow-up worker redeploy (like the
+  v5.68.0 one) will prove the object mirror now persists real keys.
+
+Refs [ai-meta#241](https://github.com/noetl/ehdb/issues/241). LOCAL/kind only — no
+image build, no prod/GKE this session.
+
 ## 2026-07-07 (evening): v5.68.0 live-drive proof — eventlog PASS, object BLOCKED by 256-char subject cap, KV unexercised
 
 Redeployed the kind data-plane worker pools (`noetl-worker-rust` = user,

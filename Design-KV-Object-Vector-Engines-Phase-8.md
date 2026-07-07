@@ -169,12 +169,32 @@ pub trait ObjectBlobDriver {
 content-addressed [`LocalObjectStore`] (ehdb-storage `ImmutableObjectStore` +
 `ObjectDigest::sha256`) at `objects/sha256/<hex>`, and records a **logical
 key → digest** mapping as one append to a single canonical `noetl_object_store`
-registry stream, scoped by a per-key subject `noetl.obj.<hex(key)>`. The external
-key scheme (`noetl/env=…/execution=…/state|results/…`) rides in the record envelope
-**verbatim** — it never touches the physical object path (only the digest does), so
-keys carrying `.` / `/` / `=` round-trip (and `=`, which is not a safe `ObjectPath`
-character, is sidestepped entirely). `KeepAll` retention keeps the whole registry
-history, so replay is truth.
+registry stream, scoped by a per-key subject `noetl.obj.<sha256hex(key)>`. The
+external key scheme (`noetl/env=…/execution=…/state|results/…`) rides in the record
+envelope **verbatim** — it never touches the physical object path (only the digest
+does), so keys carrying `.` / `/` / `=` round-trip (and `=`, which is not a safe
+`ObjectPath` character, is sidestepped entirely). `KeepAll` retention keeps the whole
+registry history, so replay is truth.
+
+> **Subject-length defect fixed ([ehdb#256](https://github.com/noetl/ehdb/pull/256) /
+> [ehdb#257](https://github.com/noetl/ehdb/issues/257), 2026-07-07).** The subject
+> originally hex-encoded the **full** logical key (`noetl.obj.<hex(key)>`, 2 chars per
+> key byte). `ehdb-stream::Subject::new` caps a subject at 256 chars, so any key past
+> ~123 bytes overflowed → `InvalidIdentifier`. Real platform coordinate keys run
+> ~140-150 bytes (`noetl/env=…/region=…/cell=…/shard=…/execution=…/state|results/…`),
+> so the object tier could persist **no real** state-shard (`#166`) or result-tier
+> (`#104`) artifact — proven live on the worker v5.68.0 shadow drive, where every real
+> `object_put` was rejected `outcome=invalid`. The fix (above) makes the subject a
+> **fixed-width SHA-256 digest token** (`noetl.obj.<sha256hex(key)>`, a constant 74
+> chars) — the full key stays in the record payload, so `get`/`list`/`locate` resolve
+> the real key without ever reversing the subject; `latest_envelope` filters the
+> replay to the exact key for digest-collision safety. Carried into the worker at
+> **v5.68.1** (ehdb-reference pin → `bbc5047`); in-kind object-mirror re-proof is
+> pending the next worker redeploy. **KV** (`noetl.kv.<bucket>.<hex(key)>`) and
+> **vector** (`noetl.vec.<hex(collection)>.<hex(point_id)>`) carry the same latent
+> hex-of-key pattern; KV's only live path uses short `circuit.<id>` keys so it is
+> unaffected today, but a long KV/vector key would hit the identical cap — same
+> digest-token fix is the follow-up.
 
 **Semantics vs external store.**
 
