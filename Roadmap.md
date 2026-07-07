@@ -854,6 +854,39 @@ ordering; a JetStream+Postgres `EventLogDriver` for the tunable surface
 read-execution serving surface; primary-serve cutover (dual-run verify +
 documented rollback, kind before GKE).
 
+#### Durable event-log backend — prereq for prod-primary
+
+**Status: first slice landed (2026-07-06)** — the durable **segment store +
+crash recovery** the Phase-6 note deferred as "production disk format", and
+the hard blocker the
+[prod-cutover runbook §C durability gate](Runbook-Prod-Cutover-EventLog)
+names for Stage C (the only backend today, `local_reference`, is a pod-local
+JSONL file lost on restart + divergent across replicas → not
+production-durable as the authoritative store under `primary`). Design note:
+[Durable Event-Log Backend](Design-Durable-EventLog-Backend); program +
+slice checklist tracked in
+[noetl/ehdb#254](https://github.com/noetl/ehdb/issues/254).
+
+Landed ([ehdb#253](https://github.com/noetl/ehdb/pull/253)):
+`ehdb-reference::durable_eventlog` — `DurableSegmentStore` (append-only
+CRC32-framed `seg-*.eslog` segments + size rollover, in-memory offset index,
+`fsync`-per-append, crash-recovery replay with torn-tail discard + bit-rot
+hard-error) and `DurableEventLogDriver` implementing the same
+`EventLogDriver` contract, behind the `EventLogStorageBackend`
+(`local_reference` | `durable_segment`) selector with `local_reference` the
+default. Payloads cold-loaded via the index (bounded index memory, the
+[#166](https://github.com/noetl/ai-meta/issues/166) property). CLI
+`durable-eventlog-recovery` proves zero-loss + ordering + scope +
+durable-cursor survival across a simulated restart. 17 tests incl. parity vs
+`LocalReference`; clippy `-D warnings` + fmt + workspace test green.
+In-container kind validation via the worker image is **PENDING — follow-up
+deploy**.
+
+Remaining slices: execution-affinity single-writer routing (XxHash64
+ownership, reads route-to-owner / cold-load) → shared object-store segment
+tier → worker wiring (`NOETL_EHDB_EVENTLOG_BACKEND`) → kind restart soak →
+prod-durability sign-off (clears §C; Stage C still user-gated per tier).
+
 ### Phase 7: Projection / Read-Model Engine
 
 **Status: in progress — design + engine slice merged

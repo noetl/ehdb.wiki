@@ -1,5 +1,45 @@
 # Sessions Log
 
+## 2026-07-06: Durable event-log backend — first slice (segment store + crash recovery)
+
+Landed the durable substrate the Phase-6 note deferred as "production disk
+format" and the [prod-cutover runbook §C durability gate](Runbook-Prod-Cutover-EventLog)
+names as the hard blocker for Stage C (primary cutover) — the only backend
+today, `local_reference`, is a pod-local JSONL file lost on restart +
+divergent across replicas, so it is not production-durable as the
+authoritative store under `primary`. **LOCAL/code only — no GKE/gcloud, no
+worker image build; validated via `cargo test` + `clippy -D warnings` + the
+built `ehdb-local-reference` selfcheck. In-container kind validation is
+PENDING — follow-up deploy.** No `repos/noetl` or `repos/server` changes.
+
+- **ehdb** — [#253](https://github.com/noetl/ehdb/pull/253):
+  `ehdb-reference::durable_eventlog` — `DurableSegmentStore` (append-only
+  CRC32-framed `seg-*.eslog` segments + size rollover, in-memory offset index
+  `global_seq → (segment, offset)` + per-execution index + durable-consumer
+  ack cursors, `fsync`-per-append, crash-recovery replay with torn-tail
+  discard+truncate and complete-bad-CRC hard error; payloads cold-loaded via
+  the index → bounded index memory, the
+  [noetl/ai-meta#166](https://github.com/noetl/ai-meta/issues/166) property).
+  `DurableEventLogDriver` implements the same `EventLogDriver` contract as
+  `LocalReferenceEventLogDriver`; `EventLogStorageBackend`
+  (`local_reference` default | `durable_segment`) fail-safe selector.
+  `exercise_durable_recovery` + `ehdb-local-reference durable-eventlog-recovery`
+  verb prove zero-loss + gapless ordering + per-execution scope + payload
+  fidelity + durable-cursor survival across a simulated restart.
+- **Evidence** — `durable-eventlog-recovery` → `{"recovered":true,
+  "zero_loss":true,"ordering_ok":true,"scope_ok":true,"payloads_match":true,
+  "cursor_survived":true,"pending_after_restart":2}`, exit 0; a durable
+  `seg-*.eslog` persists on disk. 17 tests incl. rollover across files,
+  torn-tail discard, bit-rot hard error, and **parity vs `LocalReference`
+  over identical ops**. `cargo fmt --all --check` + `clippy --workspace
+  --all-targets -D warnings` + `cargo test --workspace` all green.
+- **Design note** — [Durable Event-Log Backend](Design-Durable-EventLog-Backend)
+  (PVC-vs-object-store recommendation + flagged deploy assumptions).
+- **Tracking** — [#254](https://github.com/noetl/ehdb/issues/254) (program +
+  6-slice checklist); remaining slices: execution-affinity single-writer
+  routing → shared object-store tier → worker wiring → kind soak →
+  prod-durability sign-off.
+
 ## 2026-07-06: Phase 10 (Tunable-Backend Config Surface) — IMPLEMENTED → EHDB program (Phases 6–10) CODE-COMPLETE
 
 The final phase of the EHDB completion program landed: the consolidated
