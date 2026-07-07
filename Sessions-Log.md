@@ -1,5 +1,61 @@
 # Sessions Log
 
+## 2026-07-07 (evening): v5.68.0 live-drive proof — eventlog PASS, object BLOCKED by 256-char subject cap, KV unexercised
+
+Redeployed the kind data-plane worker pools (`noetl-worker-rust` = user,
+`noetl-worker-system-pool` = system) from `v5.67.0` to **`v5.68.0`** (image
+`localhost/noetl-worker:v5.68.0`, sha `f39a724abf8b`, native arm64; built with
+podman then `podman save` → `kind load image-archive` — the podman-provider-safe
+load path), keeping the full 5-tier shadow env unchanged
+(`NOETL_EHDB_ENABLED=1`, `{EVENTLOG,PROJECTION,KV,OBJECT,VECTOR}=shadow`,
+`LOCAL_REFERENCE_LOG=/tmp/ehdb-shadow-ref.jsonl`). 0 restarts. Reversible to
+`v5.67.0` (prior image + saved deploy specs).
+
+Drove `automation/pft_sql_probe_v2` via `POST /api/execute` → execution
+`332960196592668672`, **COMPLETED**, 13 events, 0 failed. Fresh-pod baseline: all
+mirror counters empty.
+
+- **eventlog — PASS (regression).** `noetl_ehdb_eventlog_ops_total{operation=
+  "mirror",outcome="mirrored"}` advanced 0→6 on **both** pools; `last_ok=1`,
+  `last_degraded=0`. Ref-store holds 6 entries for the exec (subject
+  `noetl.event.exec.332960196592668672`, stream `noetl_event_log`). Also surfaced
+  through the read-only query API (`GET /api/ehdb/executions` → the exec,
+  COMPLETED, event_count 13).
+- **object — HOOK FIRES LIVE but every real put is REJECTED (blocking defect).**
+  The `state_materializer` (system pool, `NOETL_STATE_SHARD_WRITE=true`) did 2
+  real `object_put`s for this exec (`.../state/open.feather` 146 B,
+  `.../state/sealed.feather` 148 B; authoritative writes succeeded, errors=0).
+  The armed mirror hook intercepted both →
+  `noetl_ehdb_object_ops_total{operation="mirror",outcome="invalid"} 2`,
+  `last_ok=0` — **0 mirrored, 2 invalid, 0 in the ref-store.** Root cause:
+  `ehdb-reference` `object::key_subject` hex-encodes the full key into the
+  registry subject `noetl.obj.<hex(key)>`, and `ehdb-stream::Subject::new` caps
+  subject length at **256 chars**. A real platform object key is ~140-150 B →
+  hex ~290-300 + `noetl.obj.` → subject ~300-310 > 256 → `InvalidIdentifier`.
+  **Any object key > 123 bytes fails.** Both `state_materializer` and
+  `result_producer_stage` build keys via `coords.physical_key(...)` in the long
+  `noetl/env=…/execution=…/state|result/…` shape, so the object mirror cannot
+  persist any real platform object. **Needs a fix in `ehdb-reference`** (hash the
+  key into the subject instead of hex-encoding it, or raise the cap) before the
+  object tier can mirror real drives.
+- **KV — NOT exercised by this drive shape.** The KV mirror lives in
+  `SpoolRuntime::persist_circuit` (bucket `noetl_subscription_circuit`), which
+  runs only in the subscription runtime. `noetl-worker-rust-subscription-pool`
+  is still on `p1-refs` with no EHDB env — outside the system+user roll — and a
+  pft `/api/execute` drive doesn't touch the subscription circuit, so nothing
+  mirrored. Predicted to mirror cleanly once exercised: the circuit key is
+  `circuit.<subscription_id>` (~40 B → subject ~115 chars < 256). Proving KV live
+  requires rolling the subscription pool to `v5.68.0` + shadow env (a bigger
+  version jump with login-path risk; deferred).
+
+**Net:** eventlog live-mirror proven again (v5.68.0 regression); object hook is
+in the live path but blocked by the reference engine's subject-length cap on real
+keys; KV still unproven on a real drive; projection/vector remain deferred.
+Cluster left on `v5.68.0` shadow. LOCAL kind only; no GKE/prod; `repos/noetl` +
+`repos/server` untouched (config/env only). Refs
+[ehdb#234](https://github.com/noetl/ehdb/issues/234),
+[ai-meta#241](https://github.com/noetl/ai-meta/issues/241).
+
 ## 2026-07-07: KV + object runtime mirrors wired into the live worker path (v5.68.0)
 
 Extended the event-log live-append hook (`v5.67.0`, worker#167) to two more
