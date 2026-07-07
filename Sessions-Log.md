@@ -47,6 +47,22 @@ v3.53.0 server image loaded — out of scope for this worker-mirror validation.
 Left in SHADOW on v5.67.0 so the user can watch real mirroring. Prod unchanged
 (worker v5.52.0 / server v3.52.0, all EHDB flags off).
 
+**Re-confirmed 2026-07-07 (independent second run):** a later session found the
+live pools had **drifted back to `v5.66.0-p10`** (pods recreated on the last
+`set image` value) — the mirror had gone dark again (`/tmp/ehdb-shadow-ref.jsonl`
+absent, only the `noetl_ehdb_readiness_*` family on `/metrics`, no
+`noetl_ehdb_eventlog_*`). Rebuilt `v5.67.0` (native arm64; the podman VM
+swap-died mid-build on `wasmtime-cranelift` and was recovered via
+`podman machine stop/start` + `podman start noetl-control-plane`, then rebuilt
+with the noetl server+worker pools scaled to 0 for headroom), re-rolled both
+data-plane pools, and re-proved the mirror with a fresh drive: execution
+`332760854506246144` (`pft_sql_probe_v2`, COMPLETED) → **6 mirrored events**
+(seq 301–306, subject `noetl.event.exec.332760854506246144`) in the ref store,
+counter `mirror/mirrored` climbing (273 → 344 → 378), `last_ok=1`,
+`last_degraded=0`, **0 restarts**, incumbent served all 13 events. **Takeaway:
+the pool is not sticky on v5.67.0 — a redeploy/recreate reverts it and the
+mirror goes dark until re-rolled.**
+
 ## 2026-07-06: Event-log shadow mirror wired into the LIVE event-emit path
 
 Closed the "runtime not wired" gap the [live-in-kind session](Sessions-Log)
