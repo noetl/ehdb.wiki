@@ -295,6 +295,61 @@ forward-only cutover: run `durable_segment` as the primary backend on a
 durable medium; the `local_reference` log stays readable for the shadow
 window.
 
+## Worker wiring (slice 4, landed)
+
+Slice 4 makes the durable stack **selectable + functional in `worker-rust`**
+([noetl/worker#171](https://github.com/noetl/worker/pull/171)). The worker's
+event-log tier constructs its storage engine from the backend axis instead of
+hard-coding the JSONL reference driver.
+
+**Selection seam — `worker-rust src/ehdb/eventlog_backend.rs`.** Resolves
+`NOETL_EHDB_EVENTLOG_BACKEND` (`EventLogStorageBackend::from_raw`, fail-safe)
+and, on `durable_segment`, builds the whole slice-1+2+3 stack:
+`SharedTierEventLog` (slice 3, shared publish / cold-load) over
+`AffinityRoutedEventLog` (slice 2, execution-affinity single-writer) over
+per-shard `DurableEventLogDriver` segment stores (slice 1). Shard ownership is
+built from the worker's **own** `NOETL_SHARD_INDEX` / `NOETL_SHARD_COUNT`
+(byte-identical XxHash64 to `crate::sharding::shard_for`), so the event-log
+shard a replica owns is the same shard as the drive it owns — the durable
+single-writer aligns with the drive-pool affinity.
+
+**Durable paths.** Derived from the configured `local_reference` log's parent
+(`<log-parent>/ehdb-durable/{local,shared,coldload}`) unless overridden:
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `NOETL_EHDB_EVENTLOG_BACKEND` | `local_reference` | Storage engine selector |
+| `NOETL_EHDB_EVENTLOG_DURABLE_DIR` | `<log-parent>/ehdb-durable` | Base for per-shard local stores + derived shared/coldload roots |
+| `NOETL_EHDB_EVENTLOG_SHARED_DIR` | `<base>/shared` | Shared-tier medium root (PVC / object-store) |
+
+**Where it dispatches.** `mirror_event` — the per-event **shadow mirror** AND
+the per-event **primary append** — routes through the selected backend; both
+backends yield the same `EventLogAppendOutcome`, so the parity path is
+backend-agnostic. A non-owned append under `durable_segment` is a neutral
+`EventLogOutcome::RoutedAway` (correct single-writer behaviour; never fires on
+`local_reference` / single-owner). `PRIMARY_SERVE_ACTIVATED` is unchanged and
+the primary path stays gated.
+
+**Config + selfcheck.** The worker's Phase-10 config resolution surfaces
+`eventlog_storage_backend` in the `ehdb-selfcheck config` matrix. A new
+`ehdb-selfcheck durable-eventlog` verb mirrors via the selected backend and, on
+`durable_segment`, independently reopens the owning shard store read-only to
+prove the appends replayed from durable segments (crash-recovery), not JSONL:
+
+```json
+{"suite":"ehdb-durable-eventlog-selfcheck","ehdb":"enabled","mode":"shadow",
+ "storage_backend":"durable_segment","ok":true,"durable_replay_records":3,
+ "durable_replay_ok":true}
+```
+
+**Disabled-by-default, reversible, zero behavior change when unset.** No env ⇒
+byte-identical JSONL append; flip the env back to restore the incumbent with no
+redeploy. Still the derived EHDB fabric — event authorship unchanged.
+
+The worker pins `ehdb-reference` at `cca0d0d` (slices 1-3 + object
+subject-digest fix). **In-cluster live proof is PENDING a worker-image
+redeploy** (slice 5).
+
 ## CLI
 
 `ehdb-local-reference` gains `durable-eventlog-recovery --root <dir>
@@ -398,9 +453,15 @@ on it.
    trait (filesystem/PVC now, EHDB object tier later) + `SharedTierEventLog`
    (owner publishes segments to shared; non-owner cold-loads / new owner
    hydrates from shared); fixed-width digest-integrity-checked segment keys.
-4. **Worker wiring** — `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment` resolved
-   in `worker-rust src/ehdb`, `ehdb-selfcheck` durable verb in the image.
-5. **Kind soak** — in-cluster dual-run + restart soak on `kind-noetl`.
+4. **Worker wiring** — ✅ landed
+   ([noetl/worker#171](https://github.com/noetl/worker/pull/171)):
+   `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment` resolved in `worker-rust
+   src/ehdb`, `ehdb-selfcheck durable-eventlog` verb in the image. See
+   [Worker wiring](#worker-wiring-slice-4-landed) below.
+5. **Kind soak** — in-cluster dual-run + restart soak on `kind-noetl`
+   (**PENDING a worker-image redeploy** — the durable-backend live proof
+   in-cluster runs a drive with `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment`
+   after the worker image is rebuilt + rolled).
 6. **Prod-durability sign-off** — the §C gate cleared: durable + single-
    writer proven, then Stage C is unblocked (still user-gated, per tier).
 
