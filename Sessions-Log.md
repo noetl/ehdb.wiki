@@ -54,7 +54,7 @@ keys; KV still unproven on a real drive; projection/vector remain deferred.
 Cluster left on `v5.68.0` shadow. LOCAL kind only; no GKE/prod; `repos/noetl` +
 `repos/server` untouched (config/env only). Refs
 [ehdb#234](https://github.com/noetl/ehdb/issues/234),
-[ai-meta#241](https://github.com/noetl/ai-meta/issues/241).
+[ehdb#241](https://github.com/noetl/ehdb/issues/241).
 
 ## 2026-07-07: KV + object runtime mirrors wired into the live worker path (v5.68.0)
 
