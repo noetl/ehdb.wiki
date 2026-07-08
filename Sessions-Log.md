@@ -1,6 +1,6 @@
 # Sessions Log
 
-## 2026-07-07 (deploy + live-drive PROOF): worker v5.69.0 in kind — OBJECT mirror fix re-proven (invalid→mirrored), PROJECTION mirror proven, event-log regression holds
+## 2026-07-07 (deploy + live-drive PROOF): worker v5.69.0 in kind — all four wired tiers PROVEN on live drives (OBJECT fix invalid→mirrored, PROJECTION, event-log, KV via spool-circuit runtime)
 
 Built worker **v5.69.0** (release `96a8b6b`, pins `ehdb-reference bbc5047`) as a
 native-arm64 VM-safe image (`CARGO_BUILD_JOBS=2`), loaded it into the kind node
@@ -43,18 +43,36 @@ projection drain run.
   outcomes). The mirrored exec surfaces end-to-end via `noetl ehdb query
   executions` (server `v3.53.0`).
 
-**KV — still pending (subscription-pool roll was SAFE).** Rolled
-`noetl-worker-rust-subscription-pool` `p1-refs`→`v5.69.0` + shadow env; it came
-up **healthy** (EHDB readiness ok, role=worker, 0 restarts, no login/health
-break). But the live KV mirror lives in `SpoolRuntime::persist_circuit`, which
-fires only for an **active spool subscription** — and no spool harness
-(`nats_e2e` credential + NATS source stream + downstream circuit / echo service)
-is provisioned in this cluster, so the idle pool never reaches that path. The KV
-mirror *mechanism* passes the in-image `ehdb-selfcheck mirror-kv`
-(`outcome="mirrored"`, parity clean), but the live circuit path is unexercised.
-Left on `v5.69.0` (healthy) for observation. Rollback (per pool): system/user →
-`set image …=v5.68.0`; subscription → `set image …=p1-refs` + `set env …-`
-(drop the 9 EHDB vars).
+**KV — PROVEN on the live circuit path (2026-07-07, later same day).** The
+subscription *pool* is a plain command-consumer (no `WORKER_MODE=subscription`),
+so it never builds a `SpoolRuntime` — the live KV mirror lives in a **dedicated
+subscription runtime**. Stood one up on worker `v5.69.0` + shadow env
+(`noetl-subscription-runtime`, `NOETL_SUBSCRIPTION_PATH=subscriptions/spool_outage_stream`)
+after registering the `nats_e2e` credential + `sub_ingest_default` playbook + the
+`spool_outage_stream` kind:Subscription (spool + one http-probed `warehouse`
+downstream), creating the `SPOOL_OUTAGE` NATS stream + `spool-drain` consumer, and
+deploying `spool-downstream-echo`. The runtime **activated** (`subscription_id
+333045155747598336`, "spool runtime active", downstreams=1), and
+`SpoolRuntime::persist_circuit` → `kv::mirror_live_put` fires every ~2 s probe
+tick + on each circuit state change:
+`noetl_ehdb_kv_ops_total{operation="mirror",outcome="mirrored"}` climbed
+monotonically **10 → 50+** (`kv_last_ok=1`, `degraded=0`, **zero `invalid`**). An
+induced downstream outage (scale echo → 0) tripped
+`subscription.circuit.opened` (trips=1, "buffering to spool") and advanced KV
+further; recovery (echo → 1) closed the circuit (another `persist_circuit`). The
+ref-store holds the real circuit record at subject
+`noetl.kv.noetl_subscription_circuit.<hex>`, hex-decoding to
+**`circuit.333045155747598336`** — a short key (~90-char subject, well under the
+256 cap; the KV live path never hits the object subject-length trap). The runtime
+also mirrors event-log (`mirrored` 2 — its own subscription lifecycle events).
+
+**All four wired tiers now proven on live drives** (event-log, object,
+projection, KV); **vector** stays deferred (no live upsert site). Whole stack
+left on `v5.69.0` shadow (3 data-plane pools + the subscription runtime + echo +
+`SPOOL_OUTAGE` stream) so all four tiers keep mirroring live. Rollback: pools →
+`set image …=v5.68.0` (subscription pool → `p1-refs` + drop EHDB env); delete the
+`noetl-subscription-runtime` + `spool-downstream-echo` deployments + the
+`SPOOL_OUTAGE` stream to remove the KV harness.
 
 ## 2026-07-07 (later still): projection runtime mirror LIVE-WIRED (windowed drain hook); vector mirror ready-but-unreachable (worker v5.69.0)
 

@@ -128,14 +128,19 @@ system reaches its self-hosting milestone.
   subject-length fix ([ehdb#256](https://github.com/noetl/ehdb/pull/256)
   `bbc5047`, worker `v5.68.1`): the object subject is now
   `noetl.obj.<sha256hex>` (74 chars, well under the 256 cap), and the ref-store
-  received the real platform-key objects. **KV** stays live-drive-**pending**:
-  `persist_circuit` fires only for an *active* spool subscription, and no spool
-  harness (`nats_e2e` credential + NATS source stream + downstream circuit) is
-  provisioned in this kind cluster — the subscription pool was rolled to
-  `v5.69.0` + shadow env and came up **healthy** (armed, 0 restarts, no login/
-  health break), and the KV mirror mechanism itself passes the in-image
-  `ehdb-selfcheck mirror-kv` (`outcome="mirrored"`, parity clean), but the live
-  circuit path remains unexercised. And the **projection** tier's runtime
+  received the real platform-key objects. **KV** is now **PROVEN on the live
+  circuit path too (2026-07-07)**: a dedicated subscription runtime
+  (`WORKER_MODE=subscription`, worker `v5.69.0` + shadow env) activated the
+  `subscriptions/spool_outage_stream` kind:Subscription (spool + one http-probed
+  downstream), so `SpoolRuntime::persist_circuit` fires every ~2 s probe tick and
+  on each circuit open/close → `kv::mirror_live_put`. The runtime's
+  `noetl_ehdb_kv_ops_total{operation="mirror",outcome="mirrored"}` climbed
+  monotonically (10 → 50+, `kv_last_ok=1`, `degraded=0`, zero `invalid`); an
+  induced downstream outage tripped `subscription.circuit.opened` and advanced it
+  further. The ref-store holds the real circuit record at subject
+  `noetl.kv.noetl_subscription_circuit.<hex>` where the hex decodes to
+  `circuit.<subscription_id>` (a short key → ~90-char subject, well under the 256
+  cap). And the **projection** tier's runtime
   mirror is now wired too (worker `v5.69.0`,
   [worker#170](https://github.com/noetl/worker/pull/170) `fa64e0a`) — via a
   **windowed cadence hook** at the off-server state-builder drain's post-batch
@@ -166,11 +171,10 @@ system reaches its self-hosting milestone.
   durable substrate). The durable-backend **later slices** (execution-affinity
   single-writer → shared object-store segment tier → worker wiring → kind
   restart soak → prod durability sign-off). All five runtime mirrors are now
-  code-wired: **eventlog + object + projection** are proven on live drives in
-  kind (worker `v5.69.0`, 2026-07-07 — object flipped `invalid`→`mirrored`,
-  projection via the windowed drain hook); **KV** is code-wired but its live
-  `persist_circuit` path is unexercised (idle subscription pool — no spool
-  harness in this cluster; mechanism selfcheck-proven); **vector** is
+  code-wired: **eventlog + object + projection + KV** are all proven on live
+  drives in kind (worker `v5.69.0`, 2026-07-07 — object flipped
+  `invalid`→`mirrored`, projection via the windowed drain hook, KV via a live
+  spool-subscription `persist_circuit` runtime); **vector** is
   code-ready + tested but **documented-unreachable** — no live platform
   vector-upsert site exists in the worker loop yet, so its hook lands with a
   future platform-RAG embed+upsert write site, not before. The
@@ -181,8 +185,10 @@ system reaches its self-hosting milestone.
   `noetl_ehdb_projection_ops_total{operation="materialize",outcome="materialized"}`
   to 4 on both data-plane pools via the windowed drain hook — parity held, no
   false divergence, no `invalid`. Event-log mirror held as a regression
-  (`mirrored` 6 both pools). Only **KV**'s live circuit is still pending (needs
-  the spool-subscription harness, above).
+  (`mirrored` 6 both pools). **KV** is now proven too (live `persist_circuit`
+  path via a spool-subscription runtime — see the object/KV paragraph above), so
+  **all four wired tiers (event-log, object, projection, KV) fire on live
+  drives**; only **vector** stays deferred (no live upsert site).
 - **Phase 10 (tunable-backend config surface) — IMPLEMENTED (2026-07-06).**
   The scattered `NOETL_EHDB_*` per-tier flags are consolidated into one
   coherent schema (`ehdb-reference::backends`: `PlatformTier` / `TierMode` /
