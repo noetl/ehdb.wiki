@@ -119,8 +119,23 @@ system reaches its self-hosting milestone.
   too (worker `v5.68.0`, [worker#168](https://github.com/noetl/worker/pull/168)
   `2ec2e2b`) — KV at the `SpoolRuntime::persist_circuit` NATS-KV write, object
   at the `ControlPlaneClient::object_put` chokepoint every object tier funnels
-  through (both env-armed shadow, disabled-by-default, error-isolated; live-drive
-  proof pending the next image redeploy). And the **projection** tier's runtime
+  through (both env-armed shadow, disabled-by-default, error-isolated). The
+  **object** mirror's live-drive proof landed **2026-07-07** on worker `v5.69.0`
+  in kind (both data-plane pools): a real `tests/large_tabular_result_test` drive
+  externalized a >inline-budget Arrow Feather result through `object_put`, and
+  the mirror metric advanced with `outcome="mirrored"` (system 2, user 1) — a
+  clean flip from `v5.68.0`'s `outcome="invalid"` (2), confirming the
+  subject-length fix ([ehdb#256](https://github.com/noetl/ehdb/pull/256)
+  `bbc5047`, worker `v5.68.1`): the object subject is now
+  `noetl.obj.<sha256hex>` (74 chars, well under the 256 cap), and the ref-store
+  received the real platform-key objects. **KV** stays live-drive-**pending**:
+  `persist_circuit` fires only for an *active* spool subscription, and no spool
+  harness (`nats_e2e` credential + NATS source stream + downstream circuit) is
+  provisioned in this kind cluster — the subscription pool was rolled to
+  `v5.69.0` + shadow env and came up **healthy** (armed, 0 restarts, no login/
+  health break), and the KV mirror mechanism itself passes the in-image
+  `ehdb-selfcheck mirror-kv` (`outcome="mirrored"`, parity clean), but the live
+  circuit path remains unexercised. And the **projection** tier's runtime
   mirror is now wired too (worker `v5.69.0`,
   [worker#170](https://github.com/noetl/worker/pull/170) `fa64e0a`) — via a
   **windowed cadence hook** at the off-server state-builder drain's post-batch
@@ -151,15 +166,23 @@ system reaches its self-hosting milestone.
   durable substrate). The durable-backend **later slices** (execution-affinity
   single-writer → shared object-store segment tier → worker wiring → kind
   restart soak → prod durability sign-off). All five runtime mirrors are now
-  code-wired: **eventlog + KV + object + projection** fire on live drives
-  (projection via the windowed drain hook, worker `v5.69.0`); **vector** is
+  code-wired: **eventlog + object + projection** are proven on live drives in
+  kind (worker `v5.69.0`, 2026-07-07 — object flipped `invalid`→`mirrored`,
+  projection via the windowed drain hook); **KV** is code-wired but its live
+  `persist_circuit` path is unexercised (idle subscription pool — no spool
+  harness in this cluster; mechanism selfcheck-proven); **vector** is
   code-ready + tested but **documented-unreachable** — no live platform
   vector-upsert site exists in the worker loop yet, so its hook lands with a
   future platform-RAG embed+upsert write site, not before. The
   **raw-tier query seam** (`/api/ehdb/tiers/{tier}` still returns
-  `501` → worker query handler follow-up). Live-drive re-proof of the projection
-  mirror (`noetl_ehdb_projection_*` advancing on a real drive) is **PENDING the
-  next image redeploy**.
+  `501` → worker query handler follow-up). Live-drive proof of the **projection**
+  mirror landed **2026-07-07** on worker `v5.69.0` in kind: the same
+  `tests/large_tabular_result_test` drive advanced
+  `noetl_ehdb_projection_ops_total{operation="materialize",outcome="materialized"}`
+  to 4 on both data-plane pools via the windowed drain hook — parity held, no
+  false divergence, no `invalid`. Event-log mirror held as a regression
+  (`mirrored` 6 both pools). Only **KV**'s live circuit is still pending (needs
+  the spool-subscription harness, above).
 - **Phase 10 (tunable-backend config surface) — IMPLEMENTED (2026-07-06).**
   The scattered `NOETL_EHDB_*` per-tier flags are consolidated into one
   coherent schema (`ehdb-reference::backends`: `PlatformTier` / `TierMode` /

@@ -1,5 +1,61 @@
 # Sessions Log
 
+## 2026-07-07 (deploy + live-drive PROOF): worker v5.69.0 in kind — OBJECT mirror fix re-proven (invalid→mirrored), PROJECTION mirror proven, event-log regression holds
+
+Built worker **v5.69.0** (release `96a8b6b`, pins `ehdb-reference bbc5047`) as a
+native-arm64 VM-safe image (`CARGO_BUILD_JOBS=2`), loaded it into the kind node
+(`podman save` + `kind load image-archive`), and rolled **both data-plane pools**
+— `noetl-worker-system-pool` (system role) and `noetl-worker-rust` (worker role)
+— from `v5.68.0` to `v5.69.0`, keeping the all-5-tier shadow env
+(`NOETL_EHDB_ENABLED=1`, `{EVENTLOG,PROJECTION,KV,OBJECT,VECTOR}=shadow`,
+`LOCAL_REFERENCE_LOG=/tmp/ehdb-shadow-ref.jsonl`). LOCAL/kind only, prod
+untouched (`repos/noetl` + `repos/server` untouched; config/env only).
+
+**Baseline (v5.68.0, the bug):** `noetl_ehdb_object_ops_total{operation="mirror",
+outcome="invalid"} 2` on the system pool — the pre-fix state where
+`ehdb-reference` hex-encoded the full object key into the NATS subject and
+`Subject::new`'s 256-char cap rejected ~150 B platform keys.
+
+**Real drive:** registered + exec'd `tests/large_tabular_result_test` distributed
+(exec `333041450319089664`, COMPLETED, 13 events) — a >inline-budget
+`{columns,rows}` result that the worker externalizes as an Arrow Feather object
+through the `ControlPlaneClient::object_put` chokepoint (real state-shard /
+result-tier platform keys), while normal event-log + off-server state-builder
+projection drain run.
+
+**PROVEN on v5.69.0 (both data-plane pools, fresh post-roll counters):**
+- **OBJECT — fix re-proven.** `object_ops_total{operation="mirror",
+  outcome="mirrored"}` = 2 (system) / 1 (user); **zero** `outcome="invalid"`.
+  The ref-store shows the real object at subject
+  `noetl.obj.055f20bc…9404` = `noetl.obj.<sha256hex>`, **74 chars** (under the
+  256 cap). Clean flip from the `invalid` baseline — this is the
+  [ehdb#256](https://github.com/noetl/ehdb/pull/256) `bbc5047` subject-length fix
+  landing on real keys.
+- **PROJECTION — live cadence hook proven.**
+  `projection_ops_total{operation="materialize",outcome="materialized"}` = 4 on
+  both pools via the windowed `state_builder::run_drain_loop` →
+  `projection::mirror_live_window` hook; parity held, no false key-divergence,
+  no `invalid`.
+- **EVENT-LOG — regression holds.** `eventlog_ops_total{operation="mirror",
+  outcome="mirrored"}` = 6 on both pools.
+- **Normal behavior unaffected:** drive COMPLETED, server keeps serving
+  (`/health` ok), 0 pod restarts, shadow never serves (no `serve`/`primary`
+  outcomes). The mirrored exec surfaces end-to-end via `noetl ehdb query
+  executions` (server `v3.53.0`).
+
+**KV — still pending (subscription-pool roll was SAFE).** Rolled
+`noetl-worker-rust-subscription-pool` `p1-refs`→`v5.69.0` + shadow env; it came
+up **healthy** (EHDB readiness ok, role=worker, 0 restarts, no login/health
+break). But the live KV mirror lives in `SpoolRuntime::persist_circuit`, which
+fires only for an **active spool subscription** — and no spool harness
+(`nats_e2e` credential + NATS source stream + downstream circuit / echo service)
+is provisioned in this cluster, so the idle pool never reaches that path. The KV
+mirror *mechanism* passes the in-image `ehdb-selfcheck mirror-kv`
+(`outcome="mirrored"`, parity clean), but the live circuit path is unexercised.
+Left on `v5.69.0` (healthy) for observation. Rollback (per pool): system/user →
+`set image …=v5.68.0`; subscription → `set image …=p1-refs` + `set env …-`
+(drop the 9 EHDB vars).
+
 ## 2026-07-07 (later still): projection runtime mirror LIVE-WIRED (windowed drain hook); vector mirror ready-but-unreachable (worker v5.69.0)
 
 Wired the two remaining EHDB tier mirrors into the live worker runtime, each with
