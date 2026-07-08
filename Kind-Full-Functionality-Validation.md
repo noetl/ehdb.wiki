@@ -1,5 +1,6 @@
 # Kind Full-Functionality Validation
 
+**Phase 2 — GSM-backed external integration + Muno end-to-end (2026-07-08).**
 **Phase 1 — Inventory, baseline, first run (2026-07-07).**
 
 Alesha's directive: *complete full functionality in the LOCAL kind
@@ -19,13 +20,38 @@ GKE.
 
 ## 0. Headline
 
-> **Update 2026-07-08 — both platform bugs FIXED + kind-revalidated.**
+> **Update 2026-07-08 (Phase 2) — external integration is GREEN in kind via
+> real Google Secret Manager, and the Muno/travel planner runs end-to-end.**
+> Standing up a host-ADC → in-cluster metadata bridge (no platform code
+> change — see §6) unblocked both GSM resolution paths. **9 external
+> providers now run for real in LOCAL kind** — Duffel, Google Places,
+> HotelBeds (hotels/activities/transfers), Firestore, Snowflake, OpenAI,
+> Anthropic — and the **Muno itinerary planner drives the full
+> flight→book→hotels→activities→transfers→summary→map sequence with live
+> provider data**. Kafka + Pub/Sub subscription drains also pass. The one
+> remaining external blocker is the already-filed `#151` keychain-template
+> gap (fixtures that consume `{{ keychain.* }}` render an empty token → 401);
+> the credentials themselves are reachable. Full matrix in §7. **No GKE/prod
+> touched; no secret values printed.**
+
+> **Update 2026-07-08 (Phase 1 close) — both platform bugs FIXED + kind-revalidated.**
 > BUG-1 (pagination self-loop wedge) and BUG-2 (large-result artifact-get
 > resolve 404) are fixed and merged: `noetl/server#278` → **v3.53.1**,
 > `noetl/worker#173` → **v5.70.2** (umbrella `noetl/ai-meta#179`). All five
 > affected fixtures reach terminal `COMPLETED` in kind on the fix build
 > (server `v3.54.0-rc2` / worker `v5.71.0-rc1`, code-equivalent to the
 > released versions). Evidence in §3a/§5. Core gate is now **65/65**.
+
+### Phase 2 scoreboard
+
+| Set | Result | Notes |
+| :-- | :-- | :-- |
+| External providers (real GSM creds) | **9 LIVE** | Duffel, Google Places, HotelBeds ×3, Firestore, Snowflake, OpenAI, Anthropic |
+| Muno planner end-to-end | **GREEN** | flight→book(real Duffel TEST order)→hotels→activities→transfers→summary→map, all live |
+| Subscription drains | **2 PASS** | Kafka + Pub/Sub (seed+drain+ack, count=5) |
+| `#151`-blocked fixtures | **3 groups** | amadeus_ai_* + ops LLM + auth0 token — creds reachable, fixture uses broken `{{keychain}}` template |
+| Live-gateway-only | **1** | IBKR (needs a running IB gateway) |
+| Non-cred residual | fixture drift | 6 FIXTURE-E + 2 fixture-data (internet_postgres, ducklake) |
 
 | Set | Run | PASS | FAIL/blocked | Notes |
 | :-- | --: | --: | --: | :-- |
@@ -345,6 +371,117 @@ provider-sandbox credential bundle (Phase 2 decision for Alesha).
    green to the scope Alesha picks in (4).
 
 ---
+
+## 6. Phase 2 — the GSM metadata bridge (deploy-time, no code change)
+
+kind (podman) has no GKE metadata server, so neither GSM resolution path
+worked out of the box. Both were unblocked with deploy-time provisioning
+only — **no `repos/noetl` or `repos/server` source change**.
+
+Two paths, both fixed:
+
+1. **Server-side keychain `provider: gcp`** (`repos/server/src/secrets/gcp.rs`
+   `GcpSecretManager`) mints a token from `NOETL_GCP_METADATA_TOKEN_URL`
+   (default `metadata.google.internal`), then calls the Secret Manager REST
+   `:access` endpoint. Fix: `kubectl set env deploy/noetl-server-rust`
+   `NOETL_GCP_METADATA_TOKEN_URL=http://host.containers.internal:48710/token`
+   + `GOOGLE_CLOUD_PROJECT=noetl-demo-19700101`. KEK stays the `local` dev
+   key (credentials already decrypt in kind).
+2. **Worker in-python metadata read** — the provider MCP playbooks
+   (`automation/agents/mcp/{duffel,hotelbeds,google-places,firestore}`) do a
+   stdlib-urllib `GET http://metadata.google.internal/.../token` → GSM REST
+   read **inside a `kind: python` step** (the pattern
+   [noetl/ai-meta#137](https://github.com/noetl/ai-meta/issues/137) /
+   [#151](https://github.com/noetl/ai-meta/issues/151) established for prod).
+   The URL is hardcoded, so the fix is an in-cluster relay + `hostAliases`.
+
+**Bridge components** (session artifacts; re-create to reproduce):
+
+| Component | What it is |
+| :-- | :-- |
+| Host ADC token shim | `python3` on the host `0.0.0.0:48710`, returns `{access_token, expires_in}` from `gcloud auth application-default print-access-token` (host ADC holds `secretmanager.secretAccessor` on the project). Any path → token; cached ~50 min. |
+| In-cluster relay | `Deployment/Service gcp-metadata` in ns `noetl` — alpine running `socat TCP-LISTEN:80,fork TCP:host.containers.internal:48710`. Stable ClusterIP. |
+| `hostAliases` | On all 4 worker pools: `metadata.google.internal` → the relay ClusterIP. |
+
+Chain proven: worker pod → `metadata.google.internal:80` → relay → host
+shim → `gcloud` ADC token → real GSM (`secretmanager :access` HTTP 200).
+Server-side resolution confirmed via logs `keychain.resolve provider=gcp`
++ `secret.fetch … duffel-api-test`. **No secret value is ever logged or
+printed** — verification is by http status / length / boolean only.
+
+## 7. Phase 2 — external-provider matrix (LOCAL kind, real GSM)
+
+| Provider | Cred source | Playbook run | Result |
+| :-- | :-- | :-- | :-- |
+| **Duffel** (flights) | GSM `duffel-api-test` (in-python) | `mcp/duffel search_offers` JFK→CDG | ✅ 10 real offers (orq_…) |
+| **Google Places** | GSM `google-maps-widget-key` (in-python) | `mcp/google-places nearby_search`/`search_text` | ✅ 10 places (Eiffel Tower) |
+| **HotelBeds hotels** | GSM `hotelbeds-hotels-test` (in-python) | `mcp/hotelbeds search_hotels` Paris | ✅ 10 hotels |
+| **HotelBeds activities** | GSM `hotelbeds-activities-test` | `mcp/hotelbeds-activities search_activities` | ✅ 10 activities |
+| **HotelBeds transfers** | GSM `hotelbeds-transfers-test` | `mcp/hotelbeds-transfers search_transfers` | ✅ 31 transfer refs |
+| **Firestore** | WI/GSM (in-python) | `mcp/firestore query_collection` | ✅ query OK (empty collection, auth clean) |
+| **Snowflake** | stored `sf_test` (`auth:` alias) | `snowflake_postgres` | ✅ COMPLETED, rows, no auth error |
+| **OpenAI** | GSM `openai-api-key` (in-python probe) | `GET /v1/models` | ✅ HTTP 200 |
+| **Anthropic** | GSM `anthropic-api-key` (in-python probe) | `GET /v1/models` | ✅ HTTP 200 |
+| **GCS** | HMAC `gcs-key-id`/`gcs-secret-key` | `gcs_storage_test` (§3b) | ✅ PASS (Phase-1 BUG-2 fix) |
+| **Amadeus** | GSM (via `{{keychain}}`) | `amadeus_ai_*`, `mcp/amadeus` | ⚠️ **#151** — completes but 401 (empty keychain template) |
+| **OpenAI/Anthropic (ops LLM)** | GSM (via `{{keychain}}`) | `ops/playbook_ai_*` | ⚠️ **#151** — completes but 401 (cred reachable, fixture pattern broken) |
+| **Auth0** | stored `auth0_client` (via `{{keychain}}`) | `api_integration/auth0/get_auth0_token` | ⚠️ **#151** + `endpoint`→`url` DSL drift |
+| **IBKR** | stored `ib_gateway`/`ib_paper` | `automation/ibkr/{maintain,verify}` | 🔸 needs a live IB gateway session (no-ops without) |
+
+### Muno / travel planner — flagship, full flow GREEN in kind
+
+Planner registered `muno/playbooks/itinerary-planner` (v15) + 6 MCP
+sub-playbooks. Driven one turn at a time via
+`POST /api/execute {path, workload:{thread_id, user_uid, event_type,
+event_payload}}`; widgets read from `/api/replay/state` → `final_result`
+render context. Every turn COMPLETED with **live** provider data:
+
+| Turn | Widget | Live data |
+| :-- | :-- | :-- |
+| flight search | `flight_list` | 10 real Duffel offers |
+| book flight | `order_confirmation` | real Duffel **TEST** order confirmed |
+| → hotels | `hotel_list` | 10 real HotelBeds hotels |
+| → activities | `activity_list` | 10 real HotelBeds activities |
+| → transfers | `transfer_list` | 10 real HotelBeds transfers |
+| → summary | `itinerary_summary` + `calendar_view` | computed itinerary |
+| confirm | `map_view` | "trip to Paris confirmed — Flight AA SFO→XCR" |
+
+Bookings are TEST/sandbox only (Duffel test token). OpenAI slot extraction
+is best-effort: the planner falls back to heuristic extraction when the
+`{{ keychain.openai_token.api_key }}` template renders empty (#151), and the
+flow still completes.
+
+### Subscription drains (Kafka + Pub/Sub)
+
+`scripts/kind_validate_subscription_{kafka,pubsub}.sh` seed a topic +
+subscription, publish 5 messages, drive the bounded-drain fixture, and
+assert. Both **PASS** (count=5, acked=true) after re-registering the
+`kafka_e2e`/`pubsub_e2e` creds (Phase-1 SETUP-C).
+
+## 8. Phase 2 — residual to "all green in kind"
+
+1. **`#151` keychain-template gap (repo:server, already filed).** Fixtures
+   that consume `{{ keychain.NAME.KEY }}` (amadeus_ai_*, ops LLM,
+   auth0 token) render an empty token → 401. The credentials are reachable
+   (proven via the in-python probes). Fix is a server change (populate the
+   keychain namespace in the worker render context) — out of the
+   "prefer running over code changes" scope for this session; the in-python
+   metadata pattern is the working alternative Muno already uses.
+2. **IBKR** needs a live Interactive Brokers gateway session — not
+   reproducible in kind even with GSM. Documented residual.
+3. **FIXTURE-E (6 DSL-drift)** + **2 fixture-data bugs** (internet_postgres
+   `22P02` JSON, ducklake missing `users` table) — fixture maintenance, not
+   platform defects.
+4. **Bridge is a session artifact.** The host ADC shim + in-cluster relay +
+   hostAliases must be re-established to reproduce GSM in kind (§6). A durable
+   variant (in-cluster SA-key minter, or an ops manifest) would remove the
+   host dependency.
+
+**Verdict:** the platform execution model + external integration are green
+in kind to the provider-sandbox scope. The only external gaps are a filed
+server bug (#151), a live-gateway dependency (IBKR), and fixture drift —
+none is a newly-discovered platform defect. GKE remains gated on Alesha's
+call per §5 process.
 
 ## Related
 

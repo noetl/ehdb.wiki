@@ -1,5 +1,38 @@
 # Sessions Log
 
+## 2026-07-08 (kind-first): full-functionality validation Phase 2 — GSM external integration + Muno end-to-end
+
+New capability (Alesha): **kind CAN reach Google Secret Manager.** Phase 2
+stood up the external-integration tier for real in LOCAL kind and drove the
+Muno/travel planner end-to-end. **No GKE/prod touched; no secret values
+printed; no `repos/noetl`/`repos/server` source change.** Matrix on
+**[Kind-Full-Functionality-Validation](Kind-Full-Functionality-Validation)**
+(§6–§8).
+
+- **GSM metadata bridge (deploy-time only):** host-ADC token shim
+  (`gcloud auth application-default print-access-token` on `:48710`) →
+  in-cluster `socat` relay `Deployment/Service gcp-metadata` →
+  `hostAliases metadata.google.internal` on all 4 worker pools; plus
+  `NOETL_GCP_METADATA_TOKEN_URL` + `GOOGLE_CLOUD_PROJECT` on noetl-server.
+  Unblocks both GSM paths (server keychain `provider: gcp` **and** the
+  worker in-python metadata read the MCP playbooks use).
+- **9 external providers LIVE with real GSM creds:** Duffel (10 offers),
+  Google Places (10), HotelBeds hotels/activities/transfers (10/10/31),
+  Firestore (query OK), Snowflake (rows), OpenAI + Anthropic (`/v1/models`
+  200). GCS already green (Phase-1 BUG-2).
+- **Muno planner FULL end-to-end green in kind:** flight-search (10 Duffel)
+  → book (real Duffel **TEST** order) → hotels → activities → transfers →
+  summary+calendar → confirm→`map_view`. All turns COMPLETED with live data.
+- **Kafka + Pub/Sub subscription drains PASS** (seed+drain+ack, count=5)
+  after re-registering the Phase-1 SETUP-C creds. SETUP-D aliases
+  (`pg_tutorial`, `noetl_connection`) registered.
+- **Residual (not new platform bugs):** `#151` keychain-template gap
+  (amadeus_ai_* / ops LLM / auth0 token complete but 401 — creds reachable,
+  fixture uses broken `{{keychain}}`); IBKR needs a live gateway; 6 FIXTURE-E
+  DSL-drift + 2 fixture-data bugs. GKE stays gated on Alesha's scope call.
+- Baseline unchanged: server `v3.54.0-rc2`, workers `v5.71.0-rc1`, EHDB
+  shadow + durable_segment (user pool), `NOETL_STATE_BUILDER=offserver`.
+
 ## 2026-07-07 (kind-first): full-functionality validation Phase 1 — inventory, baseline, first run
 
 Alesha directive: *complete full functionality in LOCAL kind first — test all
