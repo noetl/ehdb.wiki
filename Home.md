@@ -153,7 +153,18 @@ system reaches its self-hosting milestone.
   live-wired — no platform vector-upsert site exists in the worker loop today
   (RAG ingest is lexical, not embedding vectors), so wiring it would create a
   hook that never fires (documented seam: a future platform-RAG embed+upsert in
-  `executor/command.rs`). And the read-only
+  `executor/command.rs`). **Subject-length hardening — all three tiers
+  (2026-07-08).** The KV + vector registry subjects now use a fixed-width
+  SHA-256 digest token (`noetl.kv.<bucket>.<sha256hex(key)>`,
+  `noetl.vec.<sha256hex(collection)>.<sha256hex(point_id)>`), matching the object
+  tier — so a long id can't overflow the 256-char `Subject` cap
+  ([ehdb#259](https://github.com/noetl/ehdb/pull/259) `52120a7` /
+  [ehdb#260](https://github.com/noetl/ehdb/issues/260); worker pin bump
+  [worker#172](https://github.com/noetl/worker/pull/172)). Forward-safety: the
+  live KV proof above used short `circuit.<id>` keys that never overflowed, and
+  there's no live vector site, so nothing was broken — the digest token keeps a
+  future long-key path (KV #115 program-coherence, platform-RAG vectors) bounded.
+  In-kind live re-proof of the new KV subject is deferred. And the read-only
   [Query Interface](EHDB-Query-Interface) serves
   those mirrored executions **end-to-end** through the **noetl server v3.53.0**
   `/api/ehdb/*` API + the `noetl ehdb query` CLI

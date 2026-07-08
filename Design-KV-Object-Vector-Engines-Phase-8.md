@@ -122,13 +122,16 @@ pub trait KvStateDriver {
 ```
 
 **Storage over EHDB primitives.** Each write is one append to a single canonical
-`noetl_kv_state` stream, scoped by a per-key subject `noetl.kv.<bucket>.<hex(key)>`.
+`noetl_kv_state` stream, scoped by a per-key subject
+`noetl.kv.<bucket>.<sha256hex(key)>`.
 A `get` is the latest record of that key's subject-filtered replay; a bucket `scan`
 is the `noetl.kv.<bucket>.>` replay folded to the latest record per key. Keys
-carrying `.`/`/` (real NoETL keys like `circuit.12345`) are **hex-encoded into a
-single subject token**; the original key rides in the record envelope so scans
-reconstruct real keys. `KeepAll` retention keeps the whole write history, so any
-past state is a replay (append-only, immutable, replay-is-truth).
+carrying `.`/`/` (real NoETL keys like `circuit.12345`) are reduced to a
+**fixed-width SHA-256 digest token** (the bucket stays a literal token, so the
+bucket scan is unchanged); the original key rides in the record envelope so scans
+reconstruct real keys and per-key reads filter the replay to the exact key.
+`KeepAll` retention keeps the whole write history, so any past state is a replay
+(append-only, immutable, replay-is-truth).
 
 **Semantics vs NATS-KV.**
 
@@ -189,12 +192,14 @@ registry history, so replay is truth.
 > chars) — the full key stays in the record payload, so `get`/`list`/`locate` resolve
 > the real key without ever reversing the subject; `latest_envelope` filters the
 > replay to the exact key for digest-collision safety. Carried into the worker at
-> **v5.68.1** (ehdb-reference pin → `bbc5047`); in-kind object-mirror re-proof is
-> pending the next worker redeploy. **KV** (`noetl.kv.<bucket>.<hex(key)>`) and
-> **vector** (`noetl.vec.<hex(collection)>.<hex(point_id)>`) carry the same latent
-> hex-of-key pattern; KV's only live path uses short `circuit.<id>` keys so it is
-> unaffected today, but a long KV/vector key would hit the identical cap — same
-> digest-token fix is the follow-up.
+> **v5.68.1** (ehdb-reference pin → `bbc5047`), and re-proven in-kind on the
+> worker v5.69.0 shadow drive (`outcome="invalid"` → `"mirrored"`, subject a
+> 74-char digest). **KV** and **vector** carried the same latent hex-of-id
+> pattern and are now **fixed the same way**
+> ([ehdb#259](https://github.com/noetl/ehdb/pull/259) /
+> [ehdb#260](https://github.com/noetl/ehdb/issues/260), 2026-07-08) — see the
+> KV and vector sections above/below for the digest-token subjects, and the
+> callout under *Subject digest tokens (all three tiers)* below.
 
 **Semantics vs external store.**
 
@@ -237,10 +242,13 @@ pub trait VectorDriver {
 
 **Storage over EHDB primitives.** Each upsert is one append to a single canonical
 `noetl_vector_index` stream, scoped by a per-point subject
-`noetl.vec.<hex(collection)>.<hex(point_id)>`. A collection query is the
-`noetl.vec.<hex(collection)>.>` replay folded to the latest live record per point.
-The collection + point id ride in the record envelope **verbatim** (hex-encoded into
-subject tokens only), so ids carrying `.` / `/` round-trip. `KeepAll` retention keeps
+`noetl.vec.<sha256hex(collection)>.<sha256hex(point_id)>`. A collection query is the
+`noetl.vec.<sha256hex(collection)>.>` replay folded to the latest live record per
+point (the collection filter digests the collection identically, so it stays
+consistent with the per-point subject). The collection + point id ride in the record
+envelope **verbatim** (digested into subject tokens only), so ids carrying `.` / `/`
+round-trip and a long id can never overflow the 256-char subject cap; the fold
+guards on the exact collection for digest-collision safety. `KeepAll` retention keeps
 the whole write history, so replay is truth. Query scoring is the same cosine +
 descending-rank shape as `ehdb_retrieval::InMemoryRetrievalCatalog::search_similar`
 (the Phase-E retrieval path), so a shadow's top-k tracks the incumbent retrieval —
@@ -410,6 +418,43 @@ Phase-10 tunable surface:
   path.
 - NATS-KV / external-object-store / Qdrant `*Driver` implementations for the tunable
   surface (**Phase 10**) so dual-run can select either engine per tier.
+
+## Subject digest tokens (all three tiers)
+
+All three registry-backed tiers address a record's NATS subject by a **fixed-width
+SHA-256 digest token** of the logical id, not the id's own hex. This is the single
+shared invariant that keeps every per-id subject bounded under the 256-char
+`ehdb-stream::Subject::new` cap regardless of id length:
+
+| Tier | Subject | Digested token(s) | Literal token(s) |
+|---|---|---|---|
+| Object | `noetl.obj.<sha256hex(key)>` | key | — |
+| KV | `noetl.kv.<bucket>.<sha256hex(key)>` | key | bucket (so `noetl.kv.<bucket>.>` scan is unchanged) |
+| Vector | `noetl.vec.<sha256hex(collection)>.<sha256hex(point_id)>` | collection, point id | — |
+
+Why a digest, not the id's hex: a real ~140-150-byte platform coordinate key
+hex-encodes (2 chars/byte) past the 256-char cap and `Subject::new` rejects it —
+proven live on the object tier (worker v5.68.0 shadow, `outcome="invalid"`). A
+64-char digest keeps each per-id token constant-width. The full ids always live in
+the record payload (`ObjectEnvelope.key`, `KvEnvelope.key`,
+`VectorEnvelope.{collection,point_id}`), so `get`/`list`/`scan`/`query`/`locate`
+resolve the real ids without ever reversing the subject — the subject is purely a
+routing token. Per-id reads filter the subject-matched replay to the exact stored
+id, and the vector collection-scan fold guards on the exact collection, so a
+(cryptographically infeasible) digest collision can never resolve or co-mingle a
+colliding id's record.
+
+Delivery: object [ehdb#256](https://github.com/noetl/ehdb/pull/256) (worker
+v5.68.1); KV + vector [ehdb#259](https://github.com/noetl/ehdb/pull/259) /
+[ehdb#260](https://github.com/noetl/ehdb/issues/260) (worker pin bump
+[noetl/worker#172](https://github.com/noetl/worker/pull/172)). The KV + vector fix
+is forward-safety — the live KV path uses short `circuit.<id>` keys and there is no
+live worker vector-upsert site, so nothing was broken in live use; the digest token
+keeps a future long-key KV (#115 program-coherence) or platform-RAG vector-ingest
+path from overflowing. Compatibility: moving to the digest subject moves where
+records live; the affected data is shadow-tier EHDB platform state in throwaway kind
+clusters (never business data, never GKE/prod, `NOETL_EHDB_*` flags default off), so
+a clean cutover is fine and no migration is written.
 
 ## Related
 

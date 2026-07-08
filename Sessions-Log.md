@@ -1,5 +1,39 @@
 # Sessions Log
 
+## 2026-07-08 (fix): KV + vector registry subjects hardened with SHA-256 digest tokens (ehdb#259 / worker#172)
+
+Closed the last two tiers carrying the subject-length overflow that #256 fixed in
+the object tier. `ehdb-reference` built the KV subject `noetl.kv.<bucket>.<hex(key)>`
+and the vector subject `noetl.vec.<hex(collection)>.<hex(point_id)>` by hex-encoding
+the full ids (2 chars/byte); `ehdb-stream::Subject::new` caps a subject at 256 chars,
+so a long id overflows → `InvalidIdentifier`. **Reproduced** (math + in-code test):
+a ~150-byte KV key → **335-char** subject; a real RAG collection (102 B) + point
+(117 B) → **449-char** subject — both > 256. Not broken in live use only because the
+one live KV path uses short `circuit.<id>` keys and there's no live worker
+vector-upsert site.
+
+**Fix ([ehdb#259](https://github.com/noetl/ehdb/pull/259), merged `52120a7`):**
+address each subject by a fixed-width **SHA-256 digest token** —
+`noetl.kv.<bucket>.<sha256hex(key)>` (bucket stays literal so the bucket scan is
+unchanged) and `noetl.vec.<sha256hex(collection)>.<sha256hex(point_id)>` (collection
+filter digests the collection identically). Full ids stay in the record payload;
+per-id reads filter the replay to the exact id and the vector query fold guards on
+the exact collection (digest-collision safety). Tracking issue
+[ehdb#260](https://github.com/noetl/ehdb/issues/260) opened + closed (symmetric with
+the object #257 trail).
+
+**Validation (LOCAL only):** `cargo test -p ehdb-reference` **220 passed** (new
+long-key/long-id round-trips + in-code reproduction that the OLD hex subject is
+rejected by the cap); clippy + fmt clean; selfcheck `kv-primary-serve` +
+`vector-primary-serve` seeds switched to the real long coordinate form — both exit 0,
+`served_by_ehdb=true`, `dual_run_holds=true`; object regression clean. No worker image
+build. Worker `ehdb-reference` pin `cca0d0d → 52120a7`
+([noetl/worker#172](https://github.com/noetl/worker/pull/172), pin+lockfile only,
+`cargo check` clean) — **in-kind live re-proof deferred** (no live long-key path
+exercises it yet). All `NOETL_EHDB_*` flags default off; prod worker v5.52.0 /
+server v3.52.0 untouched; `repos/noetl` + `repos/server` untouched. Refs
+noetl/ai-meta#241.
+
 ## 2026-07-07 (deploy + live-drive PROOF): worker v5.69.0 in kind — all four wired tiers PROVEN on live drives (OBJECT fix invalid→mirrored, PROJECTION, event-log, KV via spool-circuit runtime)
 
 Built worker **v5.69.0** (release `96a8b6b`, pins `ehdb-reference bbc5047`) as a
