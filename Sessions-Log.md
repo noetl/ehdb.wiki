@@ -1,5 +1,38 @@
 # Sessions Log
 
+## 2026-07-07 (kind-first): full-functionality validation Phase 1 — inventory, baseline, first run
+
+Alesha directive: *complete full functionality in LOCAL kind first — test all
+playbooks — before GKE.* Phase 1 = inventory + baseline + first run. **LOCAL
+kind only; no GKE/prod action.** New page
+**[Kind-Full-Functionality-Validation](Kind-Full-Functionality-Validation)**
+is the living test matrix that scopes "done in kind".
+
+- **Catalog:** 268 playbook/automation files inventoried across e2e + noetl +
+  ops + travel, categorised self-contained / in-cluster-infra / cred-blocked /
+  infra-deploy / GKE-only.
+- **Baseline standardised:** all 4 worker pools → `noetl-worker:v5.70.0`
+  (was skewed v5.70.0 user / v5.69.0 others), server v3.53.0, EHDB tiers
+  **shadow**, durable_segment event-log backend on the user pool PVC (byte-
+  identical, non-primary). Reset cleared a system-pool orchestrate backlog
+  (~720 stale `__orchestrate__` re-drives draining ~0.6/s) + leaked NATS
+  consumers (`drifttest` 23 992 msgs; 8 orphaned `noetl_events` consumers)
+  that were starving new executions. Post-reset `hello_world` = 4 s. Postgres
+  `noetl.event` never touched.
+- **Runs:** core self-contained gate **61 PASS / 4 FAIL (65)**; extended
+  in-cluster-infra **9 PASS / 11 non-green (20)**; EHDB probes 2/2
+  (`pft_sql_probe_v2`, `large_tabular_result_test`). ~70 distinct green.
+  EHDB projection/query/durable **live**; KV/object/vector shadow (segments
+  26.9→32.3 MB across runs).
+- **Two platform bugs** (each = 1 root cause, multi-fixture): BUG-1 pagination
+  `max_iterations`/`retry` continuation wedge; BUG-2 large-result
+  `output_select`/storage-tier resolve → `/api/result/resolve` 404
+  (3 fixtures). Rest non-green = cred setup (kafka/pubsub decryption, 2
+  missing aliases) + 6 fixture DSL-drift. Core execution model is healthy in
+  kind.
+- ehdb-wiki: new validation page + `_Sidebar` + this log. `repos/noetl` +
+  `repos/server` untouched; no prod/GKE.
+
 ## 2026-07-07 (sign-off): durable event-log backend — prod-durability sign-off PACKAGE (ehdb#254 slice 6)
 
 Assembled the **slice-6 prod-durability sign-off package** — decision-ready
