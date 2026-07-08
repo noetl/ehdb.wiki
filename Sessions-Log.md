@@ -1,5 +1,46 @@
 # Sessions Log
 
+## 2026-07-08 (kind-first): Phase 3.5 — #151 keychain PRs MERGED, event-log leak FIXED, Auth0 GREEN, OpenAI+IBKR scoped out
+
+Merge + close-out of the `#151` keychain work, with a real safety catch. **No
+GKE/prod; no secret values printed or committed.** Headline in
+**[Kind-Full-Functionality-Validation](Kind-Full-Functionality-Validation)** §0.
+
+- **Leak-safety re-verification caught a real leak before merge.** A fresh
+  standalone keychain-http probe (hop-1) deferred cleanly, but a fresh
+  two-step probe matching the `ops/execution_ai_analyze` `openai_triage` shape
+  (http step referencing a prior step's output **and** a `{{ keychain.* }}`
+  header) leaked `Bearer sk-<key>` into `command.issued` on rc3. So the leak
+  was **not** a "heavily-rerun anomaly" — it reproduced on any hop≥2
+  drive-built keychain-http step.
+- **Root cause:** the off-server drive runs as an `__orchestrate__`
+  (`tool_kind=wasm`) command whose input embeds the whole playbook incl.
+  follow-up steps' `{{ keychain.* }}`; the worker's generic dispatch ran
+  `inject_keychain_namespace` over that input, resolving the secret into the
+  **drive's** context, which the drive then persisted into the follow-up
+  `command.issued`.
+- **Fix (worker#174):** skip keychain injection/render for the
+  `__orchestrate__` drive command; the control plane operates on deferred
+  placeholders only, keychain resolves at the terminal user-pool dispatch
+  (unchanged). Rebuilt `noetl-worker:v5.71.0-rc4`, rolled all 4 pools.
+  **Before/after:** rc3 `Bearer sk-<LEAKED>` → rc4 `Bearer {{ keychain.* }}`
+  (0 `Bearer sk-`); user pool still resolves at dispatch; http call succeeds.
+  Regression test added.
+- **Merged (squash):** server#279 → **v3.53.2** (`fe500df9`), worker#174 →
+  **v5.70.3** (`2031a8b4`, incl. leak fix), e2e#85 (`252006f8`), ops#235
+  (`541e6b0d`).
+- **Auth0 password-grant fixture GREEN:** test-user password stored in GSM
+  (`auth0-test-user-password`), referenced via a `provider: gcp` keychain
+  entry — never a plaintext workload input. Auth0 returned HTTP 200 + real
+  access_token (`expires_in 86400`); playbook COMPLETED via success path;
+  password absent from `noetl.event`. eid `333298747507216384`. Verified by
+  boolean/length only.
+- **Scope:** OpenAI (`429 insufficient_quota`, external billing) + IBKR (live
+  gateway) formally **scoped out** per Alesha; ops-LLM trio + amadeus OpenAI
+  steps scoped-out for their OpenAI-dependent portion only (keychain proven).
+- Pointer bumps: server `fe500df9`, worker `2031a8b4`, e2e `252006f8`, ops
+  `541e6b0d`, ehdb-wiki (this doc).
+
 ## 2026-07-08 (kind-first): Phase 3 — #151 keychain-template gap FIXED (platform) + durable GSM bridge
 
 The last-mile pass on the kind full-functionality effort. **#151 fixed as a

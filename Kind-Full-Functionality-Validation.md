@@ -20,6 +20,61 @@ GKE.
 
 ## 0. Headline
 
+> **Update 2026-07-08 (Phase 3.5) — everything IN SCOPE is green in kind; the
+> only residuals are OpenAI + IBKR, both formally SCOPED OUT. The four `#151`
+> keychain PRs are MERGED, a follow-up event-log secret leak found during
+> re-verification was FIXED before merge, and the Auth0 password-grant fixture
+> is GREEN end-to-end via a GSM-backed password.**
+>
+> **All-green headline:** the NoETL platform execution model — including
+> external-integration keychain resolution — is **green in LOCAL kind to the
+> in-scope provider set**. The only non-green items are **OpenAI** (test-key
+> billing `429 insufficient_quota`) and **IBKR** (needs a live IB gateway) —
+> **both scoped out** per Alesha as external-account limits, not platform
+> defects. Fixtures whose *full* completion depends on OpenAI translation
+> steps (the ops-LLM trio `execution_ai_analyze`/`playbook_ai_explain`/
+> `playbook_ai_generate`, and amadeus's OpenAI steps) are consequently
+> scoped-out **for their OpenAI-dependent portion only** — the keychain
+> resolution those steps rely on is proven working (deferred → resolved at
+> dispatch, no leak).
+>
+> **Merged (squash):** `noetl/server#279` → **v3.53.2** (`fe500df9`),
+> `noetl/worker#174` → **v5.70.3** (`2031a8b4`, incl. the leak fix),
+> `noetl/e2e#85` (`252006f8`), `noetl/ops#235` (`541e6b0d`).
+>
+> **Event-log leak — root-caused + FIXED (was the Phase-3 "known follow-up").**
+> A fresh two-step repro (`python → http` where the http step references a
+> prior step's output AND uses a `{{ keychain.* }}` header — the exact
+> `ops/execution_ai_analyze` `openai_triage` shape) leaked `Bearer sk-<key>`
+> into `command.issued.context.tool_config` on **rc3**. Root cause: the
+> off-server drive runs as an `__orchestrate__` (`tool_kind=wasm`) command
+> whose input **embeds the whole playbook incl. follow-up steps'
+> `{{ keychain.* }}`**; the worker's generic dispatch ran
+> `inject_keychain_namespace` over that input, resolving the secret **into the
+> drive's context**, and the drive persisted it into the follow-up
+> `command.issued`. The discriminator was **hop position, not "heavily
+> rerun"**: a hop-1 keychain step (built server-side) deferred; any hop≥2
+> (drive-built) leaked. Fix (worker#174): **skip keychain injection/render for
+> the `__orchestrate__` drive command** — the control plane operates on
+> deferred placeholders only; keychain resolves transiently at the terminal
+> user-pool dispatch (unchanged). **Before/after in kind:** rc3 openai_triage
+> `command.issued` = `Bearer sk-<LEAKED>` → **rc4** = `Bearer {{ keychain.* }}`
+> (0 `Bearer sk-`), user pool still resolves at dispatch, http call still
+> succeeds. Regression test added.
+>
+> **Auth0 password-grant fixture — GREEN.** The test-user password is stored in
+> GSM (`auth0-test-user-password`) and resolved via a `provider: gcp` keychain
+> entry — **never** a plaintext workload input, so it never lands in
+> `noetl.event`. With the leak fix, the `get_token` follow-up http step defers
+> both `{{ keychain.auth0_user.password }}` and
+> `{{ keychain.auth0_credentials.client_secret }}` and resolves them
+> transiently at dispatch. Auth0 returned **HTTP 200 with a real access_token**
+> (`expires_in 86400`); playbook COMPLETED via the success path. Verified by
+> boolean/length only — **no plaintext printed or committed**. eid
+> `333298747507216384` (+ `333298177849430016`). Kind images this session:
+> `noetl-worker:v5.71.0-rc4` (local build of merged v5.70.3), server unchanged
+> `v3.54.0-rc4`. **No GKE/prod touched.**
+
 > **Update 2026-07-08 (Phase 3) — `#151` keychain-template gap FIXED as a
 > platform change; the durable GSM bridge lands; the only residual gates are
 > EXTERNAL account limits (like IBKR).**
@@ -468,10 +523,10 @@ printed** — verification is by http status / length / boolean only.
 | **OpenAI** | GSM `openai-api-key` (in-python probe) | `GET /v1/models` | ✅ HTTP 200 |
 | **Anthropic** | GSM `anthropic-api-key` (in-python probe) | `GET /v1/models` | ✅ HTTP 200 |
 | **GCS** | HMAC `gcs-key-id`/`gcs-secret-key` | `gcs_storage_test` (§3b) | ✅ PASS (Phase-1 BUG-2 fix) |
-| **Amadeus** | GSM (via `{{keychain}}`) | `amadeus_ai_*`, `mcp/amadeus` | ⚠️ **#151** — completes but 401 (empty keychain template) |
-| **OpenAI/Anthropic (ops LLM)** | GSM (via `{{keychain}}`) | `ops/playbook_ai_*` | ⚠️ **#151** — completes but 401 (cred reachable, fixture pattern broken) |
-| **Auth0** | stored `auth0_client` (via `{{keychain}}`) | `api_integration/auth0/get_auth0_token` | ⚠️ **#151** + `endpoint`→`url` DSL drift |
-| **IBKR** | stored `ib_gateway`/`ib_paper` | `automation/ibkr/{maintain,verify}` | 🔸 needs a live IB gateway session (no-ops without) |
+| **Auth0** | GSM `auth0-test-user-password` (password) + stored `auth0_client` (client_secret), both via keychain | `api_integration/auth0/get_auth0_token` (GSM variant) | ✅ **GREEN** — HTTP 200, real access_token (`expires_in 86400`), COMPLETED; password from GSM, no plaintext in event log. eid 333298747507216384 |
+| **OpenAI** (ops LLM + amadeus translate) | GSM `openai-api-key` (keychain, deferred→resolved) | `ops/{execution_ai_analyze,playbook_ai_explain,playbook_ai_generate}`, `amadeus_ai_*` OpenAI steps | 🚫 **SCOPED OUT** — keychain resolves (proven, no leak); full 200 gated by **`429 insufficient_quota`** on the test key (external billing). OpenAI-dependent portion only. |
+| **Amadeus** (token + search) | GSM (keychain, deferred→resolved) | `mcp/amadeus`, `amadeus_ai_*` non-LLM steps | ✅ keychain + oauth2 token + flight-offers **200**; only its OpenAI *translation* steps are scoped-out (row above) |
+| **IBKR** | stored `ib_gateway`/`ib_paper` | `automation/ibkr/{maintain,verify}` | 🚫 **SCOPED OUT** — needs a live Interactive Brokers gateway session; not reproducible in kind |
 
 ### Muno / travel planner — flagship, full flow GREEN in kind
 
@@ -505,15 +560,16 @@ assert. Both **PASS** (count=5, acked=true) after re-registering the
 
 ## 8. Phase 2 — residual to "all green in kind"
 
-1. **`#151` keychain-template gap (repo:server, already filed).** Fixtures
-   that consume `{{ keychain.NAME.KEY }}` (amadeus_ai_*, ops LLM,
-   auth0 token) render an empty token → 401. The credentials are reachable
-   (proven via the in-python probes). Fix is a server change (populate the
-   keychain namespace in the worker render context) — out of the
-   "prefer running over code changes" scope for this session; the in-python
-   metadata pattern is the working alternative Muno already uses.
+1. **`#151` keychain-template gap — FIXED + MERGED (Phase 3.5).** Fixtures
+   that consume `{{ keychain.NAME.KEY }}` now resolve: the drive defers the
+   template, the terminal user-pool dispatch resolves it transiently, and the
+   follow-up event-log leak this exposed is closed (see §0 headline). Landed
+   via server#279 (v3.53.2) + worker#174 (v5.70.3, incl. leak fix) + e2e#85 +
+   ops#235. Auth0 password-grant fixture is green end-to-end via a GSM-backed
+   password. **OpenAI** full-200 remains gated by test-key `429
+   insufficient_quota` → **SCOPED OUT** (external billing).
 2. **IBKR** needs a live Interactive Brokers gateway session — not
-   reproducible in kind even with GSM. Documented residual.
+   reproducible in kind even with GSM. **SCOPED OUT** (external dependency).
 3. **FIXTURE-E (6 DSL-drift)** + **2 fixture-data bugs** (internet_postgres
    `22P02` JSON, ducklake missing `users` table) — fixture maintenance, not
    platform defects.
@@ -522,11 +578,15 @@ assert. Both **PASS** (count=5, acked=true) after re-registering the
    variant (in-cluster SA-key minter, or an ops manifest) would remove the
    host dependency.
 
-**Verdict:** the platform execution model + external integration are green
-in kind to the provider-sandbox scope. The only external gaps are a filed
-server bug (#151), a live-gateway dependency (IBKR), and fixture drift —
-none is a newly-discovered platform defect. GKE remains gated on Alesha's
-call per §5 process.
+**Verdict (Phase 3.5):** the platform execution model **and** external
+integration are **green in LOCAL kind to the in-scope provider set** —
+`#151` keychain resolution is fixed + merged, the event-log leak it exposed
+is closed with before/after evidence, and Auth0 password-grant runs
+end-to-end via a GSM-backed password. The **only** non-green items are
+**OpenAI** (`429 insufficient_quota`, external billing) and **IBKR** (needs a
+live IB gateway) — **both formally scoped out**; neither is a platform
+defect. GKE remains gated on Alesha's call per §5 process. No GKE/prod
+touched this session.
 
 ## Related
 
