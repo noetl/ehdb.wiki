@@ -14,6 +14,7 @@
 ## Runbooks
 
 - [Prod Cutover — Event-Log Tier (Phase 9, Tier 1)](Runbook-Prod-Cutover-EventLog)
+- [Durable Event-Log — Prod Durability Sign-off (§C, slice 6)](Runbook-Durable-EventLog-Prod-Signoff)
 
 ## Design notes
 

@@ -1,5 +1,39 @@
 # Sessions Log
 
+## 2026-07-07 (sign-off): durable event-log backend — prod-durability sign-off PACKAGE (ehdb#254 slice 6)
+
+Assembled the **slice-6 prod-durability sign-off package** — decision-ready
+evidence for clearing the tier-1 prod-cutover §C durability gate. **DOCS/PLANNING
+ONLY — no prod/GKE action, no flag flip, no cutover; ehdb#254 slice-6 box left
+UNCHECKED** (that's for after the actual prod sign-off). `repos/noetl` +
+`repos/server` untouched; no Rust/infra code change.
+
+New page **[Runbook-Durable-EventLog-Prod-Signoff](Runbook-Durable-EventLog-Prod-Signoff)**:
+- **Go/no-go checklist** (D1–D11): D1/D2/D6/D8/D10 **MET**; D3/D4/D5/D7/D9
+  mechanism-MET but **NEEDS-PROD-VERIFICATION** (real GKE PVC / topology / GMP,
+  which the prod durable-shadow soak closes); **D11 = GAP** (no segment GC).
+  **Verdict: GO to prod durable-SHADOW; Stage C durable-PRIMARY gated on the
+  soak passing + the segment-GC decision.**
+- **Evidence bundle** — slices 1–4 PRs/commits + tests; the slice-5 kind soak
+  (rotation `seg-0001` 8 387 133 B; metrics past 11 731 zero invalid/degraded;
+  crash recovery `sha256 c2ba3d33…` byte-identical, replay 11 856, gapless).
+- **Residual-risk register** (R1 segment-GC = Stage-C blocker; R2 GKE storage
+  class; R3 multi-replica affinity on the real event-writer pool; R4 disk
+  pressure; R5 backup/DR; R6 perf; R7 selfcheck harness artifact) each with a
+  prod-verification step / mitigation.
+- **Extended durable rollout sequence** (A′ deploy v5.70.1 flags-off → B′ prod
+  durable-shadow on a PVC → C′ durable-primary, separately gated) with metrics/
+  alerts (PVC free-bytes alert since no GC) and per-step rollback — extends the
+  tier-1 runbook rather than duplicating it.
+- **Alignment deltas** vs the tier-1 runbook: Stage A target image v5.66.0 →
+  **v5.70.1**; new `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment` +
+  `NOETL_EHDB_EVENTLOG_DURABLE_DIR` (PVC) env axis; emptyDir → real PVC.
+
+Cross-linked from the tier-1 runbook (§C update + Related), the design page,
+and `_Sidebar`. ehdb#254 slice-6 package comment posted (box unchecked).
+**The gated action awaiting Alesha's go: Stage A′ + B′ (prod durable-shadow);
+Stage C′ NOT authorised by this sign-off.**
+
 ## 2026-07-07 (soak): durable event-log backend — kind soak + real-pod-restart crash recovery (ehdb#254 slice 5)
 
 Ran the durable `durable_segment` event-log backend under sustained real traffic

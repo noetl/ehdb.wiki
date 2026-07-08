@@ -169,19 +169,27 @@ system reaches its self-hosting milestone.
   those mirrored executions **end-to-end** through the **noetl server v3.53.0**
   `/api/ehdb/*` API + the `noetl ehdb query` CLI
   ([server#277](https://github.com/noetl/server/pull/277) `ec75812` +
-  [cli#61](https://github.com/noetl/cli/pull/61) `v4.12.0`). A **durable
-  event-log backend** first slice (segmented `seg-*.eslog` store + crash
-  recovery, behind the `EventLogStorageBackend` selector) is merged
-  ([ehdb#253](https://github.com/noetl/ehdb/pull/253) `99c4570`; program
-  [ehdb#254](https://github.com/noetl/ehdb/issues/254)).
+  [cli#61](https://github.com/noetl/cli/pull/61) `v4.12.0`). The **durable
+  event-log backend** ([ehdb#254](https://github.com/noetl/ehdb/issues/254)) is
+  **code-complete + kind-soaked through slice 5** — segment store + crash
+  recovery, execution-affinity single-writer, shared cold-load tier, worker
+  wiring (`NOETL_EHDB_EVENTLOG_BACKEND=durable_segment`, worker **v5.70.1**),
+  and a real-pod-restart kind soak (rotation + byte-identical crash recovery on
+  a PVC). The **slice-6 prod-durability sign-off package**
+  ([Runbook-Durable-EventLog-Prod-Signoff](Runbook-Durable-EventLog-Prod-Signoff))
+  is drafted (verdict: **GO to prod durable-shadow**; Stage-C durable-primary
+  gated on the soak + a segment-GC decision) — awaiting user go/no-go; **no prod
+  action taken**.
 - **What's NOT done yet (the program stays open — umbrellas
   [ehdb#234](https://github.com/noetl/ehdb/issues/234) +
   [ehdb#241](https://github.com/noetl/ehdb/issues/241)).** The prod/GKE per-tier
   cutovers (gated on the user; tier-1
-  [runbook](Runbook-Prod-Cutover-EventLog) drafted, its Stage C blocked on the
-  durable substrate). The durable-backend **later slices** (execution-affinity
-  single-writer → shared object-store segment tier → worker wiring → kind
-  restart soak → prod durability sign-off). All five runtime mirrors are now
+  [runbook](Runbook-Prod-Cutover-EventLog) drafted; its Stage C durability gate
+  is now addressed by the kind-soaked durable backend + the
+  [slice-6 sign-off package](Runbook-Durable-EventLog-Prod-Signoff), which
+  still gates the actual prod durable-shadow → durable-primary sequence on the
+  user per stage). The durable-backend program is code-complete through slice 5;
+  slice 6 (prod sign-off) awaits go/no-go. All five runtime mirrors are now
   code-wired: **eventlog + object + projection + KV** are all proven on live
   drives in kind (worker `v5.69.0`, 2026-07-07 — object flipped
   `invalid`→`mirrored`, projection via the windowed drain hook, KV via a live

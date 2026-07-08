@@ -537,8 +537,18 @@ on it.
    gapless continuing sequence. See [Kind soak](#kind-soak-slice-5-landed).
 6. **Prod-durability sign-off** — the §C gate cleared: durable + single-
    writer proven, then Stage C is unblocked (still user-gated, per tier).
+   Decision package drafted 2026-07-07:
+   [Sign-off — Durable Event-Log Backend, Prod Durability](Runbook-Durable-EventLog-Prod-Signoff)
+   (go/no-go checklist, evidence bundle, residual-risk register, extended
+   durable-shadow → durable-primary rollout sequence). **Recommendation: GO to
+   a prod durable-SHADOW soak; Stage C durable-PRIMARY stays gated on that soak
+   + a segment-GC decision (R1).** Awaiting user go/no-go; ehdb#254 slice-6 box
+   stays unchecked until the actual prod sign-off.
 
 ## Related
+
+- [Sign-off — Durable Event-Log Backend, Prod Durability](Runbook-Durable-EventLog-Prod-Signoff)
+  — the slice-6 decision package (go/no-go checklist + residual-risk register).
 
 - [Design: Event-Log Core Engine (Phase 6)](Design-Event-Log-Core-Engine)
   — the contract this backend implements.

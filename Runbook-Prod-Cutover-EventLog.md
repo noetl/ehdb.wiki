@@ -403,6 +403,19 @@ store:
 Stages A and B stand on their own value (a proven-in-prod shadow with zero
 divergence is a strong result) and do not depend on resolving this gate.
 
+> **Update (2026-07-07) — the durable backend that resolves this gate has
+> shipped + kind-soaked.** The `durable_segment` backend (ehdb#254 slices 1–5:
+> CRC-framed segments, `fsync`-per-append, crash-recovery replay,
+> execution-affinity single-writer, shared cold-load tier) is code-complete
+> (worker **v5.70.1**) and proved segment rotation + real-pod-restart crash
+> recovery on a PVC in kind. The durability sign-off package — go/no-go
+> checklist, evidence bundle, residual-risk register, and the extended
+> durable-shadow → durable-primary rollout sequence (with the v5.70.1 target
+> image + the `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment` + PVC env deltas) —
+> is at **[Sign-off — Durable Event-Log Backend, Prod Durability](Runbook-Durable-EventLog-Prod-Signoff)**.
+> Read it before planning Stage C: it supersedes the "pick an option" framing
+> above with a concrete durable path that is **still user-gated per stage**.
+
 ---
 
 ## 7. Decision log / sign-off
@@ -423,6 +436,11 @@ Each stage requires an explicit user go. The operator records the outcome here
 
 ## Related
 
+- [Sign-off — Durable Event-Log Backend, Prod Durability (§C gate, slice 6)](Runbook-Durable-EventLog-Prod-Signoff)
+  — the durability decision package that clears the §C gate (go/no-go
+  checklist, evidence bundle, residual-risk register, durable rollout sequence)
+- [Design: Durable Event-Log Backend](Design-Durable-EventLog-Backend) — the
+  `durable_segment` backend (slices 1–5) that replaces `local_reference`
 - [Roadmap — Phase 9, Tier 1 (event log)](Roadmap#tier-1-event-log--primary-serve-implemented--merged-2026-07-05)
   and the [Tier-1 rollback procedure](Roadmap#tier-1-rollback-procedure-event-log)
 - [Backend Configuration (Phase 10)](Backend-Configuration) — the `NOETL_EHDB_*`
