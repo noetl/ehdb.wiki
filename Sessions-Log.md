@@ -1,5 +1,45 @@
 # Sessions Log
 
+## 2026-07-08 (perf): Layer B — in-cluster load harness + EHDB-vs-incumbent head-to-head
+
+Layer B of the perf/load-testing workstream ([ehdb#261](https://github.com/noetl/ehdb/issues/261),
+PR [ehdb#263](https://github.com/noetl/ehdb/pull/263)). **Ran in kind
+(`kind-noetl`, podman); no GKE/prod; no `repos/noetl` / `repos/server` /
+worker-runtime source changed — committed harness only.** Full results on
+**[Design: Performance & Load Testing → Layer B](Design-Performance-and-Load-Testing#layer-b--in-cluster-results-2026-07-08)**.
+
+- **Kind hygiene gate** — `NOETL_COMMANDS` 0 pending on the shared/user pool;
+  no durable orphan JetStream consumers (two random-named ones are live
+  ephemerals with a 5 s inactive auto-reap); event-log path uniform at
+  server `v3.54.0-rc4` / worker `v5.71.0-rc4`; `hello_world` completed
+  (7 s warm). (Pre-existing wedged subscription-pool/runtime rollout — broken
+  init container `curl: not found` — is independent of the event-log path.)
+- **Head-to-head (same VM, same ~400 B event envelope):** incumbent
+  Postgres+NATS append (`POST /api/events`) sustained **~2 150 ev/s, p50
+  12.6 ms / p95 33.9 ms / p99 52.5 ms, 0 fail**; burst c=200 ~1 600 ev/s, p99
+  300 ms, 0 fail. EHDB durable **local engine primitive** (fresh segment,
+  in-VM) **~3–10 ms** (corroborates Layer A 3.9 ms). EHDB **as-deployed
+  shared-tier** shadow mirror **~0.55–1.7 s/append** (p50 ~740 ms, p99
+  ~1.17 s), throttling worker emission to ~1–2 append/s and building backlog.
+- **Headline finding:** `durable_segment` in the worker runtime is always the
+  composed slice-3 **shared tier**; `SharedTierEventLog::append` calls
+  `publish_shard` **synchronously inside `emit_event`**, re-reading+re-writing
+  the **whole active segment** per append (**O(active-segment-size)**). In-VM
+  decomposition: fresh empty segment ~3–10 ms vs live ~20 MB segment
+  ~0.55–1.7 s — the bottleneck is the shared-publish strategy, **not** the
+  durable engine or the VM `fsync` alone.
+- **Corroborates Layer A** on the load-bearing claim (local durable append is
+  cheap + flat; reference `O(n²)` is real); the specific 2.7× ratio stays a
+  Layer-A-only measurement by construction (worker never runs local-only or
+  `local_reference` as a serving path).
+- **SLO revisit:** the single "durable append p99 ≤ 10 ms" target must be
+  **split by backend** — the local primitive meets it, the shared tier
+  (~1.2 s) cannot. Incumbent-parity would be ~50–100 ms p99.
+- **Follow-up (revises Phase-1 conditional):** priority = **incremental
+  shared publish** (publish new/sealed bytes, not the whole active segment) +
+  move it **off the synchronous hot path**; group-commit is secondary (the
+  local `fsync` ceiling was not the in-cluster limiter).
+
 ## 2026-07-08 (perf): Phase 1 — engine micro-benchmarks + perf/load-test design doc
 
 New perf/load-testing workstream ([ehdb#261](https://github.com/noetl/ehdb/issues/261)).

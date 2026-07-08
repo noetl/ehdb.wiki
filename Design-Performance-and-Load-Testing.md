@@ -1,11 +1,13 @@
 # Design: Performance & Load Testing
 
-Status: **Phase 1 landed** (2026-07-08). The engine micro-benchmarks are
-merged in `ehdb-reference::benches::engine_micro`
-([noetl/ehdb#261](https://github.com/noetl/ehdb/issues/261)), with a
-committed baseline captured on a dev box (below). The in-cluster
-end-to-end load layer and the EHDB-vs-incumbent head-to-head are the next
-phase, pending scoping.
+Status: **Phase 1 + Layer B landed** (2026-07-08). The engine
+micro-benchmarks are merged in `ehdb-reference::benches::engine_micro`
+([noetl/ehdb#261](https://github.com/noetl/ehdb/issues/261) / #262), with a
+committed baseline captured on a dev box (below). **Layer B — the
+in-cluster load harness + the EHDB-vs-incumbent head-to-head — has now run
+in kind ([#263](https://github.com/noetl/ehdb/pull/263)); results in the
+[Layer B section](#layer-b--in-cluster-results-2026-07-08) below.** Layer B
+is directional (podman-VM); Layer A remains the authoritative engine signal.
 
 Tracks: [noetl/ehdb#261](https://github.com/noetl/ehdb/issues/261)
 (perf/load-test workstream) ·
@@ -311,17 +313,125 @@ loop) because a sustained `O(n²)` loop over 1536-float records needed
 ~220 s for 10 samples. Run a single tier (`-- eventlog`) for a fast
 inner-loop check.
 
+## Layer B — in-cluster results (2026-07-08)
+
+Ran in the local **kind** cluster (`kind-noetl`, podman) on the same M1 Max
+dev box. Server `v3.54.0-rc4` / worker `v5.71.0-rc4`, EHDB **shadow**,
+`NOETL_EHDB_EVENTLOG_BACKEND=durable_segment`, durable dir on a PVC
+(`ehdb-durable-soak`). Harness:
+`scripts/perf/layer_b_eventlog_load.sh` ([#263](https://github.com/noetl/ehdb/pull/263)).
+
+**Read every number below with the VM caveat.** The podman-machine VM is
+CPU-constrained and its PVC `fsync` path (kind hostpath → qcow2 → macOS
+file) is slow and noisy. These validate *shape and behaviour*, not
+authoritative peak throughput.
+
+### Head-to-head — EHDB durable_segment vs the incumbent (same VM, same ~400 B event envelope)
+
+**Incumbent** = the Postgres + NATS-JetStream log-and-store path EHDB's
+event-log tier replaces, measured at the server `POST /api/events` write
+boundary (`step.enter`, a pure DB+publish op) under ApacheBench; p50/p95/p99
+from the per-run histogram delta:
+
+| Path | throughput | p50 | p95 | p99 | failures |
+| :-- | --: | --: | --: | --: | --: |
+| Incumbent (Postgres+NATS), sustained c=50 | ~2 150 ev/s | 12.6 ms | 33.9 ms | 52.5 ms | 0 |
+| Incumbent (Postgres+NATS), burst c=200 | ~1 600 ev/s | 85.7 ms | 232 ms | 300 ms | 0 |
+| EHDB durable **local engine primitive** (fresh segment, in-VM) | single-writer | ~3–10 ms | — | — | — |
+| EHDB durable_segment **as-deployed shared-tier** shadow mirror | ~1–2 append/s | ~740 ms | ~975 ms | ~1.17 s | 0 |
+
+The incumbent comfortably clears its own Phase-B target (~1 k ev/s, p99
+< 20 ms was the old kind goal; here it sustains ~2 150 ev/s at p99 52 ms,
+degrading gracefully to p99 300 ms at 4× concurrency with zero errors).
+
+### The decisive decomposition — the shared-tier publish is the bottleneck, not the engine
+
+`durable_segment` in the worker runtime is **always** the composed slice-3
+shared tier (`SharedTierEventLog`), never the local-only `DurableEventLogDriver`
+that Layer A benched in isolation. `SharedTierEventLog::append` calls
+`publish_shard` **synchronously**, and `publish_shard` re-reads + re-writes
+the **entire active segment** to the shared store (with `sync_all`) on every
+append — an **O(active-segment-size)** cost that climbs as the segment fills
+toward the 8 MiB rotation. The in-VM `ehdb-selfcheck durable-eventlog`
+decomposition proves it:
+
+| Append target (same VM, same binary) | latency |
+| :-- | --: |
+| **Fresh empty segment** (local durable primitive) | **~3–10 ms** |
+| **Live ~20 MB active segment** (whole-segment re-publish) | **~0.55–1.7 s** |
+
+So the ~0.5–1.2 s the shadow mirror shows under load is **not** the durable
+engine and **not** just the slow VM `fsync` — it is dominated by the
+whole-active-segment re-publish. The fresh-segment number (~3–10 ms) lands
+right on the Layer A engine baseline (3.9 ms), corroborating that the local
+durable append is cheap and flat in-cluster too.
+
+Worse, the mirror is called **synchronously inside `emit_event`**
+(`ControlPlaneClient::emit_event` → `eventlog::mirror_live_event`; errors are
+isolated, latency is not). So the shared-tier append cost is added to every
+worker event emission, throttling emission to ~1–2 events/s and building
+`NOETL_COMMANDS` backlog under a burst of drives (observed peak pending 11–22
+that did not drain within the cap).
+
+### Does it corroborate the Layer A 2.7× durable-vs-local finding?
+
+**Yes, on the load-bearing claim; the specific 2.7× ratio is a Layer-A-only
+measurement by construction.** The 2.7× was durable-local vs
+`local_reference` JSONL — neither of which the worker runs as a serving path
+(it runs the shared-tier composition). What Layer B *can* corroborate is the
+**engine floor**: the local durable append primitive is ~3–10 ms in-cluster,
+matching Layer A's 3.9 ms. The engine is not the bottleneck — the reference
+driver's `O(n²)` cost (the reason durable exists) and the durable engine's
+flat append both hold. Layer B's new, independent finding is that the
+**shared-tier publish strategy** re-introduces an `O(segment)` cost on the
+hot path.
+
+### Engine-to-engine, EHDB is competitive with the incumbent; as-deployed, it is not
+
+- The EHDB **local durable append** (~3–10 ms, a local `fsync`, no
+  Postgres/NATS/network hop) is competitive with — often faster than — the
+  incumbent's p50 (12.6 ms). That is the promise the durable tier is built on.
+- The **as-deployed shared-tier shadow** (~0.7–1.2 s, throughput-throttling)
+  is far slower than the incumbent. This gap is the shared-publish algorithm,
+  not the engine — and it must be fixed before durable-shared can be a
+  primary path.
+
+### SLO strawman — checked against Layer B
+
+| Strawman target | Layer A (engine) | Layer B (in-cluster) | Verdict |
+| :-- | :-- | :-- | :-- |
+| durable append p99 ≤ 10 ms | ~4 ms ✅ | local primitive ~3–10 ms ✅ / **shared-tier ~1.2 s ❌** | **Split the SLO by backend.** The p99 ≤ 10 ms target is only meaningful for the local-append primitive; the shared-tier as-implemented cannot meet any append SLO. |
+| sustained ≥ 200 append/s/shard | 255/s ✅ | local ~256/s ✅ / **shared-tier ~1–2/s ❌** | Same split. |
+| cold replay ≥ 100 K ev/s | 185 K/s ✅ | not re-measured in-cluster | Layer A stands. |
+| (incumbent reference, for context) | — | p99 52 ms sustained / 300 ms burst | An incumbent-parity append SLO would be ~50–100 ms p99 — the local engine beats it, the shared-tier fails it. |
+
+**SLO that needs revisiting:** the single "durable append" latency SLO must
+name **which** backend. Add an explicit shared-tier-publish SLO (or mark the
+shared tier shadow-only until the publish is incremental).
+
+### Hot shard / `fsync` ceiling → group-commit?
+
+The Phase-1 conditional ("group-commit if a hot shard saturates the `fsync`
+ceiling") **did not fire as the priority.** The in-cluster limiter was **not**
+the local-append `fsync` ceiling (~256/s) — it was the shared-tier
+whole-segment re-publish. So group-commit is a **secondary** lever; the
+**priority follow-up is incremental shared publish** (below).
+
 ## Next phase
 
-1. **Scope confirmation** from the platform owner on the SLO strawman and
-   the head-to-head question above.
-2. **Layer B harness** — a kind-side drive workload (reuse
-   `automation/pft_sql_probe_v2` + a large-result drive) with the EHDB
-   shadow/primary flags armed, a metrics-scrape + latency-capture wrapper,
-   and a runbook for the EHDB-vs-incumbent A/B. Directional; podman-VM
-   caveats documented inline.
-3. **Group-commit spike** (conditional) if Layer B surfaces a single hot
-   shard hitting the `fsync` ceiling.
+1. **Incremental shared-segment publish (priority).** Publish only the new
+   bytes / only newly-**sealed** segments instead of re-putting the whole
+   active segment per append. This removes the `O(active-segment-size)` hot-path
+   cost that dominates Layer B.
+2. **Move the shared publish off the synchronous `emit_event` hot path**
+   (async / batched). The `SharedTierEventLog` docstring already claims the
+   publish is "not on the append hot path" — the code path shows it is; close
+   that gap.
+3. **Group-commit spike (secondary)** — batch multiple local appends behind
+   one `fsync` if a single hot shard must exceed the ~256/s local ceiling.
+4. **Scope confirmation** from the platform owner on the per-backend SLO
+   split and whether a production-representative (Cloud SQL + real network)
+   incumbent head-to-head is required before Stage-C cutover.
 
 ## Related
 
