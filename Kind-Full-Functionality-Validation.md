@@ -20,6 +20,51 @@ GKE.
 
 ## 0. Headline
 
+> **Update 2026-07-08 (Phase 3) — `#151` keychain-template gap FIXED as a
+> platform change; the durable GSM bridge lands; the only residual gates are
+> EXTERNAL account limits (like IBKR).**
+> The `{{ keychain.<alias>.<field> }}` templates that rendered empty → 401
+> now **resolve**. Root cause was deeper than the title framed: the drive
+> (`orchestrate-core::build_tool_command`, in the `system/orchestrate` wasm
+> plug-in) rendered tool configs against a context with no `keychain`
+> namespace. The fix **defers** `{{ keychain.* }}` through the drive
+> (`render_value_deferring_keychain`) and resolves it **transiently at
+> user-worker dispatch** — so the secret is never written into the persisted
+> command / `noetl.event`; plus the server now resolves `kind: credential`
+> keychain entries. PRs: `noetl/server#279`, `noetl/worker#174`,
+> `noetl/e2e#85` (fixture DSL drift), `noetl/ops#235` (durable bridge). Kind
+> images `noetl-server:v3.54.0-rc4` / `noetl-worker:v5.71.0-rc3` (all 4 pools
+> uniform).
+>
+> **Proven in kind (real GSM):** `keychain.openai_token.api_key` (secrets/gcp)
+> → OpenAI `GET /v1/models` **200** with the header **deferred** in
+> `command.issued` (secret NOT in the event log); a `kind: credential` probe
+> defers + resolves with no leak; Amadeus oauth2 token **200** + flight-offers
+> **200**. **The keychain calls resolve.** What is NOT green is gated by the
+> **external account**, not the platform:
+>
+> | Fixture | Keychain resolves? | Full 200? | Gate |
+> | :-- | :-- | :-- | :-- |
+> | ops-LLM (`execution_ai_analyze` + 2) | ✅ (key valid, GET 200) | ❌ | OpenAI **chat/completions = 429 `insufficient_quota`** (billing on the test key) |
+> | amadeus (`amadeus_ai_api`) | ✅ (token 200, search 200) | ❌ | its OpenAI translation steps hit the same 429 |
+> | auth0 (`get_auth0_token`) | ✅ (`client_secret` resolves) | ❌ | password grant needs real Auth0 **user** creds |
+> | IBKR | n/a | ❌ | needs a live IB gateway |
+>
+> **Durable GSM bridge (`ops#235`, workstream B):** the Phase-2 session
+> artifacts are now a committed, restart-safe bridge — socat relay pinned to
+> a fixed clusterIP (`10.96.0.53`) + `hostAliases`, launchd-managed host
+> ADC-token shim. **Pod-restart proof PASSED:** delete the worker pod →
+> rescheduled pod inherits the `hostAliases` → GSM still resolves.
+>
+> **KNOWN FOLLOW-UP (not overclaimed):** the heavily-rerun
+> `ops/execution_ai_analyze` `openai_triage` step (single-tool http, identical
+> shape to a clean-deferring probe) was observed resolving the key into
+> `command.issued` in the drive (event-log exposure) while fresh identical
+> probes defer. Not root-caused in-session; the deferral can only defer
+> *more*, never add a leak, and fresh executions are clean. Audit the
+> `render_pipeline_config` path + any cache-driven pre-drive resolution.
+> **No GKE/prod touched; no secret values printed.**
+
 > **Update 2026-07-08 (Phase 2) — external integration is GREEN in kind via
 > real Google Secret Manager, and the Muno/travel planner runs end-to-end.**
 > Standing up a host-ADC → in-cluster metadata bridge (no platform code

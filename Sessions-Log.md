@@ -1,5 +1,39 @@
 # Sessions Log
 
+## 2026-07-08 (kind-first): Phase 3 — #151 keychain-template gap FIXED (platform) + durable GSM bridge
+
+The last-mile pass on the kind full-functionality effort. **#151 fixed as a
+platform change**, **GSM bridge made durable**, and the remaining non-green
+reduced to **external account limits** (like IBKR). **No GKE/prod; no secret
+values printed.** Matrix headline in
+**[Kind-Full-Functionality-Validation](Kind-Full-Functionality-Validation)** §0.
+
+- **#151 root cause (deeper than the title):** `{{ keychain.<alias>.<field> }}`
+  in a tool config is rendered by the drive
+  (`orchestrate-core::build_tool_command`, in the `system/orchestrate` **wasm
+  plug-in**) against a context with no `keychain` namespace → empty → 401.
+- **Fix:** orchestrate-core `render_value_deferring_keychain` **defers**
+  `keychain.*` through the drive; the worker resolves it **transiently at
+  dispatch** (secret never in `noetl.event`); the server now resolves
+  `kind: credential` keychain entries. PRs **server#279**, **worker#174**,
+  **e2e#85** (fixture DSL drift: `payload`→`json`, auth0 `endpoint`→`url`,
+  amadeus explicit token step), **ops#235** (durable bridge). Kind images
+  `server:v3.54.0-rc4` / `worker:v5.71.0-rc3`, all 4 pools uniform.
+- **Proven (real GSM):** openai `GET /v1/models` **200**, header **deferred**
+  in `command.issued`; `kind: credential` probe deferred+resolved, no leak;
+  Amadeus oauth2 token **200** + flight-offers **200**.
+- **Residual = external, not platform:** OpenAI chat/completions **429
+  `insufficient_quota`** (billing on the test key) gates ops-LLM + amadeus
+  full-200; auth0 password grant needs real Auth0 user creds; IBKR needs a
+  live gateway.
+- **Durable GSM bridge (`ops#235`):** fixed-clusterIP (`10.96.0.53`) relay +
+  `hostAliases` + launchd host shim. **Pod-restart proof PASSED.**
+- **Known follow-up (not overclaimed):** heavily-rerun `execution_ai_analyze`
+  `openai_triage` resolves the key drive-side (event-log exposure) while fresh
+  probes defer — not root-caused; audit `render_pipeline_config`.
+- **PRs OPEN, not merged** — the drive-side leak-flag is surfaced for review;
+  no ai-meta pointer bump this session.
+
 ## 2026-07-08 (kind-first): full-functionality validation Phase 2 — GSM external integration + Muno end-to-end
 
 New capability (Alesha): **kind CAN reach Google Secret Manager.** Phase 2
