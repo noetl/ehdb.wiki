@@ -106,6 +106,20 @@ system reaches its self-hosting milestone.
 
 ## Current Implementation Notes
 
+- **Performance & load testing (Phase 1) — engine micro-benchmarks landed
+  (2026-07-08).** Deterministic criterion benches over all five reference
+  drivers + the durable segment event-log backend
+  (`ehdb-reference::benches::engine_micro`,
+  [ehdb#261](https://github.com/noetl/ehdb/issues/261)). Baseline on an
+  M1 Max dev box quantifies the headline: the **durable event-log backend
+  beats the local_reference JSONL driver 2.7× at sustained append**
+  (255 vs 96 ev/s at K=1000) and stays flat (~3.9 ms/append, fsync-bound)
+  while the reference driver degrades `O(n)` per op; segment rotation
+  costs ~2%; cold replay runs ~185 K ev/s. The reference KV/object/vector
+  tiers are `O(n)`-per-op (JSONL reopen) — shadow-only, not primary-serve.
+  In-cluster load + the EHDB-vs-incumbent (Postgres+JetStream) head-to-head
+  are the next phase. See
+  [Design: Performance & Load Testing](Design-Performance-and-Load-Testing).
 - **EHDB completion program (Phases 6–10) — CODE-COMPLETE (2026-07-06).**
   Every platform tier has a built + shadow-verified engine (Phases 6–8), a
   per-tier reversible primary cutover (Phase 9, all five kind-validated), and

@@ -27,6 +27,7 @@
 - [Projection / Read-Model Engine (Phase 7)](Design-Projection-Read-Model-Engine)
 - [KV/State + Object/Blob + Vector Engines (Phase 8)](Design-KV-Object-Vector-Engines-Phase-8)
 - [Backend Configuration (Phase 10)](Backend-Configuration)
+- [Performance & Load Testing](Design-Performance-and-Load-Testing)
 
 ## GitHub
 

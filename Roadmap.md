@@ -1544,6 +1544,31 @@ a consolidated backend-selection surface (Phase 10). The only remaining step
 is the **prod/GKE cutover — gated on the user, per tier**; nothing in prod
 has changed (prod runs worker `v5.52.0`, all `NOETL_EHDB_*` flags default off).
 
+## Performance & Load Testing
+
+Tracking issue: [#261 Performance & load testing for EHDB engine tiers](https://github.com/noetl/ehdb/issues/261).
+Design: [Design: Performance & Load Testing](Design-Performance-and-Load-Testing).
+
+Two layers:
+
+- **Phase 1 — engine micro-benchmarks (Rust, deterministic) — LANDED
+  (2026-07-08).** criterion benches over all five reference drivers + the
+  durable segment event-log backend
+  (`crates/ehdb-reference/benches/engine_micro.rs`), with a committed
+  baseline. Headline: the durable event-log backend beats the
+  `local_reference` JSONL driver **2.7× at sustained append** (255 vs
+  96 ev/s at K=1000) and stays flat (~3.9 ms/append, `fsync`-bound) while
+  the reference driver degrades `O(n)` per op; segment rotation ~2%; cold
+  replay ~185 K ev/s. KV/object/vector reference drivers are `O(n)`-per-op
+  shadow fixtures (no durable backend yet).
+- **Phase 2 — in-cluster end-to-end load (kind) — DESIGN ONLY, pending
+  scoping.** Drive real traffic through the worker with `NOETL_EHDB_*`
+  flags armed, read `noetl_ehdb_*` metrics + latency, and run the
+  **EHDB-vs-incumbent (Postgres+NATS-JetStream) head-to-head**. Directional
+  only (podman-VM constraints); Layer-A micro-benches stay the reliable
+  signal. Proposed SLO strawman on the design page awaits platform-owner
+  confirmation.
+
 ## Standing Engineering Rules
 
 - Rust-first implementation.

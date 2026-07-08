@@ -1,5 +1,47 @@
 # Sessions Log
 
+## 2026-07-08 (perf): Phase 1 — engine micro-benchmarks + perf/load-test design doc
+
+New perf/load-testing workstream ([ehdb#261](https://github.com/noetl/ehdb/issues/261)).
+**Code + benchmarks only — no image build, no deploy, no GKE/prod;
+`repos/noetl` + `repos/server` untouched.** Design doc:
+**[Design: Performance & Load Testing](Design-Performance-and-Load-Testing)**.
+
+- **Deliverable 1 — design doc** (new page). Goals + the headline question
+  (quantify the event-log bottleneck fix: EHDB durable event-log vs the
+  incumbent Postgres+NATS-JetStream log-and-store); the two test layers
+  (A: engine micro-benches, reliable, this phase — B: in-cluster kind load +
+  EHDB-vs-incumbent head-to-head, directional, next phase, podman-VM caveats);
+  per-tier metrics; the baseline data as first data point; a proposed SLO
+  strawman for @alesha to confirm; harness + reproducibility.
+- **Deliverable 2 — benches** (`crates/ehdb-reference/benches/engine_micro.rs`,
+  `cargo bench -p ehdb-reference --bench engine_micro`). All five drivers +
+  the durable segment backend, seeded xorshift64\* payloads, isolated temp
+  dirs, `sample_size=10`. No engine semantics changed; helpers bench-local.
+- **Baseline** (Apple M1 Max, 10 cores, 32 GiB, macOS 26.3.1, APFS SSD,
+  `rustc` 1.92.0 — a dev box, not a bench rig):
+  - **Event-log headline** — `durable_segment` **beats** `local_reference`
+    at sustained append: **255 vs 96 ev/s at K=1000 (2.7×)**, widening with N
+    (the reference driver replays the whole JSONL twice per append → `O(n²)`).
+    Durable single-append **flat at ~3.9 ms** (fsync-bound → ~256/s/writer)
+    vs local rising 9.3 → 15.9 ms with size. **Segment rotation ~2%** overhead
+    (16 KiB vs 8 MiB segments). **Cold replay ≈185 K ev/s** (27 ms for 5000).
+  - Projection fold ~1.48 K ev/s; checkpoint read 4.2 ms.
+  - KV (size 1000): put 120–167/s (degrades), get 5.2 ms, scan 5.9 ms, CAS 5.2 ms.
+  - Object: 1 MiB put **≈73 MiB/s** (blob + SHA-256 bound), 4 KiB put 5.9 ms,
+    get-verify/locate/list ~1.1 ms @ 200.
+  - Vector (dim 1536): upsert @256 143 ms, cosine top-k=10 @128 28.9 ms /
+    @512 115 ms — **slowest tier; reference re-parses the whole float-array
+    JSONL per op (`O(catalog×dim)`), not a serving index (HNSW/IVF = future).**
+- **Honest findings:** only the event-log tier has a durable backend today;
+  KV/object/vector reference drivers are `O(n)`-per-op shadow fixtures.
+  Durable append is `fsync`-ceilinged at ~256/s/writer (group-commit is the
+  lever if a hot shard needs more). Vector reference driver measured slowest,
+  as expected for a replay-per-op fixture — reported honestly.
+- **Trails:** design page + `_Sidebar` + Home Current-Implementation-Notes +
+  this log; ehdb#261 opened + on project 4; ai-meta MEMORY + topic file +
+  AGENT-COORDINATION board. PR: `perf/engine-micro-benchmarks` → ehdb main.
+
 ## 2026-07-08 (kind-first): Phase 3.5 — #151 keychain PRs MERGED, event-log leak FIXED, Auth0 GREEN, OpenAI+IBKR scoped out
 
 Merge + close-out of the `#151` keychain work, with a real safety catch. **No
