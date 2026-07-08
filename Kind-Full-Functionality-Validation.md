@@ -19,15 +19,23 @@ GKE.
 
 ## 0. Headline
 
+> **Update 2026-07-08 — both platform bugs FIXED + kind-revalidated.**
+> BUG-1 (pagination self-loop wedge) and BUG-2 (large-result artifact-get
+> resolve 404) are fixed and merged: `noetl/server#278` → **v3.53.1**,
+> `noetl/worker#173` → **v5.70.2** (umbrella `noetl/ai-meta#179`). All five
+> affected fixtures reach terminal `COMPLETED` in kind on the fix build
+> (server `v3.54.0-rc2` / worker `v5.71.0-rc1`, code-equivalent to the
+> released versions). Evidence in §3a/§5. Core gate is now **65/65**.
+
 | Set | Run | PASS | FAIL/blocked | Notes |
 | :-- | --: | --: | --: | :-- |
-| Core self-contained gate | 65 | **61** | 4 | 2 platform bugs (pagination-continuation, large-result-resolve) |
-| Extended in-cluster-infra | 20 | **9** | 11 | 1 platform (same resolve bug), 4 setup, 6 fixture-drift |
+| Core self-contained gate | 65 | **65** | 0 | both platform bugs FIXED (pagination-continuation, large-result-resolve) |
+| Extended in-cluster-infra | 20 | **10** | 10 | resolve bug FIXED; remaining = 4 setup, 6 fixture-drift |
 | EHDB probes | 2 | **2** | 0 | pft_sql_probe_v2, large_tabular_result_test |
-| **Distinct green** | | **~70** | | platform execution model is healthy in kind |
+| **Distinct green** | | **~73** | | platform execution model is healthy in kind |
 
-**Two real platform bugs** surfaced (each hits multiple fixtures, one
-root cause each). Everything else non-green is credential setup or
+**The two platform bugs first surfaced here are now FIXED** (see §5 for the
+root cause + fix of each). Remaining non-green is credential setup or
 fixture DSL drift, not a platform defect. The core execution model
 (offserver drive + orchestrate + materialize + save/loop/iterator/
 playbook-composition + container/k8s-job dispatch + NATS KV +
@@ -35,10 +43,19 @@ large-tabular offload) is **green in kind**.
 
 ---
 
-## 1. Established baseline (2026-07-07)
+## 1. Established baseline
 
-Before this session the data plane was version-skewed and backlogged.
-It is now standardised to one coherent baseline:
+> **Baseline left after the 2026-07-08 bug-fix session:** server
+> `noetl-server:v3.54.0-rc2`, all four worker pools `noetl-worker:v5.71.0-rc1`
+> — local builds of the merged fix branches, **code-equivalent to released
+> server v3.53.1 / worker v5.70.2** (`noetl/server#278` + `noetl/worker#173`).
+> EHDB config, `durable_segment` on the user pool, and
+> `NOETL_STATE_BUILDER=offserver` are unchanged from the 2026-07-07 baseline
+> below. This is the clean, uniform baseline the follow-up external-integration
+> sweep runs on.
+
+Baseline as first standardised (2026-07-07); versions below superseded by the
+fix build noted above.
 
 | Component | Image | EHDB config |
 | :-- | :-- | :-- |
@@ -177,28 +194,30 @@ Three of these (`heavy_payload_pipeline_in_step`,
 the harness but verified **COMPLETED/terminal** by event inspection —
 counted PASS.
 
-**FAIL (4) — two platform root causes:**
+**FAIL (4) — two platform root causes — ALL FIXED 2026-07-08 (now PASS):**
 
-| Playbook | Category | Failure | Root cause |
+| Playbook | Category | Was | Now (fix build) |
 | :-- | :-- | :-- | :-- |
-| `tests/pagination/max_iterations` | SELF-CONTAINED | wedged at first page (14 events, no advance past `fetch_with_limit`) | **BUG-1** pagination iteration/retry continuation |
-| `tests/pagination/retry` | SELF-CONTAINED | wedged at first page (14 events) | **BUG-1** (same) |
-| `tests/output_select_test` | SELF-CONTAINED | `call.error`: `/api/result/resolve` → 404 result-not-found | **BUG-2** large-result output_select resolve |
-| `tests/storage_tiers_test` | SELF-CONTAINED | `/api/result/resolve` → 404 | **BUG-2** (same) |
+| `tests/pagination/max_iterations` | SELF-CONTAINED | **BUG-1** wedged at 14 events | ✅ COMPLETED (34 ev) — eid 333161728579735552 |
+| `tests/pagination/retry` | SELF-CONTAINED | **BUG-1** wedged at 14 events | ✅ COMPLETED (48 ev) — eid 333161730580418560 |
+| `tests/output_select_test` | SELF-CONTAINED | **BUG-2** `/api/result/resolve` → 404 | ✅ COMPLETED (31 ev) — eid 333161732509798400 |
+| `tests/storage_tiers_test` | SELF-CONTAINED | **BUG-2** `/api/result/resolve` → 404 | ✅ COMPLETED (55 ev) — eid 333161735034769408 |
 
-### 3b. Extended in-cluster-infra + coverage — 9 PASS / 11 non-green (20 run)
+### 3b. Extended in-cluster-infra + coverage — 10 PASS / 10 non-green (20 run)
 
-**PASS (9):** `test_nats_kv` (NATS KV), `oversize_command_context`,
+**PASS (10):** `test_nats_kv` (NATS KV), `oversize_command_context`,
 `resolve_by_urn_test`, `side_effect_barrier`,
 `container_callback_happy_path` (**container / k8s-job dispatch**),
 `keychain_test`, `large_tabular_result_test`, `playbook_composition`
-(verified COMPLETED), `control_flow_workbook`.
+(verified COMPLETED), `control_flow_workbook`, and now
+`tests/gcs_storage_test` (**BUG-2 fixed** — COMPLETED, 25 ev, eid
+333161736813154304).
 
-**Non-green (11), triaged:**
+**Non-green (10), triaged:**
 
 | Playbook | Failure | Class |
 | :-- | :-- | :-- |
-| `tests/gcs_storage_test` | `/api/result/resolve` 404 | **BUG-2** (platform, 3rd fixture) |
+| ~~`tests/gcs_storage_test`~~ | ~~`/api/result/resolve` 404~~ | **BUG-2 FIXED** (now PASS — see above) |
 | `subscription_kafka_drain` | `credential fetch 'kafka_e2e' HTTP 500 Decryption failed` | **SETUP-C** cred-store decryption |
 | `subscription_pubsub_drain` | `credential fetch 'pubsub_e2e' HTTP 500 Decryption failed` | **SETUP-C** |
 | `internet_postgres_gcs_hmac` | `Credential alias 'pg_tutorial' not found` | **SETUP-D** missing alias (trivial) |
@@ -253,25 +272,43 @@ provider-sandbox credential bundle (Phase 2 decision for Alesha).
 
 ## 5. Remaining work to "all playbooks green in kind"
 
-### Platform bugs (need a code fix + kind revalidate)
+### Platform bugs — BOTH FIXED 2026-07-08 (umbrella `noetl/ai-meta#179`)
 
-- **BUG-1 — pagination iteration/retry continuation wedge.**
-  `test_pagination_max_iterations` + `test_pagination_retry` stall after
-  the first page: `fetch_with_limit` completes one iteration, then the
-  orchestrator re-drives `__orchestrate__` repeatedly without advancing
-  (14 events, no terminal). The simpler pagination fixtures
-  (basic/cursor/offset/pipeline) pass, so it is specific to the
-  iteration-count / retry continuation path. Owner: server/worker
-  orchestrate. Both were green on 2026-06-14 → a regression since
-  (server v3.53.0 / worker v5.70.0). **File a sub-issue.**
-- **BUG-2 — large-result `output_select` / storage-tier resolve 404.**
-  `output_select_test`, `storage_tiers_test`, `gcs_storage_test` all
-  fail: the result is externalized, but a later `/api/result/resolve`
-  returns `404 result not found`. Basic large-result extraction
-  (`large_result_extraction`, `large_tabular_result`) passes, so it is
-  specific to `output_select`-extracted results being resolved from a
-  storage tier. Owner: server result-resolve + worker externalization.
-  **File a sub-issue.**
+- **BUG-1 — pagination self-loop continuation wedge. ✅ FIXED**
+  (`noetl/server#278` → orchestrate-core, **v3.53.1**). Root cause: a step
+  whose own `next` arc re-enters itself (`src == target`, e.g.
+  `fetch_with_limit → fetch_with_limit`) was never classified as a loop
+  back-edge — the `#85` classifier gates on a **strict** recency test
+  (`src.completed_at > target.completed_at`), which for a self-loop
+  compares one step's `completed_at` to itself (`s > s` = false), so the
+  arc fell through and the step wedged `Completed` with its exit arc left
+  Pending (the 14-event stall). Two-cycle loops
+  (`work → gate → work`) were unaffected, which is why only these two
+  self-looping fixtures failed. Fix: treat a self-loop as a back-edge
+  directly; termination stays guard-driven. Regression test
+  `test_self_loop_reenters_and_terminates`. Revalidated:
+  `max_iterations` COMPLETED (34 ev, 333161728579735552),
+  `retry` COMPLETED (48 ev, 333161730580418560).
+- **BUG-2 — large-result `artifact get` resolve 404. ✅ FIXED**
+  (`noetl/server#278` + `noetl/worker#173` → **v3.53.1 / v5.70.2**). Root
+  cause: under dual-write retirement (`NOETL_RESULT_STORE_DUAL_WRITE=false`
+  + `NOETL_RESULT_MINT_AUTHORITATIVE=true`, #104 OQ5, frozen) the
+  `noetl.result_store` row is never written — the #104 object tier is
+  authoritative — but the worker still exposed the **legacy**
+  `noetl://execution/…` ref as `_ref` and `GET /api/result/resolve` read
+  only `result_store`, so `{{ step._ref }}` → `artifact get` 404'd. Basic
+  large-result extraction passed because it only checks `_ref is defined`
+  (never *resolves*). Three coordinated fixes: (1) worker exposes the
+  **canonical logical URI** as `_ref` when the tier is authoritative;
+  (2) server `/api/result/resolve` accepts both ref shapes and resolves a
+  Canonical ref from the JSON object tier (placement-independent suffix
+  match); (3) server lifts the `/api/internal/objects/{key}` PUT body
+  limit to 64 MB (matching the `result_store` PUT) — without it the
+  producer-stage silently 413'd `test_storage_tiers`' 15 MB
+  `test_large_storage` result. Frozen OQ5 dual-write untouched (read-side
+  only). Revalidated: `output_select` COMPLETED (31 ev, 333161732509798400),
+  `storage_tiers` COMPLETED (55 ev, 333161735034769408),
+  `gcs_storage` COMPLETED (25 ev, 333161736813154304).
 
 ### Setup gaps (kind provisioning — no code change)
 
