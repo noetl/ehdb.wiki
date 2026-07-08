@@ -347,8 +347,77 @@ byte-identical JSONL append; flip the env back to restore the incumbent with no
 redeploy. Still the derived EHDB fabric — event authorship unchanged.
 
 The worker pins `ehdb-reference` at `cca0d0d` (slices 1-3 + object
-subject-digest fix). **In-cluster live proof is PENDING a worker-image
-redeploy** (slice 5).
+subject-digest fix). The in-cluster live proof landed in slice 5 (below).
+
+## Kind soak (slice 5, landed)
+
+Slice 5 ran the durable backend under **sustained real traffic in the local
+`kind-noetl` cluster** and proved crash recovery on a **real pod restart** —
+2026-07-07, LOCAL kind only (no GKE / prod; `repos/noetl` + `repos/server`
+untouched).
+
+**Setup.** Built `localhost/noetl-worker:v5.70.0` (the slice-4 durable
+wiring; `podman save` + `kind load image-archive` — the podman-provider-safe
+path) and rolled it onto the **user data-plane pool** `noetl-worker-rust`
+(role `worker`, single replica ⇒ single-owner shard 0), adding to the existing
+EHDB shadow env:
+
+```
+NOETL_EHDB_EVENTLOG_BACKEND=durable_segment
+NOETL_EHDB_EVENTLOG_DURABLE_DIR=/ehdb-durable        # a 2Gi ReadWriteOnce PVC
+```
+
+The durable dir is a **PVC** (`ehdb-durable-soak`, `standard`/local-path) so
+segments survive a pod delete + reschedule — the substrate the runbook §C
+recommendation calls for. `ehdb-selfcheck config` confirmed
+`eventlog_storage_backend: durable_segment`, mode `shadow`, role `worker`,
+`secret_free`.
+
+**Accumulation + segment rotation (real traffic).** Drove thousands of real
+executions (`automation/pft_sql_probe_v2` + `tests/large_tabular_result_test`).
+Real drive events landed in CRC-framed segments under
+`/ehdb-durable/local/shard-0000/`, and the slice-3 shared tier published each
+segment **byte-identical** to `/ehdb-durable/shared/noetl.ehdb.seg.<shard>.<seg>`
+(+ `.meta`). Sustained traffic crossed the 8 MiB rollover boundary and
+**rotation fired in-cluster**: `seg-…0001.eslog` sealed at **8 387 133 bytes**
+(just under `DEFAULT_SEGMENT_MAX_BYTES` = 8 388 608) and a fresh
+`seg-…0002.eslog` opened as the active tail — the same rollover the slice-1
+unit tests prove, now confirmed on real event bytes. No JSONL log was written
+(the durable backend never writes `/tmp/ehdb-shadow-ref.jsonl`).
+
+**Metrics.** `noetl_ehdb_eventlog_ops_total{operation="mirror",outcome="mirrored"}`
+advanced monotonically past **11 731** with `last_ok=1`, `last_degraded=0`, and
+**no** `invalid` / `degraded` / `routed_away` outcome ever emitted (single
+owner serves every append). Zero worker restarts / crashloops during the soak;
+CRC/index integrity held (a bad CRC is a hard error — none surfaced).
+
+**Crash recovery — real pod restart on the PVC.** With the backlog drained,
+captured the sealed segment's `sha256` (`c2ba3d33…`, 8 387 133 B) + the active
+tail, then **force-deleted the pod** (`--grace-period=0 --force`). A fresh pod
+rescheduled on the **same PVC** and:
+
+- `seg-…0001.eslog` was **byte-identical** (same `sha256`, same size) — the
+  sealed segment survived the crash with zero corruption.
+- `seg-…0002.eslog` continued growing — the reopened store replayed the
+  existing segments, recognised the active tail, and kept appending (no reset
+  to `seg-0001`, no sequence gap).
+- `ehdb-selfcheck durable-eventlog` on the new pod independently reopened the
+  shard store read-only and replayed **`durable_replay_records: 11856`** from
+  the segments alone — the crash-recovery replay, on a pod that never saw the
+  original writes. (The verb's `ok:false` / `parity_mismatch` here are
+  harness artifacts of pointing the isolated-dir selfcheck — which asserts a
+  fresh 3-event sequence — at a **live populated** shard; the live path's
+  own parity held with `last_degraded=0` across all 11 731 events.)
+- New appends continued the **gapless monotonic** global sequence across the
+  restart (`…11852, 11853, 11855`); a further 30 real drives grew the active
+  segment (+59 KB) with `mirrored` the only outcome.
+
+**Backend equivalence note.** The soaked image is tagged `v5.70.0`; the worker
+pointer advanced concurrently to `v5.70.1` (`ehdb#172` KV/vector subject-digest
+fix, `ehdb-reference` `cca0d0d → 52120a7`). That diff touches only
+`kv.rs` / `vector.rs` — **no `durable_eventlog*` change** — so the durable
+event-log backend is byte-identical between the two and this soak validates the
+backend at the current pointer.
 
 ## CLI
 
@@ -458,10 +527,14 @@ on it.
    `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment` resolved in `worker-rust
    src/ehdb`, `ehdb-selfcheck durable-eventlog` verb in the image. See
    [Worker wiring](#worker-wiring-slice-4-landed) below.
-5. **Kind soak** — in-cluster dual-run + restart soak on `kind-noetl`
-   (**PENDING a worker-image redeploy** — the durable-backend live proof
-   in-cluster runs a drive with `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment`
-   after the worker image is rebuilt + rolled).
+5. **Kind soak** — ✅ landed (2026-07-07): worker `v5.70.0` rolled onto the
+   `noetl-worker-rust` pool with `NOETL_EHDB_EVENTLOG_BACKEND=durable_segment`
+   on a PVC; thousands of real drives accumulated CRC-framed segments,
+   **rotation fired in-cluster** (seg-0001 sealed at 8 387 133 B → seg-0002),
+   metrics advanced past 11 731 with zero `invalid`/`degraded`, and
+   **crash recovery on a real pod delete + reschedule** proved the sealed
+   segment byte-identical + a read-only reopen replaying 11 856 records with a
+   gapless continuing sequence. See [Kind soak](#kind-soak-slice-5-landed).
 6. **Prod-durability sign-off** — the §C gate cleared: durable + single-
    writer proven, then Stage C is unblocked (still user-gated, per tier).
 

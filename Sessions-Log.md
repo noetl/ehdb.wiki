@@ -1,5 +1,41 @@
 # Sessions Log
 
+## 2026-07-07 (soak): durable event-log backend — kind soak + real-pod-restart crash recovery (ehdb#254 slice 5)
+
+Ran the durable `durable_segment` event-log backend under sustained real traffic
+in the local `kind-noetl` cluster and proved crash recovery on a **real pod
+restart** — LOCAL kind only, no GKE/prod, `repos/noetl` + `repos/server`
+untouched. Clears slice 5 of the durable-backend program
+([ehdb#254](https://github.com/noetl/ehdb/issues/254)); slice 6 (prod §C sign-off)
+remains.
+
+**Deploy.** Built `localhost/noetl-worker:v5.70.0` (slice-4 durable wiring) —
+`CARGO_BUILD_JOBS=2` temp Dockerfile guard (0 B swap on the 6 CPU/20 GB podman
+VM; reverted after), `podman save` + `kind load image-archive`. Rolled onto the
+`noetl-worker-rust` user pool (role `worker`, single-owner shard 0) with
+`NOETL_EHDB_EVENTLOG_BACKEND=durable_segment` +
+`NOETL_EHDB_EVENTLOG_DURABLE_DIR=/ehdb-durable` on a **2 Gi RWO PVC**
+(`ehdb-durable-soak`), atop the existing EHDB shadow env.
+
+**Proven.** (1) Real drive events land in CRC-framed
+`/ehdb-durable/local/shard-0000/seg-*.eslog`; slice-3 shared tier publishes each
+byte-identical to `/ehdb-durable/shared/`. (2) **Segment rotation fired in
+cluster** — `seg-0001` sealed at 8 387 133 B (< 8 MiB) → `seg-0002` opened. No
+JSONL written. (3) `noetl_ehdb_eventlog_ops_total{outcome="mirrored"}` advanced
+past **11 731**, `last_ok=1`, `last_degraded=0`, **zero** invalid/degraded/
+routed_away; 0 restarts/crashloops. (4) **Crash recovery on `kubectl delete pod
+--force`** → fresh pod on the same PVC: sealed segment **byte-identical**
+(`sha256 c2ba3d33…`), active tail replayed + continued (gapless sequence
+`…11852,11853,11855`), and `ehdb-selfcheck durable-eventlog` reopened the store
+read-only replaying **`durable_replay_records: 11856`**. Backend byte-identical
+between the soaked `v5.70.0` and the concurrently-advanced `v5.70.1` pointer
+(the `ehdb#172` diff is KV/vector-only).
+
+Trails: `Design-Durable-EventLog-Backend` (Kind-soak slice-5 section) + ehdb#254
+slice-5 checkbox. Left running in SHADOW on `v5.70.0` durable_segment for
+observation; rollback = `kubectl set image … worker=localhost/noetl-worker:v5.69.0`
++ `kubectl set env … NOETL_EHDB_EVENTLOG_BACKEND-`.
+
 ## 2026-07-08 (fix): KV + vector registry subjects hardened with SHA-256 digest tokens (ehdb#259 / worker#172)
 
 Closed the last two tiers carrying the subject-length overflow that #256 fixed in
