@@ -116,6 +116,43 @@ demand. Index memory is `O(events)` in small fixed-size entries, **not**
 [noetl/ai-meta#166](https://github.com/noetl/ai-meta/issues/166) chases (the
 unbounded in-RAM WAL index that OOM'd the system pool).
 
+### O(1) open-for-append — the checkpoint sidecar ([#267](https://github.com/noetl/ehdb/issues/267))
+
+The worker rebuilds the durable stack **per op** (a stateless boundary), so
+every mirrored append pays a fresh `open`. Rebuilding the offset index by
+replaying every segment on each open is **O(segment)** — on a ~20 MB store that
+was ~0.5 s/op, the dominant deployed cost after #266 made the shared publish
+O(delta) ([ehdb#268](https://github.com/noetl/ehdb/pull/268)).
+
+Fix: a small **`checkpoint.json` sidecar** next to the segments holding
+`{event_count, active_segment_id, active_len, consumers_seen, consumer_acks}` —
+exactly the O(1) state the append / ack hot path needs (next global sequence,
+where to write, durable cursors), **not** the offset index. It is rewritten
+after each mutating op, **strictly after the frame `fsync`**.
+
+- **Open-for-append** loads the checkpoint and returns O(1) — no replay. The
+  offset index (`events` / `by_execution`) is materialised **lazily on the first
+  read** (`ensure_index_loaded`, which runs the full replay = CRC + gapless
+  integrity check). `scan_global` / `read_execution` therefore take `&mut self`;
+  read-only cold-loads still replay eagerly at open (they need the full index).
+- **Correctness — the checkpoint is a cache, never truth.** A missing / stale /
+  inconsistent checkpoint falls back to a full replay (replay-is-truth) and the
+  checkpoint is rewritten. The consistency check is a strict **active-segment
+  length anchor**: the highest segment id must equal `active_segment_id` and its
+  on-disk length must equal `active_len`. Because the checkpoint is written only
+  *after* the frame `fsync`, it can never name **more** durable data than the
+  segments hold — a crash between the frame `fsync` and the checkpoint rewrite
+  leaves the active segment *longer* than `active_len`, caught as inconsistent →
+  replay recovers the extra fsync'd frame(s). No wrong `global_sequence` is ever
+  assigned. The checkpoint is written without its own `fsync` (a lost rewrite
+  just costs a one-time replay on the next open), so append stays a single
+  `fsync`. It mirrors the shared tier's resumable-digest sidecar
+  ([#266](https://github.com/noetl/ehdb/issues/266)).
+- **Deployed result:** per-op durable mirror dropped from **~0.509 s** (ehdb266)
+  to **~4–16 ms** (ehdb267) on the same ~20 MB kind store; micro-bench
+  per-op-open+append is flat across S=100→10 000. See
+  [Design: Performance & Load Testing](Design-Performance-and-Load-Testing).
+
 ## Durability guarantees
 
 - **`fsync` per append.** `write_frame` appends the framed bytes then
@@ -125,7 +162,10 @@ unbounded in-RAM WAL index that OOM'd the system pool).
   id order and replays each frame into the index. A torn tail (truncated at
   EOF) is discarded and the segment file is truncated to the last intact
   frame (idempotent — a second reopen sees a clean file). Replay-is-truth:
-  the in-memory state is a pure function of the durable segments.
+  the in-memory state is a pure function of the durable segments. (A clean
+  open-for-append skips this replay via the O(1) checkpoint sidecar above and
+  replays only on a missing / stale / inconsistent checkpoint — replay stays the
+  correctness backstop.)
 - **Zero-loss bar.** Every event whose `append` returned survives a restart,
   verbatim, in order, with per-execution scope intact and the durable
   consumer cursor preserved. Proven directly by `exercise_durable_recovery`.

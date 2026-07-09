@@ -1,5 +1,42 @@
 # Sessions Log
 
+## 2026-07-09 (perf): local replay-on-open fixed (#267) — deployed durable append ~0.5 s → ~4–16 ms/op
+
+Fixed the dominant deployed cost the 2026-07-08 session isolated: the worker
+rebuilds the durable stack **per op**, so every mirrored append paid a fresh
+`DurableSegmentStore::open` that **replayed every segment** to rebuild the offset
+index (O(segment)). Tracked [ehdb#267](https://github.com/noetl/ehdb/issues/267)
+(Refs [#261](https://github.com/noetl/ehdb/issues/261)). **Engine fix in
+`repos/ehdb` only; `repos/noetl` + `repos/server` untouched; worker pin bump +
+rebuild; kind-only, no GKE/prod; no secret values.** Full detail on
+**[Design: Performance & Load Testing → #267 fixed](Design-Performance-and-Load-Testing#267-fixed--local-replay-on-open-is-now-o1-2026-07-09)**.
+
+- **The fix ([#268](https://github.com/noetl/ehdb/pull/268), merged `f6fdaea`,
+  closes #267):** a small **`checkpoint.json` sidecar** —
+  `{event_count, active_segment_id, active_len, consumers_seen, consumer_acks}` —
+  rewritten after each mutating op *strictly after the frame `fsync`*.
+  Open-for-append loads it O(1) and skips the replay; the offset index is
+  materialised **lazily on the first read** (`ensure_index_loaded`). Mirrors the
+  #266 resumable-digest sidecar. `scan_global` / `read_execution` became
+  `&mut self`; read-only cold-loads still replay eagerly.
+- **Durability preserved** — the checkpoint is a cache, never truth: replay-is-
+  truth fallback on missing / stale / inconsistent checkpoint (strict
+  active-segment length anchor → can never name more durable data than the
+  segments hold); CRC integrity enforced on every read; torn-tail / fsync /
+  single-writer / byte-exactly-once unchanged.
+- **Micro-bench (authoritative):** per-op-open+append **flat** — driver
+  5.11/5.21/5.35 ms, full stack 13.9/14.2/14.5 ms at S=100/2 000/10 000 (was
+  O(segment)). 232 tests pass (+5 checkpoint tests); clippy `-D warnings` + fmt
+  clean.
+- **Deployed before→after (kind user pool, ~20 MB / 24 765-record store):**
+  `noetl_ehdb_eventlog_last_duration_seconds` **~0.509 s (ehdb266) → ~4–16 ms
+  (ehdb267)**, a ~30–120× per-op reduction. First-ever op paid a one-time legacy
+  replay + wrote the sidecar; every op after is O(1). `hello_world` end-to-end
+  COMPLETED; both user + system pools rolled clean (0 restarts).
+- **Merges + pins:** ehdb#268 → main `f6fdaea`; worker [#176](https://github.com/noetl/worker/pull/176)
+  → `0597351` (pin `a36484f`→`f6fdaea` + Cargo.lock + 2 read-site `let mut`;
+  version stays 5.70.3). Image `localhost/noetl-worker:v5.72.0-ehdb267`.
+
 ## 2026-07-08 (perf): shared-tier publish fix (#264 → #265+#266) shipped + validated in kind — bottleneck corrected to local replay-on-open (#267)
 
 Fixed the shared-tier publish O(segment) bottleneck Layer B surfaced, validated

@@ -408,8 +408,8 @@ hot path.
 
 | Strawman target | Layer A (engine) | Layer B (in-cluster) | Verdict |
 | :-- | :-- | :-- | :-- |
-| durable append p99 ≤ 10 ms | ~4 ms ✅ | local primitive ~4 ms ✅ / shared-tier **publish** now flat ~12–13 ms (Layer-A micro-bench) after #266 ✅ / **deployed per-op ~0.6 s ❌ (gated by local replay-on-open #267)** | **Split by cost, not just backend.** The shared *publish* now meets the SLO (O(delta)); the deployed per-op path fails it because of the separate **local replay-on-open** (#267), which is O(segment) per op. |
-| sustained ≥ 200 append/s/shard | 255/s ✅ | local ~256/s ✅ / **deployed shadow ~1.3/s ❌ (local replay-on-open #267)** | Same: the publish is no longer the limiter; the per-op stack reconstruction + full replay is. |
+| durable append p99 ≤ 10 ms | ~4 ms ✅ | local primitive ~4 ms ✅ / shared-tier **publish** flat ~12–13 ms after #266 ✅ / **deployed per-op ~4–16 ms ✅ after #267** (was ~0.5 s) | **Split by cost, not just backend.** Both O(segment) costs are now removed: #266 (shared publish, O(delta)) + #267 (local replay-on-open, O(1) checkpoint open). Deployed per-op dropped from ~0.5 s to ~4–16 ms — see the #267 section below. |
+| sustained ≥ 200 append/s/shard | 255/s ✅ | local ~256/s ✅ / **deployed ~4–16 ms/op (~60–250/s engine primitive) after #267** ✅ (was ~1.3/s) | The per-op stack reconstruction + full replay was the limiter; #267 made open O(1). Sustained end-to-end rate now bounded by the emit path + fsync, not the replay. |
 | cold replay ≥ 100 K ev/s | 185 K/s ✅ | not re-measured in-cluster | Layer A stands. |
 | (incumbent reference, for context) | — | p99 52 ms sustained / 300 ms burst | An incumbent-parity append SLO would be ~50–100 ms p99. The engine + the fixed publish clear it; the deployed per-op path won't until #267 lands. |
 
@@ -507,14 +507,78 @@ with segment size). Merging was **not** gated on the slow in-kind rebuild.
 > in-kind run done this session already isolated #267 as the gate; the next run
 > is the *post-#267* confirmation.
 
+## #267 fixed — local replay-on-open is now O(1) (2026-07-09)
+
+The dominant deployed cost above — the worker rebuilding the durable stack per
+op, so every mirrored append paid a fresh `DurableSegmentStore::open` that
+**replayed every segment** to rebuild the offset index (O(segment)) — is fixed
+in [ehdb#268](https://github.com/noetl/ehdb/pull/268) (merged `f6fdaea`, closes
+[#267](https://github.com/noetl/ehdb/issues/267)).
+
+**The fix.** A small per-store **`checkpoint.json` sidecar** —
+`{event_count, active_segment_id, active_len, consumers_seen, consumer_acks}` —
+rewritten after each mutating op **strictly after the frame `fsync`**.
+Open-for-append loads it O(1) and skips the replay; the offset index is
+materialised **lazily on the first read** (`ensure_index_loaded`). It mirrors
+the #266 resumable-digest sidecar. Durability is preserved — the checkpoint is a
+cache, not truth:
+
+- **Replay-is-truth** stays authoritative. A missing / stale / inconsistent
+  checkpoint → full replay (and the checkpoint is rewritten). The strict
+  active-segment **length anchor** means the checkpoint can never name *more*
+  durable data than the segments hold, so a crash between the frame `fsync` and
+  the checkpoint rewrite is caught → replay recovers the extra fsync'd frame(s).
+- **CRC integrity** is enforced on every *read* (the lazy-index replay runs full
+  CRC + gapless checks). The append path never reads event bodies, so no corrupt
+  data is silently served; a corrupt frame is a hard error on first read (or at
+  open without a valid checkpoint).
+- Torn-tail recovery, fsync-before-ack, single-writer/affinity routing, and
+  byte-exactly-once are unchanged.
+
+### Micro-bench — per-op-open+append is now FLAT across local-segment size
+
+The prior held-open `append_at_size` bench reused one open store, so it never
+saw the O(segment) replay. New per-op-open benches reconstruct the driver / full
+shared stack **per op** — the deployed `build_durable_stack` shape:
+
+| S (pre-warmed events) | `durable_segment/per_op_open_append_at_size` (driver) | `durable_segment_shared/per_op_open_append_at_size` (full stack) |
+| ---: | ---: | ---: |
+| 100    | 5.11 ms | 13.9 ms |
+| 2,000  | 5.21 ms | 14.2 ms |
+| 10,000 | 5.35 ms | 14.5 ms |
+
+**Flat across a 100× growth in segment size** → open-for-append is O(1). Before
+the fix this curve rose with S. 232 `ehdb-reference` tests pass (+5 checkpoint
+tests); clippy `-D warnings` + fmt clean.
+
+### Deployed before→after — the payoff (kind user pool, ~20 MB / 24 765-record store)
+
+`ehdb-selfcheck durable-eventlog` on the user-pool worker (`noetl-worker-rust`),
+gauge `noetl_ehdb_eventlog_last_duration_seconds`:
+
+| | image | per-op durable mirror |
+| :-- | :-- | --: |
+| **before** | `v5.72.0-ehdb266` | **~0.509 s** (local replay-on-open) |
+| **after**  | `v5.72.0-ehdb267` | **~0.004–0.016 s** (steady ~4–10 ms) |
+
+A **~30–120× per-op reduction** on the same ~20 MB durable state — the deployed
+gate #265/#266 could not move is gone. The first-ever op after the roll paid a
+**one-time** legacy replay (no checkpoint yet) and wrote the sidecar
+(`checkpoint.json`, 103 B, `event_count:24777`); every subsequent op is O(1).
+`hello_world` end-to-end COMPLETED on the ehdb267 pods; both user + system pools
+rolled clean (0 restarts). No GKE/prod; all `NOETL_EHDB_*` flags stay default
+off; `repos/noetl` + `repos/server` untouched.
+
+The SLO table above updates accordingly: the deployed durable append now clears
+an incumbent-parity p99 (~4–16 ms vs the incumbent's ~52 ms sustained), and
+sustained throughput is no longer capped by the per-op stack reconstruction.
+
 ## Next phase
 
-1. **Fix local replay-on-open ([#267](https://github.com/noetl/ehdb/issues/267),
-   priority).** Persist a small per-shard checkpoint (event count, active
-   segment/len, ack cursors) so open-for-append is O(1) instead of replaying
-   every segment; populate the full offset index lazily on first read; or let the
-   worker hold a resident durable stack instead of rebuilding per op. This is the
-   dominant deployed cost.
+1. ~~Fix local replay-on-open ([#267](https://github.com/noetl/ehdb/issues/267)).~~
+   **Done** ([ehdb#268](https://github.com/noetl/ehdb/pull/268), `f6fdaea`) — see
+   the section above. The remaining per-op cost is the fsync(s) + the O(delta)
+   shared publish, both flat.
 2. **Group-commit spike (secondary)** — batch multiple local appends behind one
    `fsync` if a single hot shard must exceed the ~256/s local ceiling.
 3. **Scope confirmation** from the platform owner on the per-backend SLO split
