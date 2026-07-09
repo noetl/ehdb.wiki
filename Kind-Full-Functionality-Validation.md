@@ -20,6 +20,26 @@ GKE.
 
 ## 0. Headline
 
+> **Update 2026-07-09 (E2E fixture reconciliation) — the 6 FIXTURE-E drifted
+> fixtures from §3b are reconciled: 2 GREEN, 1 quarantined, 3 known-skip.**
+> `multi_playbook_batch` GREEN (duckLake-ATTACH → direct postgres `INSERT`);
+> `http_to_postgres_transfer` GREEN (100 rows, added to the `core` gate) once
+> **noetl-tools 3.19.2** (`transfer_http_to_postgres` assembles the target DSN
+> from the alias `target.extra`, mirroring the snowflake→postgres path) rolled
+> on worker img **v5.72.1-transfer3192** (uniform user + system pools).
+> `spike/spike_e2e_test` **quarantined** (exercised the retired
+> `tool: agent framework=noetl`). `container_postgres_init` /
+> `tradedb/create-db` / `tradedb/bootstrap` DSL-modernized but left
+> **known-skip** pending kind provisioning of their infra
+> ([#180](https://github.com/noetl/ai-meta/issues/180) /
+> [#181](https://github.com/noetl/ai-meta/issues/181) /
+> [#182](https://github.com/noetl/ai-meta/issues/182)). Landed via
+> `noetl/tools#83` (90043bd) + `noetl/e2e#86` (5c69452), ai-meta pointer
+> `3defd36` (gitlink-only). A residual tool gap — the http→postgres path
+> doesn't coerce `i64→int4` param binds, so the fixture had to widen its int
+> column to `BIGINT` — is tracked as
+> [#183](https://github.com/noetl/ai-meta/issues/183).
+>
 > **Update 2026-07-08 (Phase 3.5) — everything IN SCOPE is green in kind; the
 > only residuals are OpenAI + IBKR, both formally SCOPED OUT. The four `#151`
 > keychain PRs are MERGED, a follow-up event-log secret leak found during
@@ -348,12 +368,12 @@ counted PASS.
 | `subscription_pubsub_drain` | `credential fetch 'pubsub_e2e' HTTP 500 Decryption failed` | **SETUP-C** |
 | `internet_postgres_gcs_hmac` | `Credential alias 'pg_tutorial' not found` | **SETUP-D** missing alias (trivial) |
 | `ducklake_test` | `Credential alias 'noetl_connection' not found` | **SETUP-D** missing alias (trivial) |
-| `multi_playbook_batch` | malformed tool config (pre-dispatch deserialization) | **FIXTURE-E** DSL drift |
-| `http_to_postgres_transfer` | `Target connection string required` (no `auth:` on transfer) | **FIXTURE-E** (no-default-connection) |
-| `container_postgres_init` | `Invalid container config: invalid type: map, expected a seq` | **FIXTURE-E** schema drift |
-| `tradedb/create-db` | `Invalid postgres config: missing field 'query'` | **FIXTURE-E** schema drift |
-| `tradedb/bootstrap` | `Invalid postgres config: missing field 'query'` | **FIXTURE-E** |
-| `spike/spike_e2e_test` | EXEC_FAIL (agent tool; register/execute failed) | **FIXTURE-E** |
+| ~~`multi_playbook_batch`~~ | ~~malformed tool config (pre-dispatch deserialization)~~ | **FIXTURE-E RESOLVED 2026-07-09** — GREEN (duckLake-ATTACH → direct postgres `INSERT`); e2e#86 |
+| ~~`http_to_postgres_transfer`~~ | ~~`Target connection string required` (no `auth:` on transfer)~~ | **FIXTURE-E RESOLVED 2026-07-09** — GREEN, 100 rows, added to `core` gate. tools 3.19.2 assembles DSN from alias `target.extra` (worker v5.72.1-transfer3192). Int col widened to `BIGINT` pending i64→int4 coercion → [#183](https://github.com/noetl/ai-meta/issues/183) |
+| `container_postgres_init` | `Invalid container config: invalid type: map, expected a seq` | **FIXTURE-E** DSL-modernized, **known-skip** (kind infra provisioning) → [#180](https://github.com/noetl/ai-meta/issues/180) |
+| `tradedb/create-db` | `Invalid postgres config: missing field 'query'` | **FIXTURE-E** DSL-modernized, **known-skip** (absent private IQT SQL) → [#181](https://github.com/noetl/ai-meta/issues/181) |
+| `tradedb/bootstrap` | `Invalid postgres config: missing field 'query'` | **FIXTURE-E** DSL-modernized, **known-skip** (absent private IQT SQL) → [#182](https://github.com/noetl/ai-meta/issues/182) |
+| ~~`spike/spike_e2e_test`~~ | ~~EXEC_FAIL (agent tool; register/execute failed)~~ | **FIXTURE-E QUARANTINED 2026-07-09** — exercised retired `tool: agent framework=noetl` |
 
 ### 3c. EHDB probes (task-called-out) — 2 PASS
 
@@ -450,11 +470,30 @@ provider-sandbox credential bundle (Phase 2 decision for Alesha).
 
 ### Fixture maintenance (DSL/schema drift — not platform bugs)
 
-- **FIXTURE-E (6 fixtures):** `multi_playbook_batch`,
-  `http_to_postgres_transfer` (needs `auth:` per no-default-connection),
-  `container_postgres_init` (container config now a sequence),
-  `tradedb/create-db` + `tradedb/bootstrap` (postgres step needs a
-  `query` field), `spike_e2e_test`. Update fixtures to the current DSL.
+- **FIXTURE-E (6 fixtures) — RECONCILED 2026-07-09:**
+  - `multi_playbook_batch` → **GREEN** (duckLake-ATTACH rewritten to a
+    direct postgres `INSERT`); e2e#86.
+  - `http_to_postgres_transfer` → **GREEN**, 100 rows, promoted into the
+    `core` gate. Root fix was tool-side, not fixture-side: **noetl-tools
+    3.19.2** `transfer_http_to_postgres` now assembles the target DSN from
+    the alias `target.extra` (mirroring the snowflake→postgres path), so
+    no `auth:` connection string is required. Rolled on worker img
+    **v5.72.1-transfer3192** (uniform user + system pools). The fixture's
+    int column was widened to `BIGINT` as a workaround for the missing
+    i64→int4 param coercion — tracked as
+    [#183](https://github.com/noetl/ai-meta/issues/183).
+  - `container_postgres_init` → DSL-modernized, **known-skip** (needs the
+    custom container image provisioned in kind) →
+    [#180](https://github.com/noetl/ai-meta/issues/180).
+  - `tradedb/create-db` → DSL-modernized, **known-skip** (absent private
+    IQT submodule SQL) → [#181](https://github.com/noetl/ai-meta/issues/181).
+  - `tradedb/bootstrap` → DSL-modernized, **known-skip** (absent private
+    IQT submodule SQL) → [#182](https://github.com/noetl/ai-meta/issues/182).
+  - `spike_e2e_test` → **quarantined** — exercised the retired
+    `tool: agent framework=noetl`.
+
+  Landed via `noetl/tools#83` (90043bd) + `noetl/e2e#86` (5c69452);
+  ai-meta pointer `3defd36` (gitlink-only).
 
 ### Process
 
