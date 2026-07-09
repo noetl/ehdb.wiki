@@ -490,6 +490,23 @@ is gated by the **local replay-on-open**, tracked in
 removed for the deployed durable path to approach the incumbent; #264 removed the
 shared-publish one, #267 is the remaining (dominant) one.
 
+### Merge decision — micro-bench is the authoritative signal (2026-07-08)
+
+Per the perf methodology (Layer A engine micro-benchmarks are the reliable
+signal; Layer B in-cluster is directional on the build-contended podman VM), the
+shared-publish fix was **merged on the micro-bench evidence**: the flat
+append-vs-segment-size proof (**~12–13 ms** at 100 / 2 000 / 10 000) shows the
+**shared-tier publish SLO is now met at the engine level** (O(delta), no scaling
+with segment size). Merging was **not** gated on the slow in-kind rebuild.
+
+> **Deferred follow-up (not blocking):** re-run Layer B in kind to confirm the
+> *as-deployed* append-rate / p99 improvement once (a) [#267](https://github.com/noetl/ehdb/issues/267)
+> (local replay-on-open) lands — it is the dominant deployed cost, so the
+> deployed rate will not move until it is fixed — and (b) the podman VM isn't
+> build-contended (add swap, or build the worker image off-VM first). The
+> in-kind run done this session already isolated #267 as the gate; the next run
+> is the *post-#267* confirmation.
+
 ## Next phase
 
 1. **Fix local replay-on-open ([#267](https://github.com/noetl/ehdb/issues/267),

@@ -39,6 +39,14 @@ kind-only, no GKE/prod; no secret values.** Full detail on
   #267 (local replay-on-open) is the remaining deployed bottleneck; the deployed
   durable path stays shadow-only until #267 lands. All `NOETL_EHDB_*` flags
   default off.
+- **Merge decision (Alesha):** merge on the **micro-bench** flat-append evidence
+  (the authoritative signal per methodology); don't gate on the slow in-kind
+  rebuild. Shared-tier publish SLO now met at the engine level. ehdb #265+#266
+  merged (main `a36484f`); worker pin PR **noetl/worker#175 merged**
+  (`fc203b9` — ehdb pin → `a36484f`, pin+lockfile only). **Deferred (not
+  blocking):** re-run Layer B to confirm the as-deployed rate/p99 improvement
+  *after #267 lands* + when the VM isn't build-contended (add swap / build
+  off-VM). The in-kind run this session already isolated #267 as the gate.
 
 ## 2026-07-08 (perf): Layer B — in-cluster load harness + EHDB-vs-incumbent head-to-head
 
