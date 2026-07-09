@@ -1,5 +1,45 @@
 # Sessions Log
 
+## 2026-07-08 (perf): shared-tier publish fix (#264 → #265+#266) shipped + validated in kind — bottleneck corrected to local replay-on-open (#267)
+
+Fixed the shared-tier publish O(segment) bottleneck Layer B surfaced, validated
+it in kind, and **corrected the Layer-B headline**. Tracked
+[ehdb#264](https://github.com/noetl/ehdb/issues/264) (Refs
+[#261](https://github.com/noetl/ehdb/issues/261)). **Engine fix in `repos/ehdb`
+only; `repos/noetl` + `repos/server` untouched; worker pin bump + rebuild;
+kind-only, no GKE/prod; no secret values.** Full detail on
+**[Design: Performance & Load Testing → Fix landed](Design-Performance-and-Load-Testing#fix-landed--a-corrected-attribution-2026-07-08)**.
+
+- **Harness [#263](https://github.com/noetl/ehdb/pull/263) merged** (→ ehdb main
+  `d5ed46d`), making the Layer B load test reusable.
+- **The fix (two PRs):** [#265](https://github.com/noetl/ehdb/pull/265) —
+  `publish_shard` sends only the append-delta (not the whole segment) via a new
+  `SharedSegmentBackend::append_segment`. [#266](https://github.com/noetl/ehdb/pull/266)
+  — the worker builds the stack **per op**, so #265's in-memory digest cache was
+  empty every append (re-reading the whole prefix to re-seed); #266 persists the
+  **resumable `XxHash64` state** on the integrity sidecar (twox-hash `serialize`)
+  so a fresh backend resumes the digest in O(delta). Guarantees preserved;
+  whole-prefix `digest` unchanged. **227 `ehdb-reference` tests pass**; micro-bench
+  `eventlog_shared_tier/append_at_size` is **flat ~12–13 ms** at pre-fill
+  100 / 2 000 / 10 000 (no scaling with segment size).
+- **Validated in kind** — worker rebuilt on the #266 ehdb pin
+  (`localhost/noetl-worker:v5.72.0-ehdb266`), user-pool + system-pool rolled to
+  it (the two pre-wedged subscription pools couldn't roll — pre-existing broken
+  init container — reverted to rc4). `hello_world` end-to-end green.
+- **Corrected headline:** with #266 the shared publish is provably O(delta), yet
+  the deployed per-op mirror stayed ~0.6 s. Cause: the worker rebuilds the durable
+  stack **per op**, and `DurableSegmentStore::open` **replays every segment** to
+  rebuild the offset index — a *second* O(segment) cost, independent of the shared
+  publish, that the earlier decompose conflated with it. Proven three ways:
+  (a) fresh dir ~4 ms; (b) cost scales with **local** size (8 MB ~0.2 s / 16 MB
+  ~0.65 s / 20 MB ~0.6 s) while shared is O(delta); (c) deployed `ehdb-drive`
+  rate ~1.3 append/s, p99 ~1.65 s — **unchanged**. Filed as
+  [#267](https://github.com/noetl/ehdb/issues/267) (the dominant deployed cost).
+- **Disposition:** #264 (shared publish) closed — fixed + validated as O(delta);
+  #267 (local replay-on-open) is the remaining deployed bottleneck; the deployed
+  durable path stays shadow-only until #267 lands. All `NOETL_EHDB_*` flags
+  default off.
+
 ## 2026-07-08 (perf): Layer B — in-cluster load harness + EHDB-vs-incumbent head-to-head
 
 Layer B of the perf/load-testing workstream ([ehdb#261](https://github.com/noetl/ehdb/issues/261),

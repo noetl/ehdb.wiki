@@ -1,13 +1,21 @@
 # Design: Performance & Load Testing
 
-Status: **Phase 1 + Layer B landed** (2026-07-08). The engine
-micro-benchmarks are merged in `ehdb-reference::benches::engine_micro`
+Status: **Phase 1 + Layer B landed + shared-publish fix shipped & validated**
+(2026-07-08). The engine micro-benchmarks are merged in
+`ehdb-reference::benches::engine_micro`
 ([noetl/ehdb#261](https://github.com/noetl/ehdb/issues/261) / #262), with a
-committed baseline captured on a dev box (below). **Layer B — the
-in-cluster load harness + the EHDB-vs-incumbent head-to-head — has now run
-in kind ([#263](https://github.com/noetl/ehdb/pull/263)); results in the
-[Layer B section](#layer-b--in-cluster-results-2026-07-08) below.** Layer B
-is directional (podman-VM); Layer A remains the authoritative engine signal.
+committed baseline captured on a dev box (below). **Layer B — the in-cluster
+load harness + the EHDB-vs-incumbent head-to-head — ran in kind
+([#263](https://github.com/noetl/ehdb/pull/263)); results in the
+[Layer B section](#layer-b--in-cluster-results-2026-07-08) below.** The
+shared-tier publish O(segment) bottleneck it surfaced
+([#264](https://github.com/noetl/ehdb/issues/264)) is **fixed** (#265 + #266 —
+now O(delta), flat micro-bench) and validated in kind, which **corrected the
+headline**: the dominant deployed cost is the separate **local replay-on-open**
+([#267](https://github.com/noetl/ehdb/issues/267)), not the shared publish. See
+[Fix landed + a corrected attribution](#fix-landed--a-corrected-attribution-2026-07-08).
+Layer B is directional (podman-VM); Layer A remains the authoritative engine
+signal.
 
 Tracks: [noetl/ehdb#261](https://github.com/noetl/ehdb/issues/261)
 (perf/load-test workstream) ·
@@ -400,14 +408,16 @@ hot path.
 
 | Strawman target | Layer A (engine) | Layer B (in-cluster) | Verdict |
 | :-- | :-- | :-- | :-- |
-| durable append p99 ≤ 10 ms | ~4 ms ✅ | local primitive ~3–10 ms ✅ / **shared-tier ~1.2 s ❌** | **Split the SLO by backend.** The p99 ≤ 10 ms target is only meaningful for the local-append primitive; the shared-tier as-implemented cannot meet any append SLO. |
-| sustained ≥ 200 append/s/shard | 255/s ✅ | local ~256/s ✅ / **shared-tier ~1–2/s ❌** | Same split. |
+| durable append p99 ≤ 10 ms | ~4 ms ✅ | local primitive ~4 ms ✅ / shared-tier **publish** now flat ~12–13 ms (Layer-A micro-bench) after #266 ✅ / **deployed per-op ~0.6 s ❌ (gated by local replay-on-open #267)** | **Split by cost, not just backend.** The shared *publish* now meets the SLO (O(delta)); the deployed per-op path fails it because of the separate **local replay-on-open** (#267), which is O(segment) per op. |
+| sustained ≥ 200 append/s/shard | 255/s ✅ | local ~256/s ✅ / **deployed shadow ~1.3/s ❌ (local replay-on-open #267)** | Same: the publish is no longer the limiter; the per-op stack reconstruction + full replay is. |
 | cold replay ≥ 100 K ev/s | 185 K/s ✅ | not re-measured in-cluster | Layer A stands. |
-| (incumbent reference, for context) | — | p99 52 ms sustained / 300 ms burst | An incumbent-parity append SLO would be ~50–100 ms p99 — the local engine beats it, the shared-tier fails it. |
+| (incumbent reference, for context) | — | p99 52 ms sustained / 300 ms burst | An incumbent-parity append SLO would be ~50–100 ms p99. The engine + the fixed publish clear it; the deployed per-op path won't until #267 lands. |
 
-**SLO that needs revisiting:** the single "durable append" latency SLO must
-name **which** backend. Add an explicit shared-tier-publish SLO (or mark the
-shared tier shadow-only until the publish is incremental).
+**SLO that needs revisiting:** the "durable append" latency SLO must name
+**which cost** — engine append, shared publish, or the deployed per-op path
+(which additionally pays local replay-on-open). #264 (#265+#266) fixed the shared
+publish; the deployed path stays shadow-only until #267 removes the local
+replay-on-open.
 
 ### Hot shard / `fsync` ceiling → group-commit?
 
@@ -417,21 +427,82 @@ the local-append `fsync` ceiling (~256/s) — it was the shared-tier
 whole-segment re-publish. So group-commit is a **secondary** lever; the
 **priority follow-up is incremental shared publish** (below).
 
+## Fix landed + a corrected attribution (2026-07-08)
+
+The incremental-shared-publish fix shipped (ehdb #265 → #266), and validating it
+in kind **corrected the Layer-B headline**: the shared-tier publish was *one* of
+**two** O(segment) costs on the deployed per-op path, and it is **not** the
+dominant one.
+
+### What shipped — shared-tier publish is now O(delta)
+
+- **#265** — `publish_shard` sends the backend only the append-delta
+  `[published_len .. current_len]` (not the whole active segment) via a new
+  `SharedSegmentBackend::append_segment`; `FilesystemSharedBackend` appends in
+  place and re-commits the integrity marker.
+- **#266** — the worker builds the shared-tier stack **per op** (a stateless
+  boundary), so #265's in-memory running-digest cache was empty every append and
+  each publish re-seeded the digest by re-reading the whole committed prefix —
+  re-introducing an O(committed) read. #266 persists the **resumable `XxHash64`
+  state** on the segment's integrity sidecar (twox-hash `serialize` feature), so
+  a freshly-constructed backend resumes the digest and folds in only the delta.
+  Guarantees unchanged (cold-load correctness, digest keys, ordering,
+  crash-safety); the whole-prefix `digest` string is identical.
+- **Engine proof (Layer A micro-bench** `eventlog_shared_tier/append_at_size`,
+  host, two fsyncs/append): append is **flat ~12–13 ms** at pre-warmed active
+  segment sizes **100 / 2 000 / 10 000** — no scaling with segment size. Unit
+  tests cover the O(delta) guard, per-op-construction resume, crash-safety, and
+  legacy reseed fallback (227 `ehdb-reference` tests pass).
+
+### The corrected finding — local-replay-on-open dominates the deployed path
+
+The worker rebuilds the durable stack **per op** (`append_selected` →
+`build_durable_stack`). That opens the local `DurableSegmentStore`, and
+**`DurableSegmentStore::open` replays every segment to rebuild the offset index**
+— an O(segment) cost that runs on **every** mirrored event, *independent of the
+shared publish*. Because both costs scale with segment size, the earlier
+selfcheck decompose could not separate them and attributed the whole ~0.5–1.2 s
+to the shared re-publish. Deploying #266 (which makes the shared publish
+provably O(delta)) isolated the truth:
+
+| Probe (in-kind, `ehdb-selfcheck durable-eventlog`, warm cache, settled VM) | per-op latency |
+| :-- | --: |
+| Fresh empty local dir (no replay) | **~4 ms** |
+| Live **8 MB** local (replay) + shared O(delta) | **~0.15–0.25 s** |
+| Live **16 MB** local (replay) + shared O(delta) | **~0.6–0.7 s** |
+| Live **20 MB** local (replay) + shared O(delta) | **~0.5–0.75 s** |
+
+The cost scales with **local** segment size while the shared publish is O(delta)
+— so the residual is the **local replay-on-open**, not the shared publish.
+
+### Deployed before→after (harness `ehdb-drive`, same ~20 MB durable state)
+
+| | before (as recorded) | after #266 |
+| :-- | --: | --: |
+| as-deployed mirror append rate | ~1–2 append/s | **~1.3 append/s** |
+| mirror-append latency p50 / p95 / p99 | ~740 ms / ~975 ms / ~1.17 s | ~650 ms / ~1.10 s / ~1.65 s |
+
+**The deployed append rate did not improve** — as expected once the bottleneck is
+understood: the shared-publish fix removed a real O(segment) cost (confirmed by
+the flat micro-bench and the O(delta) isolation), but the deployed per-op latency
+is gated by the **local replay-on-open**, tracked in
+[#267](https://github.com/noetl/ehdb/issues/267). Both O(segment) costs must be
+removed for the deployed durable path to approach the incumbent; #264 removed the
+shared-publish one, #267 is the remaining (dominant) one.
+
 ## Next phase
 
-1. **Incremental shared-segment publish (priority).** Publish only the new
-   bytes / only newly-**sealed** segments instead of re-putting the whole
-   active segment per append. This removes the `O(active-segment-size)` hot-path
-   cost that dominates Layer B.
-2. **Move the shared publish off the synchronous `emit_event` hot path**
-   (async / batched). The `SharedTierEventLog` docstring already claims the
-   publish is "not on the append hot path" — the code path shows it is; close
-   that gap.
-3. **Group-commit spike (secondary)** — batch multiple local appends behind
-   one `fsync` if a single hot shard must exceed the ~256/s local ceiling.
-4. **Scope confirmation** from the platform owner on the per-backend SLO
-   split and whether a production-representative (Cloud SQL + real network)
-   incumbent head-to-head is required before Stage-C cutover.
+1. **Fix local replay-on-open ([#267](https://github.com/noetl/ehdb/issues/267),
+   priority).** Persist a small per-shard checkpoint (event count, active
+   segment/len, ack cursors) so open-for-append is O(1) instead of replaying
+   every segment; populate the full offset index lazily on first read; or let the
+   worker hold a resident durable stack instead of rebuilding per op. This is the
+   dominant deployed cost.
+2. **Group-commit spike (secondary)** — batch multiple local appends behind one
+   `fsync` if a single hot shard must exceed the ~256/s local ceiling.
+3. **Scope confirmation** from the platform owner on the per-backend SLO split
+   and whether a production-representative (Cloud SQL + real network) incumbent
+   head-to-head is required before Stage-C cutover.
 
 ## Related
 
