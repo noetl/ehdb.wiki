@@ -397,6 +397,13 @@ system reaches its self-hosting milestone.
   `noetl ehdb query` CLI. Control-plane serves the projection/read-model
   directly and routes raw data-plane tier queries to the worker;
   secret-free, bounded, read-only.
+- [RFC: External EHDB Driver](RFC-External-EHDB-Driver) (design —
+  proposed, awaiting decision): an outward-facing driver so third-party
+  apps / BI tools can open a connection and read EHDB's tiers. Recommends
+  Arrow Flight + Flight SQL over a dedicated data-plane endpoint fronting
+  the worker (loose coupling preserved), scoped read-only API tokens,
+  committed/materialized-only reads. Five forks flagged for decision
+  (wire / surface / placement / auth / read-only-MVP).
 
 ## Repository Links
 

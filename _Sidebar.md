@@ -6,6 +6,7 @@
 - [Sessions Log](Sessions-Log)
 - [Claude Handoff](Claude-Handoff-EHDB-NoETL-Integration)
 - [RFC: Completion Program](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
+- [RFC: External EHDB Driver](RFC-External-EHDB-Driver)
 
 ## Kind validation
 
