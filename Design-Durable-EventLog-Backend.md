@@ -569,10 +569,56 @@ watermark stays `0` and the periodic task correctly reclaims **nothing** — a
 `noop`, not a bug. Interest-based GC becomes effective when a durable consumer
 acks: naturally under **`primary`** (the projection / read-model tier tails +
 acks the event log to build read models), or via an explicit maintenance
-consumer. **A limits-based retention mode** (keep-last-N / max-age, independent
-of consumer interest) that would also bound a *shadow* store is the natural
-follow-up. Until then the `--drive` selfcheck proves the machinery reclaims on
-real storage, and an operator running `primary` gets organic reclamation.
+consumer. **Limits-based retention** (below) bounds a *shadow* store without one.
+
+### Limits-based retention — keep-last-N (the shadow bound)
+
+A retention mode reclaims **independent of consumer interest** so a store with no
+durable consumer (a shadow mirror) self-bounds. `plan_reclaim` folds interest +
+retention into **one effective boundary**:
+
+```
+interest_ceiling = consumers.exist ? Some(min ack cursor) : None   // None = no ceiling
+retention_target = max_retained_segments ? Some(seq leaving N segments) : None
+boundary = retention_target ? min(retention_target, interest_ceiling ?? u64::MAX)
+                            : interest_ceiling ?? 0
+```
+
+- **Primary + consumer + retention** → `min(consumer-cursor, retention-target)` —
+  never reclaim ahead of a consumer *and* bound the store.
+- **Shadow (no consumer) + retention** → retention drives; the store self-bounds.
+- **Shadow + no retention** → `0` — reclaim nothing (the pre-retention default).
+- `min_retained_segments` stays the hard floor (the retention cap is clamped up to
+  it).
+
+The **only engine change is inside `plan_reclaim`** — the watermark-first commit,
+shared-tier cold-load/hydrate coherence, `reclaim_to_segment`, `reconcile_owned_shard`,
+and the worker per-shard lock all consume the boundary unchanged, so retention
+inherits every crash-safety + coherence invariant.
+
+**Keep-last-N (count-based), not max-age.** Retention counts segments, which is
+intrinsic and survives hydrate / cold-load. Max-age is deliberately *not*
+implemented: the only per-segment timestamp is file mtime, which resets on the
+fresh files a new owner materializes, so max-age would mis-fire across ownership
+transfer / pod reschedule.
+
+**Config:** `NOETL_EHDB_EVENTLOG_GC_MAX_RETAINED_SEGMENTS` (unset ⇒ interest-only,
+unchanged) + the worker's `NOETL_EHDB_EVENTLOG_SEGMENT_MAX_BYTES` rollover
+tunable. Merged [ehdb#271](https://github.com/noetl/ehdb/pull/271) +
+[worker#178](https://github.com/noetl/worker/pull/178).
+
+**Organic in-kind soak (2026-07-10, LOCAL kind).** Worker
+`v5.72.4-ehdbgcret254` on the `durable_segment` user pool with
+`NOETL_EHDB_EVENTLOG_GC_MAX_RETAINED_SEGMENTS=3` +
+`NOETL_EHDB_EVENTLOG_SEGMENT_MAX_BYTES=1024` + interval 20 s, `shadow` (no
+consumer). Under sustained appends the live shard-0 store grew to **19
+segments**; once appends stopped the periodic task reclaimed it to **2 segments
+/ 2,147 bytes** (down from ~22 MB of old 8 MiB segments) and **held flat** —
+`noetl_ehdb_eventlog_gc_ops_total{outcome="reclaimed"}` climbed to 6,
+`last_degraded=0`, **no `error` outcome**, **0 restarts**. The reclaim manifest
+committed (`reclaimed_through_seq: 25331`) and an independent read-only reopen
+replayed the retained log gapless-from-base — replay + durable-recovery intact
+under **organic** reclamation with no consumer.
 
 ### D11 verdict
 

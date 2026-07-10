@@ -1,5 +1,36 @@
 # Sessions Log
 
+## 2026-07-10 (durable-backend): segment-GC limits-based retention — a shadow store self-bounds without a consumer
+
+The optional follow-up after the GC arc closed: interest-based GC reclaims
+nothing without a durable consumer, so the deployed `shadow` event-log never
+self-bounds. Added **keep-last-N limits-based retention** that reclaims
+independent of consumer interest, composed with interest so it never reclaims
+ahead of a real consumer under `primary`. Tracks
+[ehdb#254](https://github.com/noetl/ehdb/issues/254). **LOCAL kind only — no
+GKE/prod; `noetl.event` never purged; no secrets.** Detail:
+**[Design → Limits-based retention](Design-Durable-EventLog-Backend#limits-based-retention--keep-last-n-the-shadow-bound)**.
+
+- **Merged [ehdb#271](https://github.com/noetl/ehdb/pull/271) → ehdb main
+  `49db503`** (engine) + **[worker#178](https://github.com/noetl/worker/pull/178)**
+  (knob) + **[worker#179](https://github.com/noetl/worker/pull/179) → worker main
+  `521fd10`** (re-pin ehdb to the merged #271 SHA). `plan_reclaim` composes
+  interest + retention into `min(retention_target, interest_ceiling)`; the only
+  engine change is `plan_reclaim`. Keep-last-N (count-based), not max-age (mtime
+  resets on hydrate/cold-load). Config
+  `NOETL_EHDB_EVENTLOG_GC_MAX_RETAINED_SEGMENTS` +
+  `NOETL_EHDB_EVENTLOG_SEGMENT_MAX_BYTES`.
+- **251 tests** (+3 retention: self-bounds a consumer-less store, never reclaims
+  ahead of a lagging consumer, respects the min floor); clippy + fmt clean; bench
+  variant.
+- **Organic in-kind soak** (`v5.72.4-ehdbgcret254`, user pool, `shadow`, no
+  consumer, keep-3 + 1 KiB segments): the live store grew to **19 segments** under
+  appends, then the periodic task self-bounded it to **2 segments / 2,147 bytes**
+  (from ~22 MB) and held flat — `eventlog_gc_ops_total{outcome="reclaimed"}=6`,
+  no `error`, `last_degraded=0`, **0 restarts**; reclaim manifest committed
+  (`reclaimed_through_seq: 25331`), read-only reopen replayed the retained log
+  gapless-from-base (replay intact under organic reclamation).
+
 ## 2026-07-10 (durable-backend): segment-GC worker wiring + in-kind soak — D11's first deployed exercise
 
 Wired the durable event-log segment GC to run **periodically in the worker** and
