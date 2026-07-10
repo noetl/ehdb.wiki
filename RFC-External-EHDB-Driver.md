@@ -16,14 +16,36 @@ a review gate.
 | 4 | Auth model | **Platform-session + scoped read-only API tokens** (keychain/GSM-resolved). Tokens never enter the driver surface. |
 | 5 | Read-only MVP | **Read-only, committed/materialized-only, per-request snapshot.** Read-write deferred to a separate later RFC. |
 
-MVP slice in flight: projection-tier reads over Flight SQL, served from
-the `ehdb-service` Arrow Flight scaffold, exposed via a dedicated
-data-plane endpoint fronting the worker, read-only + committed-only,
-behind a default-off flag, with a scoped read-only token seam resolved
-via keychain/GSM. It is built **on top of** the #178 worker-side
-projection read contract (the `ProjectionDriver` read methods /
-`tiers/{tier}` handler) — not a forked read path. See
+MVP slice: projection-tier reads over Flight SQL, served from the
+`ehdb-service` Arrow Flight scaffold, exposed via a dedicated data-plane
+endpoint fronting the worker, read-only + committed-only, behind a
+default-off flag, with a scoped read-only token seam resolved via
+keychain/GSM. Built **on top of** the #178 worker-side projection read
+contract (the `ProjectionDriver` read methods / `tiers/{tier}` handler)
+— not a forked read path. See
 [noetl/ai-meta#184](https://github.com/noetl/ai-meta/issues/184).
+
+### MVP status — built + kind-validated (2026-07-10)
+
+Landed as three PRs (open for review, not merged): the Flight SQL read
+surface ([noetl/ehdb#272](https://github.com/noetl/ehdb/pull/272)), the
+dedicated worker endpoint
+([noetl/worker#180](https://github.com/noetl/worker/pull/180)), and the
+kind rig + external client
+([noetl/ops#236](https://github.com/noetl/ops/pull/236)).
+
+Validated end-to-end in the local kind stack (LOCAL only — no GKE/prod;
+`noetl.event` untouched): an external `pyarrow` Flight SQL client
+connected to the dedicated `noetl-ehdb-flightsql` endpoint (Service
+`:8092`, fronting the worker — not the control-plane server) with a
+scoped keychain-resolved bearer token and ran
+`SELECT * FROM executions` → real projection rows with the secret-free
+Arrow schema. Proven along with it: SQL projection + `WHERE` filtering;
+**fail-closed** (endpoint refuses to start without the token alias);
+**auth enforced** (missing token → `unauthenticated`); **read-only
+enforced** (`DELETE` → `only read-only SELECT statements are allowed`).
+See the [tracking issue](https://github.com/noetl/ai-meta/issues/184)
+for the full result.
 Tracks: [noetl/ai-meta#184](https://github.com/noetl/ai-meta/issues/184)
 (external-driver umbrella) · sibling of
 [noetl/ai-meta#178](https://github.com/noetl/ai-meta/issues/178)
