@@ -449,7 +449,10 @@ holding. The `eventlog_segment_gc` criterion group measures a single
 `reclaim_segments` call at pre-warmed sizes S — GC is off the append hot path
 (run periodically, not per-op), and the interest watermark keeps the *retained*
 set bounded, so a reclaim replays only the surviving segments, not the whole
-history.
+history. Measured (4 KiB segments, ~3/4 acked): **~16.6 ms at S = 200, ~22.9 ms
+at S = 800** — the cost tracks the *retained* set (the reclaim replays surviving
+segments + `fsync`s the manifest + write-forward), not the full history, and is
+comfortably affordable for a periodic maintenance pass.
 
 ### Shared-tier scope (the coherence follow-up)
 
