@@ -1,9 +1,29 @@
 # RFC: External EHDB Driver — outward-facing query access for third-party apps
 
-Status: **DESIGN — proposed, awaiting decision** (2026-07-10). This is a
-review gate: it scopes the design, grounds it in what exists today, and
-surfaces the forks that need Alesha's call **before** any heavy
-implementation.
+Status: **ACCEPTED — implementing (MVP)** (2026-07-10). All five decision
+forks were resolved on 2026-07-10 (Alesha approved the recommended
+default on each — see **Decisions resolved** below). Phase 1 (MVP) is
+in progress. This document now records decisions being implemented, not
+a review gate.
+
+## Decisions resolved (2026-07-10)
+
+| # | Fork | Decision |
+| :-- | :-- | :-- |
+| 1 | Wire protocol | **Arrow Flight + Flight SQL first.** Postgres-wire stays a deferred optional Phase-3 bridge. |
+| 2 | Query surface | **Hybrid** — Flight SQL over the relational projection tier; typed per-tier RPCs for event-log / KV / object / vector. |
+| 3 | Endpoint placement | **A dedicated data-plane endpoint fronting the worker.** Not the control-plane server; not the autoscaling worker pool directly. |
+| 4 | Auth model | **Platform-session + scoped read-only API tokens** (keychain/GSM-resolved). Tokens never enter the driver surface. |
+| 5 | Read-only MVP | **Read-only, committed/materialized-only, per-request snapshot.** Read-write deferred to a separate later RFC. |
+
+MVP slice in flight: projection-tier reads over Flight SQL, served from
+the `ehdb-service` Arrow Flight scaffold, exposed via a dedicated
+data-plane endpoint fronting the worker, read-only + committed-only,
+behind a default-off flag, with a scoped read-only token seam resolved
+via keychain/GSM. It is built **on top of** the #178 worker-side
+projection read contract (the `ProjectionDriver` read methods /
+`tiers/{tier}` handler) — not a forked read path. See
+[noetl/ai-meta#184](https://github.com/noetl/ai-meta/issues/184).
 Tracks: [noetl/ai-meta#184](https://github.com/noetl/ai-meta/issues/184)
 (external-driver umbrella) · sibling of
 [noetl/ai-meta#178](https://github.com/noetl/ai-meta/issues/178)
@@ -380,21 +400,13 @@ build Phase 1 in kind.**
 
 ---
 
-## Decisions needed from Alesha (summary)
+## Decisions (RESOLVED 2026-07-10 — all recommended defaults accepted)
 
-1. **Wire protocol** — Arrow Flight + Flight SQL first *(recommended)*,
-   or Postgres-wire first? (Decision 1)
-2. **Query surface** — hybrid SQL-for-projection + typed-RPC-for-the-rest
-   *(recommended)*, or SQL-only / typed-only? (Decision 2)
-3. **Endpoint placement** — a new dedicated data-plane Flight endpoint
-   fronting the worker *(recommended)*, or on the server / on the worker
-   directly? (Decision 3)
-4. **Auth model** — platform-session + scoped read-only API tokens
-   (keychain/GSM) *(recommended)*, or tokens-only / session-only?
-   (Decision 4)
-5. **Read-only MVP** — confirm read-only, committed/materialized-only
-   *(recommended)*, or flag read-write as a near-term requirement now?
-   (Decision 5)
+1. **Wire protocol** — ✅ **Arrow Flight + Flight SQL first.** (Decision 1)
+2. **Query surface** — ✅ **Hybrid SQL-for-projection + typed-RPC-for-the-rest.** (Decision 2)
+3. **Endpoint placement** — ✅ **Dedicated data-plane Flight endpoint fronting the worker.** (Decision 3)
+4. **Auth model** — ✅ **Platform-session + scoped read-only API tokens (keychain/GSM).** (Decision 4)
+5. **Read-only MVP** — ✅ **Read-only, committed/materialized-only.** Read-write deferred. (Decision 5)
 
 ---
 
