@@ -517,6 +517,63 @@ an operator opts in (`NOETL_EHDB_EVENTLOG_GC=consumer_ack`) and a caller invokes
 `reclaim_shard`; the worker periodic-invocation wiring + in-cluster soak is the
 next slice (as slices 1–3 landed engine-only ahead of slice-4 worker wiring).
 
+### Worker periodic invocation (the operational wiring)
+
+The engine ships the reclamation; the worker invokes it **periodically** so an
+opted-in operator gets a self-bounding store with no manual step
+([noetl/worker segment-GC wiring](https://github.com/noetl/worker), tracks
+[noetl/ehdb#254](https://github.com/noetl/ehdb/issues/254)).
+
+- **Who triggers.** Each worker replica runs a periodic task for the shards **it
+  owns** — only a shard's single writer may reclaim it (the execution-affinity
+  invariant), so GC is inherently per-owner and needs no central coordinator.
+- **Cadence.** `NOETL_EHDB_EVENTLOG_GC_INTERVAL_SECS` (default `0` = off). The
+  task spawns only when **every** axis is opted in: `durable_segment` backend +
+  `NOETL_EHDB_EVENTLOG_GC=consumer_ack` + a positive interval + a data-plane
+  durable contract. All default-off ⇒ a default worker is byte-identical and the
+  task never even spawns.
+- **Back-pressure / concurrency.** The worker builds the durable stack **per op**
+  (stateless boundary), so the GC task and the durable append path are two
+  writers to the same shard's files. A **process-global per-shard advisory lock**
+  (acquired by both paths) serializes them per shard — GC on one shard never
+  blocks appends on another — and closes a latent intra-replica append↔append
+  race. GC runs on a `spawn_blocking` thread so its `fsync`/unlink I/O never
+  stalls the async runtime. Its per-shard hold is brief (tens of ms, per the
+  benches) and infrequent (interval-driven).
+- **Observability.** Each pass records to the `noetl_ehdb_eventlog_gc_*` metric
+  family (`outcome` = `reclaimed` / `noop` / `error`); a reclamation logs at INFO
+  (low frequency, only on a real reclaim). `ehdb-selfcheck durable-eventlog-gc`
+  reclaims the live owned shards + reports; `--drive 1` runs a self-contained
+  shared-tier GC cycle on the real durable volume.
+
+**In-kind soak (2026-07-10, LOCAL kind, no GKE/prod).** The GC-wired worker
+(`localhost/noetl-worker:v5.72.3-ehdbgc254`) rolled onto the `durable_segment`
+user pool (`noetl-worker-rust`, single-owner, `/ehdb-durable` PVC) with
+`NOETL_EHDB_EVENTLOG_GC=consumer_ack` + `NOETL_EHDB_EVENTLOG_GC_INTERVAL_SECS=30`.
+Confirmed in-cluster: the periodic task spawned (`segment-GC task started …
+interval_secs=30`); it ran healthy ticks recorded as
+`noetl_ehdb_eventlog_gc_ops_total{outcome="noop"}` with `last_ok=1` — correctly
+reclaiming nothing on the unconsumed shadow store (the interest-based safety);
+`ehdb-selfcheck durable-eventlog-gc --drive 1` on the **real PVC**
+(`/ehdb-durable/gc-soak`) reclaimed the shared store **40 → 10** objects at
+watermark 30 with `gc_holds=true` — owner replay gapless-from-base, non-owner
+cold-load coherent, new-owner hydrate coherent, no divergence; **0 worker
+restarts**, no crashloop, no impact on the live path.
+
+### The shadow-consumer caveat (interest needs a consumer)
+
+Interest-based reclamation needs a **durable consumer** to ack past segments (the
+watermark). Under the currently-deployed **`shadow`** event-log the durable store
+is a disposable mirror that **nothing consumes** (no `tail`/`ack` site), so the
+watermark stays `0` and the periodic task correctly reclaims **nothing** — a
+`noop`, not a bug. Interest-based GC becomes effective when a durable consumer
+acks: naturally under **`primary`** (the projection / read-model tier tails +
+acks the event log to build read models), or via an explicit maintenance
+consumer. **A limits-based retention mode** (keep-last-N / max-age, independent
+of consumer interest) that would also bound a *shadow* store is the natural
+follow-up. Until then the `--drive` selfcheck proves the machinery reclaims on
+real storage, and an operator running `primary` gets organic reclamation.
+
 ### D11 verdict
 
 D11 (segment GC) moves from **GAP → mechanism delivered + drive-tested for

@@ -1,5 +1,35 @@
 # Sessions Log
 
+## 2026-07-10 (durable-backend): segment-GC worker wiring + in-kind soak — D11's first deployed exercise
+
+Wired the durable event-log segment GC to run **periodically in the worker** and
+proved it in the local kind cluster — the operational step that turns D11 from
+"mechanism proven" into "running in kind". Tracks
+[ehdb#254](https://github.com/noetl/ehdb/issues/254). **LOCAL kind only — no
+GKE/prod; `noetl.event` never purged; no secrets.** Full detail:
+**[Design → Worker periodic invocation](Design-Durable-EventLog-Backend#worker-periodic-invocation-the-operational-wiring)**.
+
+- **Worker wiring** (noetl/worker, ehdb-reference pin → `adca378`): a periodic
+  `eventlog_gc` task reclaims each **owned** shard (local + shared via
+  `reclaim_shard`) on a `spawn_blocking` thread; a **process-global per-shard
+  advisory lock** serializes GC against the per-op append path (resolving the
+  two-writers-per-shard fork + closing a latent append↔append race). Spawns only
+  when opted in on every axis (`durable_segment` + `NOETL_EHDB_EVENTLOG_GC=consumer_ack`
+  + `NOETL_EHDB_EVENTLOG_GC_INTERVAL_SECS>0` + data-plane contract); all
+  default-off. `noetl_ehdb_eventlog_gc_*` metrics; `ehdb-selfcheck
+  durable-eventlog-gc [--drive 1]` verb.
+- **Fork surfaced — shadow has no consumer.** No `tail`/`ack` site consumes the
+  deployed `shadow` event-log, so interest-based GC correctly reclaims **nothing**
+  organically (a `noop`, not a bug). Effective reclamation needs a durable
+  consumer (natural under `primary`) or a limits-based retention mode for shadow
+  (the follow-up).
+- **In-kind soak (2026-07-10):** worker `v5.72.3-ehdbgc254` on the user pool
+  (`/ehdb-durable` PVC, GC + interval=30s). Periodic task spawned + ran healthy
+  (`eventlog_gc_ops_total{outcome="noop"}`, `last_ok=1`); `--drive 1` on the real
+  PVC reclaimed shared **40 → 10** at watermark 30, `gc_holds=true` (replay +
+  cold-load + new-owner hydrate all coherent); **0 restarts**. User + system pools
+  rolled uniform to `v5.72.3-ehdbgc254`.
+
 ## 2026-07-09 (durable-backend): shared-tier segment GC — coherent reclamation across the shared medium
 
 Made segment GC coherent for the **shared-medium** topology (the deployed shape:
