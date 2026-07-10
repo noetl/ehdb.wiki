@@ -506,7 +506,11 @@ objects `<= watermark` are pruned (bounded shared disk), and a targeted
 crash-window test shows `reconcile_owned_shard` realigns an owner whose local
 segments are ahead of a committed watermark. A representative 2-shard run pruned
 the shared store **40 → 10** objects at watermark 30 with every coherence
-invariant holding.
+invariant holding. The `eventlog_shared_tier_gc` criterion group measures
+`reclaim_shard` (local reclaim + one watermark commit + per-segment shared
+deletes) at **~25 ms (S=50) / ~38 ms (S=150)** — off the append hot path, a
+periodic maintenance pass whose cost tracks the retained set plus a small
+constant of shared ops.
 
 **Still off by default + not auto-invoked** — the shared-tier GC runs only when
 an operator opts in (`NOETL_EHDB_EVENTLOG_GC=consumer_ack`) and a caller invokes
