@@ -11,12 +11,15 @@ object-store segment tier** is merged in
 ([ehdb#258](https://github.com/noetl/ehdb/pull/258)); worker wiring
 ([noetl/worker#171](https://github.com/noetl/worker/pull/171)) + kind soak
 landed; and **interest-based segment GC** — the R1 / D11 gap — landed in
-`ehdb-reference::durable_eventlog` (local reclamation; see
-[Segment GC](#segment-gc--interest-based-retention-the-d11-gap)). All behind
-selectors disabled by default (`local_reference` stays the default; ownership
-defaults to single-owner; the shared tier is opt-in;
-`NOETL_EHDB_EVENTLOG_GC=off` by default). Shared-tier object reclamation is the
-remaining GC follow-up.
+`ehdb-reference::durable_eventlog` (local reclamation) **and**
+`ehdb-reference::durable_eventlog_shared` (coherent shared-medium reclamation via
+a cross-replica reclaim watermark; see
+[Segment GC](#segment-gc--interest-based-retention-the-d11-gap) +
+[Shared-tier reclamation](#shared-tier-reclamation--coherent-across-the-shared-medium-landed)).
+All behind selectors disabled by default (`local_reference` stays the default;
+ownership defaults to single-owner; the shared tier is opt-in;
+`NOETL_EHDB_EVENTLOG_GC=off` by default). Remaining GC work is operational:
+worker periodic-invocation wiring + an in-cluster soak.
 
 Tracks: [noetl/ehdb#254](https://github.com/noetl/ehdb/issues/254)
 (durable-backend program + slice checklist) ·
@@ -454,30 +457,73 @@ at S = 800** — the cost tracks the *retained* set (the reclaim replays survivi
 segments + `fsync`s the manifest + write-forward), not the full history, and is
 comfortably affordable for a periodic maintenance pass.
 
-### Shared-tier scope (the coherence follow-up)
+### Shared-tier reclamation — coherent across the shared medium (landed)
 
-The reclamation above is **local** — the single-writer owner bounds its own
-local segment store, which is exactly the recommended PVC bootstrapping
-topology (a single-writer StatefulSet-style pod on a `ReadWriteOnce` PVC). When
-the **shared segment tier** (slice 3) is also in use, reclaiming a local
-segment alone is not yet coherent: `hydrate_owned_shard` / `cold_load` would
-re-pull the reclaimed segments from the shared store, so shared-object
-reclamation + a shared reclaim-watermark that hydrate/cold-load honor is a
-**follow-up slice**. Until it lands, enable GC only where the durable store is
-the single-writer local authority; the shared tier keeps its full segment set
-(bounded separately by sizing + a PVC free-bytes alert, per the sign-off R1
-mitigation). GC is off by default and not auto-invoked, so this is opt-in.
+The reclamation above is **local**. On its own it is not coherent with the
+**shared segment tier** (slice 3): a local unlink leaves the reclaimed segments
+in the shared store, so `cold_load` / `hydrate_owned_shard` would re-pull them
+and diverge from the owner (and a new owner would *un-reclaim* on transfer).
+The shared-tier reclamation closes that.
+
+**The cross-replica reclaim watermark.** A per-shard watermark object
+(`noetl.ehdb.rw.<shard>`, monotonic) on the shared medium records the highest
+reclaimed `(seq, segment)`. `SharedSegmentBackend` gains
+`put_reclaim_watermark` / `reclaim_watermark` / `delete_segment`
+(default-erroring so a backend that can't persist a watermark refuses shared-tier
+GC rather than losing coherence; `FilesystemSharedBackend` implements them). A
+cold-load / hydrate materializes only segments **above** the watermark
+(`retained_shared_ids`), so it can never re-pull a reclaimed segment — and the
+base offset falls out of the first surviving frame on replay, exactly as locally.
+
+**`SharedTierEventLog::reclaim_shard` — watermark-first ordering** (the crux):
+
+1. **Reconcile** — adopt any already-committed watermark into the owner's local
+   store first (`reconcile_owned_shard` → `reclaim_to_segment`).
+2. **Plan** the boundary from the owner's local consumer cursors
+   (`plan_reclaim_boundary`) — no mutation.
+3. **Commit the shared watermark** — the cross-replica point of no return. From
+   here every reader skips `<= segment`.
+4. **Reclaim locally** to the boundary (write-forward + `fsync`'d manifest +
+   unlink).
+5. **Delete the shared objects** `<= segment`.
+
+Committing the watermark *before* any deletion is what removes the divergence:
+a non-owner / new-owner that reads mid-reclamation already skips the segments
+about to be removed. A crash after step 3 leaves orphan local/shared objects
+readers already skip — a **bounded space leak the next `reclaim_shard`
+re-attempts**, never a correctness bug; the owner realigns via step 1 on its
+next run or bring-up (`reconcile_owned_shard`). The only residual transient is
+that a crashed owner may briefly *over*-serve its own un-reclaimed local
+segments until it reconciles — benign (it shows more, never less; the data is
+also in `noetl.event`), and self-healing.
+
+**Drive + validation.** `SharedTierEventLog::reclaim_shard` +
+`exercise_shared_tier_gc` (CLI `durable-eventlog-shared-gc`) prove, over a
+multi-replica pool on one shared store, that after the owner reclaims shard 0
+both a **non-owner cold-load** and a **fresh new-owner hydrate** return exactly
+the owner's retained set (no re-pull, no un-reclaim on transfer), the shared
+objects `<= watermark` are pruned (bounded shared disk), and a targeted
+crash-window test shows `reconcile_owned_shard` realigns an owner whose local
+segments are ahead of a committed watermark. A representative 2-shard run pruned
+the shared store **40 → 10** objects at watermark 30 with every coherence
+invariant holding.
+
+**Still off by default + not auto-invoked** — the shared-tier GC runs only when
+an operator opts in (`NOETL_EHDB_EVENTLOG_GC=consumer_ack`) and a caller invokes
+`reclaim_shard`; the worker periodic-invocation wiring + in-cluster soak is the
+next slice (as slices 1–3 landed engine-only ahead of slice-4 worker wiring).
 
 ### D11 verdict
 
-D11 (segment GC) moves from **GAP → mechanism delivered + proven for the
-single-writer local topology**. The reclamation engine exists, is crash-safe,
-preserves replay-is-truth + the gapless contract, and is unit- and
-drive-tested. For a single-writer-local-PVC deployment this **unblocks the
-Stage-C durable-primary consideration** (the store no longer grows unbounded
-under `primary`). The shared-tier object reclamation is the one remaining piece
-before GC is complete for a shared-medium deployment; it does not block the
-single-writer path.
+D11 (segment GC) moves from **GAP → mechanism delivered + drive-tested for
+BOTH the single-writer local (PVC) topology AND the shared-medium topology**.
+The reclamation engine exists, is crash-safe, preserves replay-is-truth + the
+gapless contract, keeps a non-owner / new-owner coherent with the reclaiming
+owner across the shared medium, and is unit- + drive-tested. This **unblocks the
+Stage-C durable-primary consideration** for the deployed topology (single-writer
+system pool on a PVC with the shared tier) — the store no longer grows unbounded
+under `primary` on either medium. The remaining work is operational, not
+correctness: worker periodic-invocation wiring + an in-cluster GC soak.
 
 ## Worker wiring (slice 4, landed)
 
@@ -662,6 +708,12 @@ The segment-GC slice adds the reclamation drive:
   sealed segments, and prove growth was bounded while the retained log stayed
   gapless-from-base + zero-loss and a restart recovers. Exit 0 only when
   `SegmentGcDriveReport::holds`.
+- `durable-eventlog-shared-gc --root <dir> [--shard-count <n>]` — a
+  `shard_count`-replica pool over one shared store reclaims a shard's consumed
+  sealed segments across BOTH local + shared, and proves a non-owner cold-load
+  AND a fresh new-owner hydrate both see exactly the owner's retained set (no
+  re-pull, no un-reclaim on transfer, shared disk bounded). Exit 0 only when
+  `SharedTierGcReport::holds`.
 
 ## Assumptions where the deploy/storage substrate is unclear (flag for the user)
 
@@ -743,10 +795,20 @@ on it.
    the crash-atomic commit point, write-forward of consumer state, and a
    `min_retained_segments` floor — all behind `NOETL_EHDB_EVENTLOG_GC=consumer_ack`
    (off by default). See [Segment GC](#segment-gc--interest-based-retention-the-d11-gap)
-   above. **D11 verdict:** mechanism delivered + proven for the single-writer
-   local (PVC) topology, unblocking the Stage-C consideration for that path;
-   **shared-tier object reclamation + watermark coherence is the one remaining
-   follow-up** before GC is complete for a shared-medium deployment.
+   above.
+8. **Shared-tier reclamation (coherence across the shared medium)** — ✅ landed:
+   a monotonic per-shard **cross-replica reclaim watermark** on the shared medium
+   (`put_reclaim_watermark` / `reclaim_watermark` / `delete_segment`);
+   `SharedTierEventLog::reclaim_shard` reclaims local + shared **watermark-first**
+   (commit the watermark before any delete), so `cold_load` / `hydrate_owned_shard`
+   skip `<= watermark` and a non-owner / new-owner stays coherent with the
+   reclaiming owner (no re-pull, no un-reclaim on transfer); `reconcile_owned_shard`
+   realigns a crashed owner. Drive `exercise_shared_tier_gc` (CLI
+   `durable-eventlog-shared-gc`) + a crash-window reconcile test.
+   **D11 verdict:** mechanism delivered + drive-tested for BOTH the single-writer
+   local (PVC) AND the shared-medium topology, unblocking the Stage-C
+   durable-primary consideration for the deployed shape. Remaining is
+   operational: worker periodic-invocation wiring + an in-cluster GC soak.
 
 ## Related
 

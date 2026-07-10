@@ -1,5 +1,42 @@
 # Sessions Log
 
+## 2026-07-09 (durable-backend): shared-tier segment GC — coherent reclamation across the shared medium
+
+Made segment GC coherent for the **shared-medium** topology (the deployed shape:
+single-writer system pool + a shared PVC), the follow-up the same-day local-GC
+slice scoped. Tracks [ehdb#254](https://github.com/noetl/ehdb/issues/254).
+**Engine + CLI + bench in `repos/ehdb` only; `repos/noetl` + `repos/server`
+untouched; kind-only, no GKE/prod; `noetl.event` never purged; no secrets.**
+Full detail:
+**[Design: Durable Event-Log Backend → Shared-tier reclamation](Design-Durable-EventLog-Backend#shared-tier-reclamation--coherent-across-the-shared-medium-landed)**.
+
+- **The problem** — local GC alone leaves reclaimed segments in the shared store,
+  so `cold_load` / `hydrate_owned_shard` re-pull them and diverge from the owner
+  (and a new owner *un-reclaims* on transfer).
+- **The fix** — a monotonic per-shard **cross-replica reclaim watermark** on the
+  shared medium (`SharedSegmentBackend::put_reclaim_watermark` / `reclaim_watermark`
+  / `delete_segment`; default-erroring so a non-capable backend refuses shared GC
+  rather than losing coherence). `SharedTierEventLog::reclaim_shard` reclaims
+  local + shared **watermark-first** (commit the watermark *before* any delete),
+  so readers skip `<= watermark` and can never re-pull a segment mid-reclamation.
+  `reconcile_owned_shard` realigns a crashed owner whose local segments are ahead
+  of a committed watermark. Store refactored into `plan_reclaim` (decision) +
+  `apply_reclaim` / `reclaim_to_segment` (mutation) to enable watermark-first.
+- **Crash-safety** — a crash after the watermark commit leaves orphan local/shared
+  objects readers already skip: a **bounded space leak the next `reclaim_shard`
+  re-attempts**, never a divergence. The only transient is a crashed owner briefly
+  *over*-serving its own un-reclaimed segments until it reconciles — benign
+  (shows more, never less; data also in `noetl.event`) + self-healing.
+- **Validation** — 248 tests pass (+5 shared-GC tests incl. a **crash-window
+  reconcile** test proving owner+non-owner realign to a committed watermark);
+  clippy `-D warnings` + fmt clean. CLI `durable-eventlog-shared-gc` (2 shards):
+  shared store pruned **40 → 10** objects at watermark 30, non-owner cold-load +
+  new-owner hydrate both coherent. `eventlog_shared_tier_gc` criterion group added.
+- **D11 verdict: GAP → delivered + drive-tested for BOTH the single-writer local
+  (PVC) AND the shared-medium topology** — unblocks the Stage-C durable-primary
+  consideration for the deployed shape. Remaining is operational: worker
+  periodic-invocation wiring + an in-cluster GC soak.
+
 ## 2026-07-09 (durable-backend): interest-based segment GC — the R1 / D11 gap (Stage-C blocker)
 
 Closed the segment-GC gap the [prod-durability sign-off](Runbook-Durable-EventLog-Prod-Signoff)
