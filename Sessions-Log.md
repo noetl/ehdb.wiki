@@ -1,5 +1,40 @@
 # Sessions Log
 
+## 2026-07-09 (durable-backend): interest-based segment GC — the R1 / D11 gap (Stage-C blocker)
+
+Closed the segment-GC gap the [prod-durability sign-off](Runbook-Durable-EventLog-Prod-Signoff)
+named as **residual-risk R1 / D11 — the Stage-C blocker**: slices 1–5 never
+reclaimed a sealed segment, so under `KeepAll`+`primary` the durable event-log
+store grew unbounded. Added **interest-based segment GC** (consumer-ack
+watermark) in `ehdb-reference::durable_eventlog`. Tracks
+[ehdb#254](https://github.com/noetl/ehdb/issues/254). **Engine + CLI + bench in
+`repos/ehdb` only; `repos/noetl` + `repos/server` untouched; kind-only, no
+GKE/prod; Postgres `noetl.event` never purged; no secret values.** Full detail:
+**[Design: Durable Event-Log Backend → Segment GC](Design-Durable-EventLog-Backend#segment-gc--interest-based-retention-the-d11-gap)**.
+
+- **The change ([ehdb#269](https://github.com/noetl/ehdb/pull/269)):** a sealed
+  segment is reclaimable once **every** durable consumer has acked past its last
+  global sequence (JetStream-style interest), respecting a `min_retained_segments`
+  floor. Behind `NOETL_EHDB_EVENTLOG_GC=consumer_ack` (off by default).
+- **Invariants preserved** — **base offset** (retained log gapless-from-`reclaimed+1`;
+  `reclaimed_through==0` default ⇒ byte-identical to pre-GC); durable `fsync`'d
+  `reclaim.json` manifest = the crash-atomic commit point (crash mid-GC re-deletes
+  below-watermark leftovers on the next open, both the replay and O(1)
+  checkpoint-trust paths); **write-forward** of consumer `Ack` frames before unlink
+  so replay-is-truth reconstructs consumer state. Fixed `tail()` to compute
+  pending off the absolute tip, not the retained count.
+- **Validation** — 242 tests pass (+10 GC tests incl. crash-mid-GC-via-manifest,
+  base-offset reopen, watermark, floor, RO refusal, fail-safe parse); clippy
+  `-D warnings` + fmt clean. CLI drive (40 events, 220 B segments): **41 → 11**
+  segments reclaimed at watermark 30, every invariant holds. `eventlog_segment_gc`
+  criterion group added.
+- **D11 verdict: GAP → mechanism delivered + proven for single-writer local (PVC).**
+  Unblocks the Stage-C durable-primary consideration for that topology.
+  **Shared-tier object reclamation + watermark coherence is the one remaining
+  follow-up** (else `hydrate`/`cold_load` re-pull reclaimed segments from shared);
+  GC is local-only, off by default, and not auto-invoked, so it can't silently
+  diverge.
+
 ## 2026-07-09 (perf): local replay-on-open fixed (#267) — deployed durable append ~0.5 s → ~4–16 ms/op
 
 Fixed the dominant deployed cost the 2026-07-08 session isolated: the worker

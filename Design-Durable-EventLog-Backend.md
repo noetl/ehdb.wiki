@@ -8,10 +8,15 @@ single-writer routing** is merged in `ehdb-reference::affinity` +
 ([ehdb#255](https://github.com/noetl/ehdb/pull/255)); the **shared /
 object-store segment tier** is merged in
 `ehdb-reference::durable_eventlog_shared`
-([ehdb#258](https://github.com/noetl/ehdb/pull/258)). All behind the
-`EventLogStorageBackend` selector, disabled by default (`local_reference`
-stays the default; ownership defaults to single-owner; the shared tier is
-opt-in). Worker wiring and kind soak are follow-up slices.
+([ehdb#258](https://github.com/noetl/ehdb/pull/258)); worker wiring
+([noetl/worker#171](https://github.com/noetl/worker/pull/171)) + kind soak
+landed; and **interest-based segment GC** — the R1 / D11 gap — landed in
+`ehdb-reference::durable_eventlog` (local reclamation; see
+[Segment GC](#segment-gc--interest-based-retention-the-d11-gap)). All behind
+selectors disabled by default (`local_reference` stays the default; ownership
+defaults to single-owner; the shared tier is opt-in;
+`NOETL_EHDB_EVENTLOG_GC=off` by default). Shared-tier object reclamation is the
+remaining GC follow-up.
 
 Tracks: [noetl/ehdb#254](https://github.com/noetl/ehdb/issues/254)
 (durable-backend program + slice checklist) ·
@@ -335,6 +340,142 @@ forward-only cutover: run `durable_segment` as the primary backend on a
 durable medium; the `local_reference` log stays readable for the shadow
 window.
 
+## Segment GC — interest-based retention (the D11 gap)
+
+Slices 1–5 never reclaim a sealed segment: under `KeepAll` + `primary` the
+on-disk store grows without bound. The prod-durability sign-off recorded that
+as **residual-risk R1 / gap D11 — the Stage-C blocker** (durable-primary
+cutover cannot be authorised while the store grows unbounded). This section is
+the resolution: an **interest-based segment GC** that reclaims segments a
+durable consumer has already consumed, while preserving every crash-safety and
+replay-is-truth invariant slices 1–5 established.
+
+### Retention rule — the consumer-ack watermark
+
+A sealed segment `S` is reclaimable when **every** durable consumer has acked
+past `S`'s last global sequence, respecting a `min_retained_segments` floor:
+
+1. `watermark = min` over all durable consumers of their ack cursor. **No
+   consumer, or any consumer that has acked nothing, ⇒ `watermark = 0` ⇒
+   nothing is reclaimed** — interest-based retention never drops an event no
+   consumer has read (JetStream-style). A lagging consumer holds the watermark
+   down; operators alert on lag rather than losing data.
+2. Reclaim the contiguous **prefix** of sealed segments whose last global
+   sequence `<= watermark`, keeping at least `min_retained_segments` most-recent
+   segments (including the active one, which is never reclaimable).
+
+This is safe under the platform boundary because **Postgres `noetl.event` is
+the immutable full-history archive (never purged)**; the durable EHDB segment
+store is a working/streaming substrate. Reclaiming events every consumer has
+already projected does not lose history — it lives in `noetl.event` — it only
+bounds the derived engine's disk.
+
+### The base offset — retained log is gapless-from-`reclaimed+1`
+
+Reclaiming leading segments raises the lowest retained sequence above 1. The
+store now tracks a **base offset** (`reclaimed_through`, 0 for an un-GC'd
+store): the offset index is base-shifted (`events[i]` locates global sequence
+`reclaimed_through + i + 1`), a scan clamps its start to the base, and a read
+of a reclaimed sequence reports **reclaimed (absent)** — distinct from
+corruption. `event_count` stays the absolute tip (`base + retained`), so global
+ordering is still monotonic-gapless from the base; the durable
+[`EventLogDriver`](Design-Event-Log-Core-Engine) contract holds over the
+retained range. When `reclaimed_through == 0` every path is **byte-identical**
+to the pre-GC backend, so an un-opted-in store is unchanged.
+
+### Crash safety — the durable reclaim manifest is the commit point
+
+Reclamation is a durable, crash-atomic sequence:
+
+1. **Write-forward** current durable-consumer state (`Ack` frames at each
+   consumer's cursor) into the active segment + `fsync`. This is the subtle
+   part: the `ConsumerCreate` / `Ack` frames that established a consumer's
+   cursor may physically live in a segment about to be unlinked. Because every
+   consumer has acked `>= watermark >= reclaimed_seq`, a re-asserted `Ack` at
+   the current cursor re-establishes both the consumer's existence and its
+   cursor **from surviving segments alone** — so replay-is-truth still
+   reconstructs full consumer state after the old segments are gone.
+2. **Commit** the `fsync`'d `reclaim.json` manifest
+   (`reclaimed_through_seq` + `reclaimed_through_segment`) — the point of no
+   return. Unlike the checkpoint sidecar (an optimization written *without*
+   `fsync`), the manifest is durable **truth**: it is `fsync`'d, atomically
+   renamed, and the directory entry `fsync`'d.
+3. **Unlink** the reclaimed segment files.
+4. **Replay** to rebuild the index with the new base, and refresh the
+   checkpoint sidecar.
+
+A crash at any point recovers correctly:
+
+- **Before the manifest commit** ⇒ nothing was reclaimed; the full log replays
+  normally (`reclaimed_through = 0`). Idempotent retry on the next GC.
+- **After the manifest commit, before/during the unlinks** ⇒ the manifest names
+  the reclamation; on the next open a below-watermark segment still on disk is
+  **re-deleted** (on both the replay path and the O(1) checkpoint-trust path,
+  which calls the same leftover-cleanup), and the base offset is honored. A
+  leftover is never read (it is below the base), so even a garbage leftover is
+  harmless — it is unlinked, not replayed.
+
+The manifest can never name reclamation that would lose data a surviving
+segment does not carry, because it is written strictly *after* the
+write-forward `fsync`. A fresh segment after an all-consumed store starts at
+`reclaimed_segment + 1`, so a new segment id can never collide with (and be
+re-deleted as) a reclaimed one.
+
+### Selection surface — off by default
+
+A new **retention** axis, orthogonal to the tier-mode and storage-backend axes,
+and **disabled by default** exactly like `EventLogStorageBackend`:
+
+| Axis | Env var | Values | Meaning |
+|---|---|---|---|
+| Segment GC | `NOETL_EHDB_EVENTLOG_GC` | `off` (default) / `consumer_ack` | *Whether* consumed sealed segments are reclaimed |
+| Min-retained floor | `NOETL_EHDB_EVENTLOG_GC_MIN_RETAINED_SEGMENTS` | integer (default 2) | Segments always kept even when fully consumed |
+
+`SegmentGcPolicy::from_raw` is fail-safe: only `consumer_ack` / `on` /
+`enabled` turn GC on; unset / empty / unrecognised leaves it **off**, so an
+unknown value never silently starts dropping segments. GC applies only to the
+`durable_segment` backend, and only when explicitly enabled.
+
+### CLI + cost
+
+`ehdb-local-reference durable-eventlog-gc --root <dir> [--events <n>]
+[--segment-max-bytes <n>] [--min-retained-segments <n>] [--consumer <name>]`
+drives a full cycle: append `--events`, ack a durable consumer to ~3/4 of the
+log, reclaim, and prove growth was bounded while the retained log stayed
+gapless-from-base + zero-loss and a restart recovers. Exit 0 only when
+`SegmentGcDriveReport::holds`. A representative run (40 events, 220-byte
+segments) reclaimed **41 → 11** segments at watermark 30 with every invariant
+holding. The `eventlog_segment_gc` criterion group measures a single
+`reclaim_segments` call at pre-warmed sizes S — GC is off the append hot path
+(run periodically, not per-op), and the interest watermark keeps the *retained*
+set bounded, so a reclaim replays only the surviving segments, not the whole
+history.
+
+### Shared-tier scope (the coherence follow-up)
+
+The reclamation above is **local** — the single-writer owner bounds its own
+local segment store, which is exactly the recommended PVC bootstrapping
+topology (a single-writer StatefulSet-style pod on a `ReadWriteOnce` PVC). When
+the **shared segment tier** (slice 3) is also in use, reclaiming a local
+segment alone is not yet coherent: `hydrate_owned_shard` / `cold_load` would
+re-pull the reclaimed segments from the shared store, so shared-object
+reclamation + a shared reclaim-watermark that hydrate/cold-load honor is a
+**follow-up slice**. Until it lands, enable GC only where the durable store is
+the single-writer local authority; the shared tier keeps its full segment set
+(bounded separately by sizing + a PVC free-bytes alert, per the sign-off R1
+mitigation). GC is off by default and not auto-invoked, so this is opt-in.
+
+### D11 verdict
+
+D11 (segment GC) moves from **GAP → mechanism delivered + proven for the
+single-writer local topology**. The reclamation engine exists, is crash-safe,
+preserves replay-is-truth + the gapless contract, and is unit- and
+drive-tested. For a single-writer-local-PVC deployment this **unblocks the
+Stage-C durable-primary consideration** (the store no longer grows unbounded
+under `primary`). The shared-tier object reclamation is the one remaining piece
+before GC is complete for a shared-medium deployment; it does not block the
+single-writer path.
+
 ## Worker wiring (slice 4, landed)
 
 Slice 4 makes the durable stack **selectable + functional in `worker-rust`**
@@ -510,6 +651,15 @@ Slice 3 adds the shared-tier drive:
   shared-store-miss-reads-empty / parity. Exit 0 only when
   `SharedTierReport::holds`.
 
+The segment-GC slice adds the reclamation drive:
+
+- `durable-eventlog-gc --root <dir> [--events <n>] [--segment-max-bytes <n>]
+  [--min-retained-segments <n>] [--consumer <name>]` — append `--events` under a
+  small segment size, ack a durable consumer to ~3/4 of the log, reclaim consumed
+  sealed segments, and prove growth was bounded while the retained log stayed
+  gapless-from-base + zero-loss and a restart recovers. Exit 0 only when
+  `SegmentGcDriveReport::holds`.
+
 ## Assumptions where the deploy/storage substrate is unclear (flag for the user)
 
 The **on-disk format is durable**; where that format *lives* is a
@@ -584,6 +734,16 @@ on it.
    a prod durable-SHADOW soak; Stage C durable-PRIMARY stays gated on that soak
    + a segment-GC decision (R1).** Awaiting user go/no-go; ehdb#254 slice-6 box
    stays unchecked until the actual prod sign-off.
+7. **Segment GC (the R1 / D11 gap)** — ✅ local reclamation landed: interest-based
+   (consumer-ack watermark) reclamation of consumed sealed segments, base-offset
+   (retained log gapless-from-`reclaimed+1`), durable `reclaim.json` manifest as
+   the crash-atomic commit point, write-forward of consumer state, and a
+   `min_retained_segments` floor — all behind `NOETL_EHDB_EVENTLOG_GC=consumer_ack`
+   (off by default). See [Segment GC](#segment-gc--interest-based-retention-the-d11-gap)
+   above. **D11 verdict:** mechanism delivered + proven for the single-writer
+   local (PVC) topology, unblocking the Stage-C consideration for that path;
+   **shared-tier object reclamation + watermark coherence is the one remaining
+   follow-up** before GC is complete for a shared-medium deployment.
 
 ## Related
 
