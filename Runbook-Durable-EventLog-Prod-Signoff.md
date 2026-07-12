@@ -7,6 +7,12 @@ flag flipped in prod. This page assembles the durability evidence for the
 cutover — [Runbook §C](Runbook-Prod-Cutover-EventLog#c--the-durability-gate-hard-blocker-for-stage-c)
 — can be signed off, or sent back for more evidence.
 
+**Refreshed 2026-07-11:** the former Stage-C blocker **D11 (segment GC / R1) is
+now MET** — segment GC + limits-based retention shipped + organic-soak-proven in
+kind; and the **#261 perf head-to-head was re-run** on the fixed engine
+(deployed durable append ~6 ms, was ~740 ms). No **GAP** remains on the
+checklist. See the [GO/NO-GO summary (§6)](#6-go--no-go-summary-for-the-sign-off-owner-alesha).
+
 **Tracks:** [noetl/ehdb#254](https://github.com/noetl/ehdb/issues/254) slice 6
 (durable-backend program) · [noetl/ehdb#241](https://github.com/noetl/ehdb/issues/241)
 (completion program). **Extends** (does not duplicate)
@@ -62,19 +68,27 @@ does. **GAP** = a real code shortfall (see risk register).
 | **D8** | Fail-safe default + reversibility — unset ⇒ byte-identical JSONL; flag revert restores incumbent with no redeploy | **MET** | Slice 4 `EventLogStorageBackend::from_raw` (only the exact `durable_segment` token opts in); slice 4 selfcheck default-backend = JSONL, no durable dir |
 | **D9** | Observability — `ehdb-selfcheck config` surfaces the backend; parity metrics scrapeable | **MET (code)** / NEEDS-PROD-VERIFICATION (GMP scrape) | Slice 4 `config` matrix shows `eventlog_storage_backend`; metrics exist. GMP `PodMonitoring` scrape of `noetl_ehdb_eventlog_*` in prod ns unverified |
 | **D10** | Backend equivalence at the current worker pointer (v5.70.1) | **MET** | `ehdb-reference cca0d0d → 52120a7` (v5.70.0 → v5.70.1) touches only `kv.rs`/`vector.rs` — **no `durable_eventlog*` change**; the v5.70.0 soak validates the v5.70.1 backend |
-| **D11** | Segment retention / GC — bounded disk under `KeepAll` + `primary` at prod volume | **GAP** | No compaction/GC shipped; segments accumulate. Blocks unbounded-duration primary. See risk **R1** |
+| **D11** | Segment retention / GC — bounded disk under `primary` at prod volume | **MET (2026-07-10/11)** | **Segment GC shipped + soak-proven.** Interest-based reclamation (local [ehdb#269](https://github.com/noetl/ehdb/pull/269) + shared-tier watermark [ehdb#270](https://github.com/noetl/ehdb/pull/270)), **limits-based keep-last-N retention** ([ehdb#271](https://github.com/noetl/ehdb/pull/271)) that bounds a store with **no consumer**, and the periodic worker invocation ([worker#177](https://github.com/noetl/worker/pull/177)/[#178](https://github.com/noetl/worker/pull/178)) — all default-off. Base-offset + durable `fsync`'d `reclaim.json` commit point + write-forward preserve replay/cold-load/cursor. **Organic in-cluster soak** (merged-main image `ehdb178184-merged`, `shadow`, no consumer): the live store grew to **14 segments** under load then the periodic GC self-bounded it to **2** and held, `reclaimed` climbing, no `error`, 0 new restarts, reclaim manifest committed + replay gapless-from-base. See [Design → Segment GC](Design-Durable-EventLog-Backend#segment-gc--interest-based-retention-the-d11-gap) + [Limits-based retention](Design-Durable-EventLog-Backend#limits-based-retention--keep-last-n-the-shadow-bound). Residual = **operational** (choose the retention window / PVC sizing), see risk **R1**. |
 
-**Verdict:** D1, D2, D6, D8, D10 are **MET** outright. D3, D4, D5, D7, D9 are
-**mechanism-MET, value-NEEDS-PROD-VERIFICATION** — none can be closed without a
-real prod PVC + real prod traffic, which is precisely the prod durable-shadow
-soak this sign-off authorises. **D11 is a genuine GAP** that must be decided
-(mitigation or acceptance) before Stage C durable-primary — not before the
-prod-shadow soak.
+**Verdict:** D1, D2, D6, D8, D10, **and now D11** are **MET** outright (D11 via
+the merged segment-GC + retention slices, drive- and organic-soak-proven in
+kind). D3, D4, D5, D7, D9 are **mechanism-MET, value-NEEDS-PROD-VERIFICATION** —
+none can be closed without a real prod PVC + real prod traffic, which is
+precisely the prod durable-shadow soak this sign-off authorises. **The former
+Stage-C blocker (D11 / R1) is resolved** — retention exists, is default-off, and
+lets a `primary` store self-bound; what remains for R1 is an **operational
+knob** (pick the retention window + PVC size), not a code gap.
 
-**Recommendation:** **GO to prod durable-SHADOW.** The durable/crash-recovery
-core is proven; the residual items are prod-only and are what the shadow soak
-exists to close. **Gate Stage C durable-PRIMARY** behind (i) a clean ≥24 h
-prod-shadow window and (ii) an R1 (segment-GC) decision.
+**Recommendation:** **GO to prod durable-SHADOW** (unchanged — the durable /
+crash-recovery core is proven; the residual D3/D4/D5/D7/D9 items are prod-only
+and are what the shadow soak exists to close). **Stage C durable-PRIMARY** is now
+gated only on (i) a clean ≥24 h prod-shadow window and (ii) **setting the
+retention policy** for prod (`NOETL_EHDB_EVENTLOG_GC=consumer_ack` +
+`NOETL_EHDB_EVENTLOG_GC_MAX_RETAINED_SEGMENTS` / min-retained sized to the
+chosen window) — the segment-GC *decision* the old verdict blocked on is no
+longer a code gap. Perf re-run (below) confirms the deployed durable append is
+~6 ms (was ~740 ms), so R6 (perf) is materially de-risked too. The GO/NO-GO
+decision stays with the sign-off owner (§6).
 
 ---
 
@@ -159,12 +173,12 @@ analysis, and A1–A4 assumptions all still apply.
 
 | # | Risk (what kind can't prove) | Severity | Proposed prod-verification / mitigation |
 | :-- | :-- | :-- | :-- |
-| **R1** | **Segment retention / GC.** No compaction/GC ships; under `KeepAll` + `primary` at prod event volume, segments accumulate on the PVC until it fills. Kind soak was hours, not the unbounded lifetime of a prod authoritative log. **This is a code GAP (D11), not a prod-only unknown.** | **High — Stage-C blocker** | Decide before Stage C: (a) size the PVC for a bounded retention window + alert on free-bytes, and/or (b) ship a segment archival/GC slice (sealed-segment tier-down to object store + prune), and/or (c) hold at durable-shadow until GC lands. Track as a follow-up ehdb slice. Does **not** block the prod durable-shadow soak. |
+| **R1** | **Segment retention / GC.** ~~No compaction/GC ships; segments accumulate until the PVC fills. A code GAP (D11).~~ **RESOLVED (2026-07-10/11) — segment GC + limits-based retention shipped + soak-proven.** | ~~High — Stage-C blocker~~ → **Low (operational)** | **Code gap closed:** interest-based GC ([ehdb#269](https://github.com/noetl/ehdb/pull/269)/[#270](https://github.com/noetl/ehdb/pull/270)) + **limits-based keep-last-N retention** ([ehdb#271](https://github.com/noetl/ehdb/pull/271)) + periodic worker invocation ([worker#177](https://github.com/noetl/worker/pull/177)/[#178](https://github.com/noetl/worker/pull/178)), all default-off. The **organic in-cluster soak** proved a `shadow` store (no consumer) self-bounds: 14 → 2 segments, held flat, `reclaimed` climbing, replay gapless-from-base, 0 restarts. **Remaining is operational, not a blocker:** for Stage C set `NOETL_EHDB_EVENTLOG_GC=consumer_ack` + `NOETL_EHDB_EVENTLOG_GC_MAX_RETAINED_SEGMENTS` (and/or `MIN_RETAINED_SEGMENTS`) sized to the chosen retention window on the event-writer pool, + a PVC free-bytes alert as defence-in-depth. Under `primary` the projection/read-model tier's ack also drives interest-based reclamation. **Open follow-ups (not blockers):** (a) **shared-medium topology** — shared-object reclamation is coherent (watermark-first), but a prod shared/object-tier medium is unverified (couples with R2); (b) **max-age retention** deliberately deferred (mtime resets on hydrate/cold-load — keep-last-N is the robust bound); (c) sealed-segment tier-down to the object store is a future space optimisation, not required for boundedness. |
 | **R2** | **Real GKE storage class / CSI behaviour.** Kind used `standard`/local-path RWO. Prod CSI (PD-SSD etc.) `fsync` durability semantics, RWX support (for the shared tier), volume-detach/reattach timing on node failure, and expansion are unverified. | High | In the prod durable-shadow soak: pick the storage class with the user; verify `fsync` durability (a segment written just before a node drain survives); if the shared tier uses RWX, verify the class supports it, else confine to single-writer RWO + object-tier shared medium. Kill a node during shadow and confirm segment integrity. |
 | **R3** | **Multi-replica shard ownership under real affinity.** The soak ran single-owner (1 replica) on the **user** pool. Prod's event writer (`noetl-worker-system-pool`) has run at **1 and 2 replicas** (runbook A4). A `routed_away` under multi-replica is the single-writer-violation signal, never exercised in prod. | High | Confirm the prod event-writer pool + its replica count / shard topology (runbook A1/A4). Run the durable-shadow soak on that pool with `NOETL_SHARD_INDEX`/`NOETL_SHARD_COUNT` matching the live shape; assert `routed_away == 0` (or, if 2 replicas, that each shard has exactly one owner and non-owners route, not double-write). |
 | **R4** | **Disk-pressure eviction.** A PVC filling (see R1) or node disk pressure can evict the writer pod mid-append. Kind never hit disk pressure. | Medium | Alert on PVC free-bytes and node `DiskPressure`; size headroom; confirm the pod's `emptyDir`/PVC quotas. Crash-recovery (D2) covers the append-interrupted case; the concern is availability, not loss. |
 | **R5** | **Backup / restore + DR.** No backup/restore path for the durable segments is defined. The incumbent (JetStream + Postgres `noetl.event`) is the current DR target; once EHDB is primary, segment loss = event loss unless the incumbent dual-run is retained. | Medium | Keep the incumbent dual-run **on** through and beyond Stage C (the runbook already mandates this — do not retire JetStream/Postgres). Define a segment backup (PVC snapshot or object-tier copy) before considering incumbent retirement (a later, separate step). |
-| **R6** | **Performance under prod event volume.** The durable `fsync`-per-append leg adds latency the kind soak's traffic didn't stress at peak. | Medium | Watch append-latency (durable leg) + worker CPU/mem vs the v5.52.0 baseline through the ≥24 h shadow window incl. peak; PASS = flat, no climbing tail. Flag → `off` on regression. |
+| **R6** | **Performance under prod event volume.** The durable `fsync`-per-append leg adds latency the kind soak's traffic didn't stress at peak. **Materially de-risked (2026-07-11):** the #264/#266/#267 O(segment) fixes are merged + deployed. | Medium → **Low-Medium** | **[#261 head-to-head re-run](Design-Performance-and-Load-Testing#261-head-to-head-re-run-on-merged-main-2026-07-11):** deployed durable append **~6 ms** (was ~740 ms), Layer-A authoritative **~4–16 ms flat across store size** — clears an incumbent-parity p99, no size-degradation. Still watch the durable-leg append latency + worker CPU/mem vs the v5.52.0 baseline through the ≥24 h shadow window incl. peak; PASS = flat, no climbing tail; flag → `off` on regression. (Layer-B in-cluster throughput is podman-VM-contention-noisy — directional only; Layer A + the deployed re-measurement are the trusted numbers.) |
 | **R7** | **selfcheck harness artifact.** `ehdb-selfcheck durable-eventlog` reports `ok:false`/`parity_mismatch` when pointed at a **live populated** shard (it asserts a fresh isolated 3-event sequence). An operator could misread this as a durability failure. | Low (operational) | Runbook note: on a live shard the meaningful signal is `durable_replay_records` (full read-only replay count) + absence of a hard CRC error, **not** the verb's `ok` field. Captured here + in the design note. |
 
 ---
@@ -250,23 +264,53 @@ execution reaches terminal state.
 
 ---
 
-## 6. The gated action awaiting approval
+## 6. GO / NO-GO summary for the sign-off owner (@alesha)
 
-**On "GO":** schedule and execute **Stage A′ (deploy v5.70.1 flags-off)** and
-**Stage B′ (prod durable-shadow on a real PVC)** per §5, each on its own explicit
-go, holding the ≥24 h shadow soak. **Stage C′ (durable-primary) is NOT
-authorised by this sign-off** — it re-gates on the shadow window passing + the R1
-segment-GC decision + a fresh user go.
+*The decision is yours; this is the decision-ready picture as of 2026-07-11.*
 
-**On "NO-GO":** name the criterion(s) below bar; the durable-backend program
-holds at slice 5 (kind-proven, prod-untouched) and the tier-1 §C gate stays
-closed. Candidate reasons and their remedies: R1 (want segment-GC shipped
-first → new ehdb slice), R2/R3 (want the storage class / event-writer topology
-pinned first → runbook A1/A4 confirmation), or "shadow-only in prod
-indefinitely" (capture parity + scaling evidence without ever serving).
+**What changed since the first draft (2026-07-07):**
 
-**Either way, no prod flag is flipped by reading this page.** ehdb#254 slice-6
-box stays **unchecked** until the actual prod sign-off + cutover.
+- **D11 (segment GC / the R1 Stage-C blocker): GAP → MET.** Segment GC + a
+  limits-based keep-last-N retention mode shipped (merged
+  [ehdb#269](https://github.com/noetl/ehdb/pull/269)/[#270](https://github.com/noetl/ehdb/pull/270)/[#271](https://github.com/noetl/ehdb/pull/271)
+  + [worker#177](https://github.com/noetl/worker/pull/177)/[#178](https://github.com/noetl/worker/pull/178),
+  all default-off) and were **organically soak-proven in kind**: a `shadow`
+  store with no consumer self-bounded 14 → 2 segments and held flat,
+  `reclaimed` climbing, replay gapless-from-base, 0 restarts. R1 drops from
+  **High — Stage-C blocker** to **Low (operational)**: pick the retention window
+  + PVC size.
+- **R6 (perf): de-risked.** The [#261 head-to-head re-run](Design-Performance-and-Load-Testing#261-head-to-head-re-run-on-merged-main-2026-07-11)
+  shows the deployed durable append at **~6 ms (was ~740 ms)** and Layer-A
+  authoritative **~4–16 ms flat across store size** — incumbent-parity, no
+  size-degradation.
+
+**Checklist state:** D1, D2, D6, D8, D10, **D11** = **MET**. D3, D4, D5, D7, D9 =
+**mechanism-MET, value-NEEDS-PROD-VERIFICATION** (only a real prod PVC + traffic
+closes them — that IS the durable-shadow soak). No **GAP** remains.
+
+**Recommendation — GO to prod durable-SHADOW.** The durable / crash-recovery
+core is proven, the former Stage-C blocker is resolved, and perf is
+incumbent-parity. Nothing in the checklist argues against a **shadow** soak
+(dual-write to a real PVC, never serving) — it is behaviour-neutral to the
+authoritative path (D8) and is exactly what closes the remaining prod-only
+items. **Stage C (durable-primary) stays separately gated** on: (i) a clean
+≥24 h prod-shadow window, (ii) **setting the retention policy** for the
+event-writer pool (an operational config, no longer a code gap), and (iii) the
+R2/R3 prod-storage-class + event-writer-topology confirmations.
+
+**On "GO":** schedule **Stage A′ (deploy the durable-capable image flags-off)**
+then **Stage B′ (prod durable-shadow on a real PVC)** per §5, each on its own
+explicit go, holding the ≥24 h shadow soak. **Stage C′ (durable-primary) is NOT
+authorised by this sign-off.**
+
+**On "NO-GO":** name the criterion(s) below bar; the program holds
+(kind-proven, prod-untouched) and the tier-1 §C gate stays closed. With D11 now
+MET, the likely remaining reasons are R2/R3 (want the storage class / event-writer
+topology pinned first → runbook A1/A4) or "shadow-only in prod indefinitely."
+
+**Either way, no prod flag is flipped by reading this page, and no agent flips
+one.** ehdb#254 slice-6 box stays **unchecked** until the actual prod sign-off +
+cutover.
 
 ---
 

@@ -402,7 +402,9 @@ hot path.
 - The **as-deployed shared-tier shadow** (~0.7–1.2 s, throughput-throttling)
   is far slower than the incumbent. This gap is the shared-publish algorithm,
   not the engine — and it must be fixed before durable-shared can be a
-  primary path.
+  primary path. **⇒ SUPERSEDED (2026-07-11):** #264/#266 (O(delta) publish) +
+  #267 (O(1) open) fixed exactly this; the deployed durable append is now
+  **~6 ms** (see the [#261 re-run](#261-head-to-head-re-run-on-merged-main-2026-07-11)).
 
 ### SLO strawman — checked against Layer B
 
@@ -572,6 +574,71 @@ off; `repos/noetl` + `repos/server` untouched.
 The SLO table above updates accordingly: the deployed durable append now clears
 an incumbent-parity p99 (~4–16 ms vs the incumbent's ~52 ms sustained), and
 sustained throughput is no longer capped by the per-op stack reconstruction.
+
+## #261 head-to-head RE-RUN on merged main (2026-07-11)
+
+Re-measured the **deployed** durable append on the shipped, merged-main image
+`localhost/noetl-worker:ehdb178184-merged` (carries #264/#265/#266 shared-publish
+O(delta) + #267 O(1) open + the GC/retention work), superseding the stale
+2026-07-08 Layer-B numbers that predate all of those fixes. **LOCAL kind only —
+no GKE/prod; `noetl.event` never purged.**
+
+### The before → after — the shared-publish bottleneck is gone
+
+| Metric | Stale (2026-07-08, pre-#264/#266/#267) | RE-RUN (2026-07-11, merged main) |
+| :-- | --: | --: |
+| **Deployed durable mirror-append** (in-binary op duration, shared-tier stack) | **~740 ms p50 / ~1.17 s p99** (~1–2 append/s) | **~6–7 ms typical** (6.82 / 6.25 ms; one VM-contention spike 34 ms) |
+
+A **~100–200× reduction** on the *as-deployed* path. The ~6 ms lands on the
+Layer-A engine floor (below), confirming the deployed durable append is now the
+cheap local `fsync` — the O(active-segment) whole-segment re-publish that
+dominated the stale ~0.7–1.2 s is eliminated (#266), and the per-op O(segment)
+replay-on-open is gone (#267). (`durable-eventlog` reported
+`durable_replay_records` 9/12/15 = the read-only reopen replayed the retained
+log; the `parity_mismatch`/`ok:false` are the R7 artifact — the verb asserts a
+fresh isolated 3-event sequence against a **live populated** shard, not a
+durability failure.)
+
+### Layer A — authoritative (deterministic host bench, VM-independent)
+
+The criterion micro-bench (`cargo bench -p ehdb-reference --bench engine_micro`)
+is the trustworthy engine number. Post-#267 per-op-open+append is **flat** across
+local-segment size (the [#267 section](#267-fixed--local-replay-on-open-is-now-o1-2026-07-09)):
+
+| S (events) | driver per-op open+append | full shared-tier stack per-op |
+| --: | --: | --: |
+| 100 | 5.11 ms | 13.9 ms |
+| 2,000 | 5.21 ms | 14.2 ms |
+| 10,000 | 5.35 ms | 14.5 ms |
+
+Flat = the O(segment) costs are gone; append no longer degrades with store size.
+
+### Layer B — directional incumbent baseline (VM-contention caveat in force)
+
+Same-day incumbent leg (`scripts/perf/layer_b_eventlog_load.sh
+incumbent-sustained`, `POST /api/events` = Postgres INSERT + NATS publish, ab
+n=3000 c=50): **~90–93 req/s, p50 163 ms, p95 986 ms, p99 3.6 s, 0 failures**.
+This is **far slower than the #263 baseline** (~2 150 ev/s, p50 12.6 ms, p99
+52 ms) — **not a regression** (the incumbent path is unchanged code); it is
+**pure podman-VM contention**: today's VM was running all three worker pools on
+fresh images plus the retention-soak append load. This is exactly why Layer B is
+**directional, not authoritative**. Read the incumbent's engine cost from the
+less-contended #263 run (p50 ~12.6 ms); read EHDB's from Layer A (~4–16 ms).
+
+### Head-to-head verdict (honest)
+
+- **The deployed EHDB durable append is competitive with the incumbent.** EHDB's
+  ~6 ms in-process local `fsync` (no HTTP/Postgres/NATS hop) is at/below the
+  incumbent's *engine-cost* p50 (~12.6 ms on a clean VM). On a contended VM the
+  incumbent's full HTTP write-boundary inflates (p50 163 ms today) while EHDB's
+  local append stays ~6 ms — but that is a **different measurement boundary**
+  (in-process append vs network write), so the fair claim rests on Layer A +
+  the deployed re-measurement, not the contended incumbent HTTP number.
+- **The stale "as-deployed is 100× slower than the incumbent" finding is
+  obsolete.** That gap was the shared-publish O(segment) algorithm (#264), now
+  fixed. As-deployed durable append went from ~740 ms to ~6 ms.
+- **Authoritative engine claim:** EHDB durable per-op append is **~4–16 ms,
+  flat across store size** (Layer A), clearing an incumbent-parity p99 SLO.
 
 ## Next phase
 

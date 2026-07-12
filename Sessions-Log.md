@@ -1,5 +1,32 @@
 # Sessions Log
 
+## 2026-07-11 (durable-backend): prod-durability DECISION PACKET refresh — D11 GAP→MET + #261 perf re-run
+
+Assembled the decision-ready packet for the slice-6 prod-durability sign-off
+(prep for @alesha's go/no-go — **no prod flag flipped, decision stays with the
+owner**). **LOCAL kind only — no GKE/prod; `noetl.event` never purged; no
+secrets.** Tracks [ehdb#254](https://github.com/noetl/ehdb/issues/254) +
+[ehdb#261](https://github.com/noetl/ehdb/issues/261).
+
+- **#261 head-to-head RE-RUN** on the merged-main image `ehdb178184-merged`
+  (carries #264/#266/#267 + GC/retention). **Deployed durable append ~740 ms →
+  ~6 ms** (~100–200×) — the O(segment) shared-publish bottleneck is gone.
+  **Layer-A authoritative** (criterion): per-op-open+append **flat** at
+  5.11–5.35 ms driver / 13.9–14.5 ms full stack across S=100→10 000. **Layer-B
+  incumbent** same-day: ~90 req/s p50 163 ms — *not a regression*, pure podman-VM
+  contention (directional only; Layer A + the deployed re-measure are trusted).
+  [Design-Performance § #261 re-run](Design-Performance-and-Load-Testing#261-head-to-head-re-run-on-merged-main-2026-07-11).
+- **Slice-6 sign-off refresh:** **D11 GAP → MET** (segment GC + keep-last-N
+  retention shipped + organic soak: shadow store 14→2 segments, held flat,
+  `reclaimed` climbing, replay gapless-from-base, 0 restarts). Verdict + R1
+  (High Stage-C-blocker → Low operational) + R6 (perf de-risked) updated; **no
+  GAP remains**. New **§6 GO/NO-GO summary** — **recommend GO to prod
+  durable-SHADOW**; Stage-C durable-primary stays separately gated on the ≥24 h
+  shadow window + setting the retention policy (operational) + R2/R3.
+- **Open follow-ups (not blockers):** prod shared/object-tier medium (R2), max-age
+  retention deferred (mtime resets on hydrate — keep-last-N is robust), the
+  read-write driver / prod-primary phase.
+
 ## 2026-07-10 (durable-backend): segment-GC limits-based retention — a shadow store self-bounds without a consumer
 
 The optional follow-up after the GC arc closed: interest-based GC reclaims
