@@ -607,18 +607,29 @@ unchanged) + the worker's `NOETL_EHDB_EVENTLOG_SEGMENT_MAX_BYTES` rollover
 tunable. Merged [ehdb#271](https://github.com/noetl/ehdb/pull/271) +
 [worker#178](https://github.com/noetl/worker/pull/178).
 
-**Organic in-kind soak (2026-07-10, LOCAL kind).** Worker
-`v5.72.4-ehdbgcret254` on the `durable_segment` user pool with
+**Organic in-kind soak (2026-07-10 → re-confirmed 2026-07-11 on merged main,
+LOCAL kind).** The `durable_segment` user pool (`noetl-worker-rust`, `shadow`,
+**no consumer** — `consumers_seen: []`) with
 `NOETL_EHDB_EVENTLOG_GC_MAX_RETAINED_SEGMENTS=3` +
-`NOETL_EHDB_EVENTLOG_SEGMENT_MAX_BYTES=1024` + interval 20 s, `shadow` (no
-consumer). Under sustained appends the live shard-0 store grew to **19
-segments**; once appends stopped the periodic task reclaimed it to **2 segments
-/ 2,147 bytes** (down from ~22 MB of old 8 MiB segments) and **held flat** —
-`noetl_ehdb_eventlog_gc_ops_total{outcome="reclaimed"}` climbed to 6,
-`last_degraded=0`, **no `error` outcome**, **0 restarts**. The reclaim manifest
-committed (`reclaimed_through_seq: 25331`) and an independent read-only reopen
-replayed the retained log gapless-from-base — replay + durable-recovery intact
-under **organic** reclamation with no consumer.
+`NOETL_EHDB_EVENTLOG_SEGMENT_MAX_BYTES=1024` + interval 20 s. Run on the
+**merged-main image** `localhost/noetl-worker:ehdb178184-merged` (built off
+merged worker main — retention engine [ehdb#271](https://github.com/noetl/ehdb/pull/271)
++ knob [worker#178](https://github.com/noetl/worker/pull/178) + periodic wiring
+[worker#177](https://github.com/noetl/worker/pull/177)), so this proves the
+shipped code, not a branch image.
+
+The live shard-0 store rotated through **60+ ~1 KiB segments** across `event_count`
+25 476 → 25 656 while **holding ≈ 2 segments** — the periodic retention GC kept it
+bounded with no consumer. A controlled burst made it explicit: a +180-event burst
+pushed it to **14 segments** (appends outpace the 20 s tick), then one tick later
+(no more appends) it self-bounded back to **2 segments** and held flat;
+`noetl_ehdb_eventlog_gc_ops_total{outcome="reclaimed"}` climbed (1 → 3) while
+`{outcome="error"}` stayed **absent**, `last_degraded=0`, **no new restarts**. The
+reclaim manifest advanced durably (`reclaimed_through_seq` 25 354 → 25 464 → …)
+and an independent read-only reopen replayed the retained log gapless-from-base —
+replay + durable-recovery intact under **organic** reclamation with no consumer.
+(The earlier 2026-07-10 run on the branch image `v5.72.4-ehdbgcret254` measured
+the same shape: 19 → 2 segments, ~22 MB → 2,147 B.)
 
 ### D11 verdict
 
