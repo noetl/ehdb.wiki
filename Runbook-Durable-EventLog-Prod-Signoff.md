@@ -1,15 +1,20 @@
 # Sign-off — Durable Event-Log Backend, Prod Durability (§C gate, slice 6)
 
-**Status: DECISION PACKAGE — awaiting user (Alesha) go/no-go. NOTHING HERE HAS
-BEEN EXECUTED IN PROD.** No GKE/gcloud action, no image deployed to prod, no
-flag flipped in prod. This page assembles the durability evidence for the
-`durable_segment` event-log backend so the durability gate on the tier-1 prod
-cutover — [Runbook §C](Runbook-Prod-Cutover-EventLog#c--the-durability-gate-hard-blocker-for-stage-c)
-— can be signed off, or sent back for more evidence.
+**Status: ✅ SIGNED OFF — Alesha APPROVED "GO to prod durable-SHADOW" on
+2026-07-12.** The durability gate (§C) is cleared for the **shadow** stage. **The
+approval is for prod durable-SHADOW only — NOT durable-primary**, which stays
+separately gated (see §6). **NOTHING HERE HAS BEEN EXECUTED IN PROD** — no
+GKE/gcloud action, no image deployed to prod, no flag flipped; enabling prod
+durable-shadow is the explicit **next operational step for the prod team**
+(§5 Stage A′/B′), not an agent action.
 
-**Refreshed 2026-07-11:** the former Stage-C blocker **D11 (segment GC / R1) is
-now MET** — segment GC + limits-based retention shipped + organic-soak-proven in
-kind; and the **#261 perf head-to-head was re-run** on the fixed engine
+This page assembles the durability evidence for the `durable_segment` event-log
+backend behind the durability gate on the tier-1 prod cutover
+([Runbook §C](Runbook-Prod-Cutover-EventLog#c--the-durability-gate-hard-blocker-for-stage-c)).
+
+**Refreshed 2026-07-11:** the former Stage-C blocker **D11 (segment GC / R1)
+flipped to MET** — segment GC + limits-based retention shipped + organic-soak-
+proven in kind; the **#261 perf head-to-head was re-run** on the fixed engine
 (deployed durable append ~6 ms, was ~740 ms). No **GAP** remains on the
 checklist. See the [GO/NO-GO summary (§6)](#6-go--no-go-summary-for-the-sign-off-owner-alesha).
 
@@ -191,12 +196,22 @@ Only the deltas for the durable backend are given; the runbook's preconditions
 user-gated; a "go" on this sign-off authorises up to and including the
 durable-shadow soak, not Stage C.**
 
-### Stage A′ — deploy v5.70.1, all EHDB flags OFF (behavior-neutral)
+> **Approved (2026-07-12): the prod team may execute Stage A′ → B′.** Every
+> command below is run by the **prod team** against the prod cluster — no agent
+> runs `kubectl`/`gcloud` against prod. Stage C′ stays separately gated.
 
-Same as runbook Stage A but the target image is **v5.70.1** (durable-capable),
-not v5.66.0. No `NOETL_EHDB_*` env ⇒ byte-identical to v5.52.0 on the event
-path (D8). Verify `ehdb-selfcheck config` = all-external, exit 0; 0 restarts.
+### Stage A′ — deploy the current durable-capable image, all EHDB flags OFF (behavior-neutral)
 
+Target the **current durable-capable release** — worker **merged main** (the
+`#178` merge, `521fd10`; kind-validated as `ehdb178184-merged`), which carries
+`durable_segment` **plus segment GC + limits-based retention** (all default-off).
+Use the prod release build of that main, **not** the stale v5.70.1 (which
+predates GC/retention). No `NOETL_EHDB_*` env ⇒ byte-identical to v5.52.0 on the
+event path (D8). Verify `ehdb-selfcheck config` = all-external, exit 0; 0
+restarts.
+
+- **Why this image:** carrying the GC/retention code now means Stage C needs no
+  further rebuild — only a flag flip — when it is later gated in.
 - **Rollback:** re-apply the captured **v5.52.0** digest (pure image revert).
 
 ### Stage B′ — prod durable-SHADOW (dual-write to PVC, never serves)
@@ -206,8 +221,8 @@ evidence and exercises R2/R3/R4/R6.
 
 1. Provision the prod **PVC** (storage class + access mode decided with the user
    per R2) and mount it on the event-writer pool at the durable dir.
-2. Flip on the **event-writer pool confirmed in runbook A1** (system pool, or
-   whatever authors events):
+2. Enable the shadow backend on the **event-writer pool confirmed in runbook A1**
+   (system pool, or whatever authors events):
    ```bash
    kubectl --context $CTX -n noetl set env deploy/<event-writer-pool> \
      NOETL_EHDB_ENABLED=true \
@@ -217,7 +232,21 @@ evidence and exercises R2/R3/R4/R6.
      NOETL_EHDB_EVENTLOG=shadow
    kubectl --context $CTX -n noetl rollout status deploy/<event-writer-pool>
    ```
-3. **Do not** set any EHDB env on `noetl-server-rust` / gateway (control-plane;
+3. **(Recommended) bound the shadow PVC with retention.** A `shadow` store has no
+   durable consumer, so interest-based GC alone reclaims nothing — enable
+   **limits-based retention** so the shadow segments do not accumulate for 24 h+:
+   ```bash
+   kubectl --context $CTX -n noetl set env deploy/<event-writer-pool> \
+     NOETL_EHDB_EVENTLOG_GC=consumer_ack \
+     NOETL_EHDB_EVENTLOG_GC_MAX_RETAINED_SEGMENTS=<N> \
+     NOETL_EHDB_EVENTLOG_GC_INTERVAL_SECS=<secs>
+   ```
+   Size `<N>` × 8 MiB (the default segment cap) to a comfortable fraction of the
+   PVC; keep the default 8 MiB `SEGMENT_MAX_BYTES` in prod (the kind soak used a
+   tiny 1 KiB cap only to force fast rotation). This is the same retention that
+   was organically soak-proven (14 → 2 segments, held flat, replay intact). All
+   default-off unless set, so it is opt-in.
+4. **Do not** set any EHDB env on `noetl-server-rust` / gateway (control-plane;
    fails the coherence guard, exit 4).
 
 - **Observation window:** **≥ 24 h across a full traffic cycle incl. peak**
@@ -232,8 +261,11 @@ evidence and exercises R2/R3/R4/R6.
 
 ### Stage C′ — prod durable-PRIMARY (EHDB serves authoritatively) — SEPARATELY GATED
 
-Only after a clean Stage B′ window **and** an R1 (segment-GC) decision **and** a
-separate explicit user go.
+**NOT authorised by the 2026-07-12 durable-SHADOW sign-off.** Only after a clean
+Stage B′ window **and** the **retention policy set** on the event-writer pool
+(the R1 segment-GC decision is now MET — retention shipped; this is the
+operational config step, no longer a code gap) **and** a separate explicit user
+go.
 
 ```bash
 kubectl --context $CTX -n noetl set env deploy/<event-writer-pool> NOETL_EHDB_EVENTLOG=primary
@@ -298,19 +330,33 @@ items. **Stage C (durable-primary) stays separately gated** on: (i) a clean
 event-writer pool (an operational config, no longer a code gap), and (iii) the
 R2/R3 prod-storage-class + event-writer-topology confirmations.
 
-**On "GO":** schedule **Stage A′ (deploy the durable-capable image flags-off)**
-then **Stage B′ (prod durable-shadow on a real PVC)** per §5, each on its own
-explicit go, holding the ≥24 h shadow soak. **Stage C′ (durable-primary) is NOT
-authorised by this sign-off.**
+### ✅ DECISION — APPROVED (Alesha, 2026-07-12)
 
-**On "NO-GO":** name the criterion(s) below bar; the program holds
-(kind-proven, prod-untouched) and the tier-1 §C gate stays closed. With D11 now
-MET, the likely remaining reasons are R2/R3 (want the storage class / event-writer
-topology pinned first → runbook A1/A4) or "shadow-only in prod indefinitely."
+**Alesha approved: GO to prod durable-SHADOW.** The §C durability sign-off is
+**complete** for the shadow stage; ehdb#254 slice-6 box is checked.
 
-**Either way, no prod flag is flipped by reading this page, and no agent flips
-one.** ehdb#254 slice-6 box stays **unchecked** until the actual prod sign-off +
-cutover.
+- **Scope of the approval:** prod durable-SHADOW **only** — deploy the
+  durable-capable image (flags-off, Stage A′) then enable `durable_segment` as a
+  dual-writing shadow on a real PVC (Stage B′), **never serving**. This is
+  behaviour-neutral to the authoritative event log (D8).
+- **NOT approved by this decision:** durable-**primary** (Stage C′). It remains
+  separately gated on (i) a clean ≥24 h prod-shadow window, (ii) the retention
+  policy set on the event-writer pool, and (iii) the R2/R3 storage-class +
+  event-writer-topology confirmations — and needs its own explicit go.
+- **Next operational step (for the prod team, NOT an agent action):** execute
+  Stage A′ → B′ per [§5](#5-recommended-prod-rollout-sequence-durable-backend).
+  No agent flips a prod flag or runs `kubectl`/`gcloud` against prod.
+
+**On "GO" (now in effect):** schedule **Stage A′ (deploy the durable-capable
+image flags-off)** then **Stage B′ (prod durable-shadow on a real PVC)** per §5,
+each on its own explicit go, holding the ≥24 h shadow soak. **Stage C′
+(durable-primary) is NOT authorised by this sign-off.**
+
+**The durability sign-off (slice 6) is DONE — ehdb#254 slice-6 box is checked.**
+The remaining prod-enablement (Stage A′ → B′) is an **operational** step owned by
+the prod team; **no agent flips a prod flag or runs kubectl/gcloud against
+prod.** Stage C′ (durable-primary) re-gates separately (see the DECISION block
+above).
 
 ---
 

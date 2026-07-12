@@ -1,5 +1,28 @@
 # Sessions Log
 
+## 2026-07-12 (durable-backend): ✅ Alesha APPROVED "GO to prod durable-SHADOW" — sign-off recorded (no prod action)
+
+Recorded the durability sign-off decision. **Alesha approved GO to prod
+durable-SHADOW** on 2026-07-12; the §C durability gate is signed off for the
+shadow stage. **DOCS ONLY — no prod/GKE flag flipped by any agent; enabling
+durable-shadow is the prod team's explicit next operational step.** Tracks
+[ehdb#254](https://github.com/noetl/ehdb/issues/254).
+
+- **[Runbook — Durable Event-Log Prod Sign-off](Runbook-Durable-EventLog-Prod-Signoff):**
+  header → SIGNED OFF; new §6 **DECISION — APPROVED (Alesha, 2026-07-12)** block
+  (scope = durable-SHADOW only; durable-primary still separately gated); §5
+  refreshed for the prod team — Stage A′ target image updated stale v5.70.1 →
+  **current durable-capable release** (worker merged main, carries GC + retention
+  default-off), Stage B′ gained a **recommended retention config** to bound the
+  shadow PVC (shadow has no consumer), Stage C′ gate reworded (R1 segment-GC
+  decision now MET → set the retention policy). **ehdb#254 slice-6 box CHECKED.**
+- **[Runbook — Prod Cutover: Event-Log Tier](Runbook-Prod-Cutover-EventLog):**
+  §C durability gate banner → **RESOLVED (2026-07-12)**; §7 decision-log
+  durability-gate row → checked (durable_segment, shadow scope).
+- **What stays gated:** Stage C durable-PRIMARY — ≥24 h clean shadow window +
+  retention policy set on the writer pool + R2/R3 storage-class/topology, each
+  its own explicit go.
+
 ## 2026-07-11 (durable-backend): prod-durability DECISION PACKET refresh — D11 GAP→MET + #261 perf re-run
 
 Assembled the decision-ready packet for the slice-6 prod-durability sign-off

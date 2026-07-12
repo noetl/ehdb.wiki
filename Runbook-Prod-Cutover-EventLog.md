@@ -376,6 +376,20 @@ as `external` throughout.
 
 ### §C — the durability gate (hard blocker for Stage C)
 
+> **✅ RESOLVED (2026-07-12).** The `durable_segment` backend (ehdb#254 slices
+> 1–5) + segment GC & limits-based retention (#269/#270/#271 + worker#177/#178)
+> resolve this gate: CRC-framed `fsync`'d segments (restart-durable),
+> execution-affinity single-writer + shared cold-load tier (no multi-replica
+> divergence), and bounded disk under retention. **Alesha signed off "GO to prod
+> durable-SHADOW" on 2026-07-12** — see
+> [Sign-off — Durable Event-Log Prod Durability](Runbook-Durable-EventLog-Prod-Signoff).
+> **Stage C (durable-primary) is still gated** on a clean ≥24 h prod durable-
+> shadow window + the retention policy set on the writer pool + R2/R3
+> storage-class/topology confirmation (all in the sign-off §5/§6). The durable-
+> shadow deploy is the prod team's next operational step; no agent flips it.
+>
+> The original gate analysis below is retained for context.
+
 The worker implements exactly one EHDB backend today: `local_reference`, a
 **pod-local JSONL file**. That is correct and safe for `shadow` (derived,
 disposable) but **not** for `primary`, where the file is the authoritative
@@ -429,8 +443,9 @@ Each stage requires an explicit user go. The operator records the outcome here
 | Preconditions (§1) met | ☐ | — | — | |
 | **A** — deploy v5.66.0 flags-off | ☐ | — | — | rollback digest: `______` |
 | **B** — shadow | ☐ | — | — | soak window: `______` |
-| Durability gate (§C) resolved | ☐ | — | — | chosen option: `______` |
-| **C** — primary | ☐ | — | — | |
+| Durability gate (§C) resolved | ☑ Alesha 2026-07-12 | (sign-off, not a prod deploy) | **`durable_segment` + segment GC/retention** — [Sign-off approved](Runbook-Durable-EventLog-Prod-Signoff) | chosen option: **durable_segment backend**; scope = durable-**SHADOW** only, Stage C still gated |
+| Durable-shadow deploy (Stage A′/B′) | ☐ (approved; prod-team op) | — | — | next operational step per Sign-off §5 — not an agent action |
+| **C** — primary | ☐ | — | — | re-gated: ≥24 h shadow window + retention policy set + R2/R3 |
 
 ---
 
