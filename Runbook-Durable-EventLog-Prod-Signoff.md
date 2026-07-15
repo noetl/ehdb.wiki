@@ -219,6 +219,14 @@ restarts.
 The prod analog of the kind soak; this is what closes D3/D4/D5/D7/D9 with real
 evidence and exercises R2/R3/R4/R6.
 
+> **Declarative alternative to the imperative steps below.** The same PVC +
+> env change is staged as a reviewable, gated **GitOps manifest** in
+> [noetl/ops#239](https://github.com/noetl/ops/pull/239) (draft; do not merge
+> until the go). Applying that PR is equivalent to steps 1–3; the `kubectl set
+> env` recipe here is the manual equivalent for a non-GitOps flip. Either way,
+> the image prerequisite (Stage A′) and the open decisions (R1/R2/R3 + who/when)
+> must be settled first.
+
 1. Provision the prod **PVC** (storage class + access mode decided with the user
    per R2) and mount it on the event-writer pool at the durable dir.
 2. Enable the shadow backend on the **event-writer pool confirmed in runbook A1**
