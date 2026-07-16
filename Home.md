@@ -406,15 +406,19 @@ system reaches its self-hosting milestone.
   (wire / surface / placement / auth / read-only-MVP).
 - [Program: EHDB Takeover of NATS](Program-EHDB-NATS-Takeover) (**decision +
   plan recorded 2026-07-15; nothing built yet**): remove NATS from the NoETL
-  platform. Locked approach — **noetl-server-owned push reusing the gateway
-  SSE hub over EHDB's durable log + change-feed**; standalone `ehdb-server`
-  broker rejected. Locked topology **(b) co-locate, not merge**: the durable
-  log + change-feed stay in the **per-shard writer (#166)**; the
-  **noetl-server stays stateless (#115)** and owns delivery only (tails the
-  change-feed, pushes over SSE) — option (a) server-embeds-EHDB rejected.
-  Track S (storage cutover, in flight) + Track T (transport, T0→T5, unbuilt).
-  Three open sub-decisions (HA timing, KEDA-before-cutover ordering rule, p99
-  latency budget). Umbrella
+  platform. Locked topology **(c) per-shard-writer-as-broker**: the **stateful
+  per-shard writer** owns its shard's durable log **and** delivery
+  (change-feed, consumer-group, ack, push); **workers subscribe directly to
+  their shard's writer**; the **stateless server (#115)** publishes to the
+  writer and is out of the delivery path — **one delivery hop, matching NATS**.
+  (a) standalone `ehdb-server` broker rejected-as-monolith; (b) storage/delivery
+  split superseded-on-latency (two hops). Honest premise correction: #166
+  per-shard writers are **dormant** (system pool = single-replica Deployment,
+  no StatefulSet/PVC/identity) and the drive hands back to the server today, so
+  (c) is a **build, not a relocation** (~2 quarters, more than (b)). Track S
+  (storage cutover, in flight) + Track T (T0→T5, unbuilt). Four open
+  sub-decisions (HA timing, KEDA-before-cutover ordering rule, p99 latency
+  budget, connection-fan-out policy). Umbrella
   [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
 
 ## Repository Links

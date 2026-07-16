@@ -12,151 +12,179 @@ inventory in `docs/rfc/nats-vs-ehdb-transport-boundary.md`).
 
 ---
 
-## The decisions (locked 2026-07-15)
+## The decision
 
-NATS plays two families of role for NoETL: **storage** (durable event log, KV
-coherence, object, vector, projections) and **transport** (real-time worker
-wakeup, consumer-group work distribution, ack/redelivery, live subject
-routing, the KEDA lag signal, the gateway event feed). EHDB already covers —
-or is building as shadows — every storage role (Phases 6–10). The transport
-roles are unbuilt, because EHDB is a storage library, not a broker.
+NATS plays two families of role: **storage** (durable log, KV, object, vector,
+projections — EHDB already covers these, Phases 6–10) and **transport**
+(real-time wakeup, consumer-group distribution, ack/redelivery, shard routing,
+the KEDA lag signal, the gateway feed — unbuilt).
 
-**Transport approach (§5.1):** noetl-server-owned push reusing the gateway's
-SSE `ConnectionHub` — **not** a standalone `ehdb-server` broker (rejected: it
-would re-implement JetStream from zero).
+**Topology (locked 2026-07-15): (c) per-shard-writer-as-broker.** The
+**stateful per-shard writer** (system pool) owns its shard's EHDB durable log
+**and** delivery (change-feed, consumer-group assignment, ack/redelivery,
+push). **Workers subscribe directly to their shard's writer.** The **stateless
+server** publishes the next command to the owning writer and is **out of the
+delivery path**. Delivery is **one hop** (writer→worker), matching NATS.
 
-**Topology (§2): (b) co-locate, not merge.** Durable storage stays in the
-**per-shard writer / system pool** (the #166 sharded stateful writers with
-affinity); the **noetl-server stays stateless** and owns **delivery only**.
+### Alternatives ledger
 
-**Rejected — (a) server embeds EHDB / becomes stateful.** Rationale: it breaks
-the stateless-edge property from ai-meta#115 and re-builds storage the
-per-shard writers #166 already own.
+| Option | Verdict |
+|---|---|
+| **(a)** standalone `ehdb-server` broker | **Rejected — monolith** (re-implements JetStream centrally; a single-broker SPOF like NATS; new service from zero). |
+| **(b)** storage/delivery split (writer owns log; stateless server tails it + delivers) | **Superseded — latency** (two delivery hops writer→server→worker). |
+| **(b′)** server-direct-push | **Set aside — cross-replica fan-out** (a stateless, identity-less server fleet can't be a stable fan-out point). |
+| **(c)** per-shard-writer-as-broker | **Adopted** — one-hop delivery + the writer is the stable per-shard fan-out point the stateless server can't be; distributed, not a monolith; server stays stateless. |
+
+### The honest premise correction
+
+A code trace corrected two assumptions:
+
+1. **The current off-server inter-step cycle is 6 message hops**, server-relayed
+   throughout — `step-worker →HTTP→ server →NATS→ system-worker →HTTP→ server
+   →NATS→ step-worker`. The system-pool worker does **not** drive-and-publish;
+   it hands its result back to the **server**, which publishes (the one publish
+   site is `execute.rs:1680`). The two worker pools never talk directly.
+2. **#166 per-shard sharding is dormant in prod.** The system pool is a single
+   **`Deployment`, `replicas: 1`** — no StatefulSet, no PVC, no per-pod
+   identity, no per-shard failover; no worker addresses a specific pod anywhere.
+
+So (c) is **not** a cheap "relocate delivery onto the writers #166 already
+built" — those stateful, addressable, connection-terminating per-shard writers
+**do not exist yet**. (c) is sound and worth adopting, but it is a **build**,
+not a relocation, and **more work than the superseded (b)** — justified because
+it is the only shape that gets NATS-parity one-hop delivery *and* a stable
+per-shard fan-out point.
 
 ### Component split
 
 | Component | State | Owns |
 |---|---|---|
-| **Per-shard writer** (system pool) | **Stateful** (#166 affinity) | The EHDB durable log shard (#254) + append + a bounded **change-feed / `Watch(shard, cursor)`** primitive; single-writer-per-shard ordering |
-| **noetl-server** | **Stateless** (#115) | Delivery only: **tails** the writer's change-feed, consumer-group assignment, ack (the existing HTTP `claim_command` **is** the ack), ack_wait redelivery, SSE fan-out via `ConnectionHub` |
-| **worker** | Stateless compute | An **SSE push subscription** (replaces the NATS pull consumer) + the existing HTTP claim |
+| **Per-shard writer** (system pool) | **Stateful** | Durable log shard (#254) + PVC + delivery (change-feed via #130 append-notify, group assignment, ack/redelivery, push); (end-state) the drive |
+| **noetl-server** | **Stateless** (#115) | Kick-off + publish-to-writer; **not** in the delivery path; no durable state |
+| **worker** | Stateless compute | A direct push subscription to its shard's writer + claim/ack |
 
-Flow: `worker completes → per-shard writer appends to its EHDB log →
-change-feed emits → stateless server tails it → server pushes to one worker
-over SSE → worker claims over HTTP`. Per-execution ordering is the **#166
-single-writer-per-shard** property; the server never embeds EHDB (it is a
-network client of the writer's read-only change-feed), so the stateless edge
-(#115) is preserved. The only new **EHDB** primitive is a networked per-shard
-change-feed over the #254 log (in-process append-notify + a bounded `Watch`
-server-stream); consumer-groups / ack / redelivery live in the server, not in
-EHDB.
+### Preserved invariants
+
+- **#115 stateless server** — publishes to the writer (like it publishes to
+  NATS today), out of the delivery path, no durable state. Preserved (cleaner
+  than (b)).
+- **#166 per-shard ordering** — one writer per shard is sole appender **and**
+  sole deliverer; append order = delivery order.
+
+### The honest downsides
+
+1. **The writer terminates worker subscriptions** — long-lived connections on
+   the **memory-pressured** system pod (ai-meta#163 OOM'd it 768Mi→2Gi under the
+   WAL index alone). Concentrates log + drive + connections + push loop. Sizing
+   risk, not fatal.
+2. **Per-shard HA is unbuilt (and there is none today).** A writer must become a
+   **StatefulSet + PVC + stable DNS**; failover = reschedule + reattach PVC +
+   cold-load — parity with a NATS restart, but **smaller blast radius (one
+   shard, not all)**. True multi-writer HA collides with single-writer ordering
+   → needs consensus (deferred).
+3. **Worker↔writer discovery is net-new** — today no worker addresses a specific
+   pod; (c) needs `shard_for(execution_id)` → the writer's StatefulSet DNS +
+   reconnect. No analogue in the codebase.
+4. **Connection fan-out grows with shard count** — a step worker serves many
+   shards, so it connects to many writers (up to S); NATS used one connection,
+   subject-filtered. **This is the genuine new cost NATS avoided**; negligible
+   at 2 shards, real at 16.
+5. **EHDB moves from library toward service** — but distributed per-shard, not a
+   monolith, and on the writer's existing `:9090` server.
+
+**Verdict: (c) is sound and not fatally flawed — adopt it.** One-hop delivery +
+stable per-shard fan-out + stateless server + smaller blast radius, at the cost
+of net-new StatefulSet/discovery/worker-channel infra, connection fan-out, and
+concentration on the OOM-prone system pod.
 
 ---
 
 ## Two tracks
 
-### Track S — storage cutover (in flight; the existing Phases 6–10)
+### Track S — storage cutover (in flight; Phases 6–10)
 
-Per-tier `shadow → primary`, each reversible by flag, kind before GKE:
-event-log (S1), projection (S2, primary merged), KV (S3), object (S4), vector
-(S5). The durable log lives in the per-shard writer. See
-[Roadmap](Roadmap) Phases 6–10. After Track S, NATS carries only transport.
+Per-tier `shadow → primary`. **S1 additionally needs the system pool converted
+to a StatefulSet + PVC** (the durable log must survive restarts) — shared
+prerequisite with Track T. See [Roadmap](Roadmap).
 
-### Track T — transport (co-locate topology; NEW, unbuilt)
+### Track T — transport (topology (c); NEW, unbuilt)
 
-| Phase | What it does | Reversible? |
-|---|---|---|
-| **T0** | Writer change-feed → stateless-server tail → SSE push to **one** worker, **SHADOW**; **NATS still authoritative**; comparison only. | flags off |
-| **T1** | Consumer groups + ack_wait redelivery + shard routing (HTTP claim = ack; NAK+delay steering), in the server. | flag |
-| **T2** | Server per-shard pending gauge + KEDA `type: prometheus` ScaledObject in **shadow** (parity vs `nats-jetstream`). | shadow |
-| **T3** | Gateway/SPA feed cutover off `noetl.events.>` (rides the same change-feed tail). | dual-path |
-| **T4** | Command-bus cutover (workers on SSE feed; writer drive + server delivery replace NATS; KEDA on `prometheus`); dual-run bake. | flag |
-| **T5 — POINT OF NO RETURN** | Delete the NATS StatefulSet + PVC. Self-sufficiency (k8s-only for platform functionality). | — |
+| Phase | What it does |
+|---|---|
+| **T0** | Direct writer→worker delivery **SHADOW** with a **latency-vs-NATS comparison** as a first-class output; NATS authoritative; one shard; reversible. |
+| **T1** | Writer delivery stack: consumer groups + ack_wait redelivery + NAK steering + worker↔writer discovery/reconnect + the connection-fan-out policy. |
+| **T2** | Writer per-shard pending gauge + KEDA `prometheus` shadow (parity vs `nats-jetstream`). |
+| **T3** | Gateway/SPA feed cutover off `noetl.events.>`. |
+| **T4** | Command-bus cutover (workers take from writers; server publishes to writers; KEDA on `prometheus`); dual-run bake. |
+| **T5 — POINT OF NO RETURN** | Delete the NATS StatefulSet + PVC. |
+| **T-drive** (optional end-state) | Move the drive fully into the writer to collapse the 6→2 inter-step cycle. Latency follow-on; not required to remove NATS. |
 
-Everything through T4 is reversible with NATS resident. T5 is the point of no
-return.
-
----
-
-## Cost (honest)
-
-- **Track S:** mostly built; remaining is per-tier primary cutover + S1 prod
-  disk format + tunable drivers — weeks to a couple months, in flight.
-- **Track T: ~1.5 quarters.** Less than a standalone broker (1–3 quarters); a
-  touch more than a hypothetical "server pushes from its own DB state" because
-  the writer must expose a **networked per-shard `Watch`** the stateless server
-  tails. No new service, no bus-consensus story — reuses the `ConnectionHub`
-  SSE fan-out, the server's affinity, the DB command queue, and the #166
-  per-shard writers. New code: the writer's `Watch` server-stream
-  (append-notify + bounded tail) + the server's tail/assign/ack/redelivery
-  delivery layer.
-- EHDB durable-log multi-node HA is a **separate Track-S concern** (quarters);
-  the transport's delivery HA is inherited (stateless server + DB queue).
+Everything through T4 reversible with NATS resident.
 
 ---
 
-## Open sub-decisions (need the user; not decided here)
+## Cost
 
-1. **HA timing.** For the EHDB durable log (Track S): accept single-node writer
-   log at S1 primary (parity with today's 1-replica NATS store) + fund
-   replication as a fast-follow, or gate S1 primary on multi-node durability?
-2. **KEDA-before-command-cutover — HARD ORDERING RULE.** The `prometheus`
-   scaler (T2) must land and validate **before** the command-bus cutover (T4),
-   or autoscaling breaks. A sequencing constraint, not a preference.
-3. **Delivery-latency go/no-go budget — needs a number.** Set the acceptable
-   drive-hop **p99** for the **two-hop** writer→server→worker feed. If T0/T1
-   cannot hit it on kind, T4 does not proceed.
+- **Track S:** mostly built; + the StatefulSet/PVC conversion (shared with T).
+- **Track T: ~2 quarters** — **more than the superseded (b)** (~1.5q), because
+  (c) adds net-new infra: per-shard StatefulSet + PVC + stable identity, the
+  worker↔writer discovery/connection layer (no analogue today), and the
+  connection-fan-out policy, on top of the delivery stack (now in the writer).
+  It **buys** the one-hop latency (b) couldn't and the drive-collapse potential.
+- **T-HA / T-drive:** separate follow-ons.
+
+---
+
+## Open sub-decisions (need the user)
+
+1. **HA timing** — accept per-shard restart-recovery at cutover (StatefulSet+PVC,
+   parity with today's single NATS, smaller blast radius) + fund multi-writer HA
+   as a fast-follow, or gate cutover on it?
+2. **KEDA-before-command-cutover — HARD ORDERING RULE** — the `prometheus` scaler
+   (T2) must validate before the command-bus cutover (T4).
+3. **Delivery-latency go/no-go budget — needs a number** — the drive-hop p99; T0
+   measures the real writer→worker hop vs NATS as a go/no-go.
+4. **Connection-fan-out policy (NEW)** — before T1: step workers connect to all S
+   writers, or shard-partition the step pool, or a subset policy?
 
 ---
 
 ## First buildable slice — T0 (spec; NOT built)
 
-**Proves:** the **append → change-feed → server-tail → SSE-push → worker** path
-works end-to-end at acceptable latency over the durable log, **with per-shard
-ordering preserved**, entirely in the noetl stack, while **NATS stays fully
-authoritative** — an observed shadow, changing no prod behavior, reversible by
-flags.
+**Proves:** a worker can subscribe **directly** to one shard's writer and
+receive a command over a **single hop** at acceptable latency, per-shard
+ordering preserved, cursor-resume on reconnect against the #254 durable cursor —
+while **NATS stays fully authoritative** (shadow, reversible, kind-only) — and
+yields a **head-to-head latency-vs-NATS number** as a first-class output.
 
-**Scope:** the per-shard writer exposes a bounded read-only
-`Watch(shard, cursor)` over its #254 log (in-process append-notify behind a
-flag); the stateless server tails one shard and pushes to **one** worker over
-SSE (reusing `ConnectionHub`); the worker opens a shadow SSE subscription
-alongside its live NATS pull and **records the SSE delivery for comparison
-only** (does not claim off it).
+**Scope:** stand up one system-pool writer as a StatefulSet pod (PVC-backed #254
+log) exposing a bounded push subscription on its `:9090` server, fed by the
+in-process append-notify (#130); a worker resolves that writer's stable DNS and
+opens a shadow direct subscription alongside its live NATS pull, recording the
+direct-push delivery **for comparison only** (does not claim off it).
 
-**Exit criteria (all on kind, NATS authoritative throughout):**
+**Exit criteria (kind, NATS authoritative):** **parity** (0 missed/0 spurious vs
+NATS); **ordering** (per-shard append order, 0 inversions); **latency** (direct
+writer→worker p99 **compared head-to-head against NATS→worker p99 on the same
+drives** — the go/no-go number); **reconnect/cursor-resume** (resume from the
+#254 durable cursor, no missed/no duplicated); **reversibility** (flag off ⇒
+byte-identical); **boundary** (server not in the shadow delivery path; writer
+serves from its co-located log); **no prod/GKE**.
 
-- **Parity** — every command NATS delivered also arrived on the SSE shadow with
-  a matching `event_id` (0 missed, 0 spurious).
-- **Ordering** — shadow deliveries arrived in per-shard **append order** (the
-  #166 single-writer property holds end-to-end) — 0 inversions.
-- **Latency** — append→worker p99 (+ the two per-hop p99s) captured against the
-  open latency budget *(placeholder pending the user's p99 number)*.
-- **Reconnect / cursor-resume** — kill + reconnect the server's change-feed
-  tail; it resumes from the durable #254 cursor with no missed / no duplicated
-  shadow delivery (duplicates acceptable only if the DB claim gate would
-  collapse them).
-- **Reversibility** — flags off ⇒ byte-identical `/metrics` + behavior; worker
-  on NATS alone.
-- **Boundary** — server embeds no EHDB engine, holds no durable state; the
-  change-feed + log stay in the data-plane writer.
-- **No prod/GKE change; kind-only.**
-
-T0 is a `noetl/server` + `noetl/worker` change reusing
-`gateway/src/connection_hub.rs` as the fan-out template. It opens per-round
-sub-issues under the umbrella when it goes to build.
+T0 is a `noetl/worker` change (writer push server-stream + worker direct
+subscription client) + an `ops` change (system pool → StatefulSet + PVC +
+headless Service). Per-round sub-issues open under the umbrella at build.
 
 ---
 
 ## Related
 
 - Program umbrella: [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
-- Storage program: [ehdb#241](https://github.com/noetl/ehdb/issues/241)
-  (completion), [ehdb#254](https://github.com/noetl/ehdb/issues/254) (durable
-  event-log backend — the per-shard writer's log + change-feed hook point),
-  [ehdb#234](https://github.com/noetl/ehdb/issues/234) (integration umbrella).
-- [RFC: EHDB Completion Program — Coupling + Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
-  — the loose-coupling decisions the co-locate split preserves.
+- Storage program: [ehdb#241](https://github.com/noetl/ehdb/issues/241),
+  [ehdb#254](https://github.com/noetl/ehdb/issues/254) (durable log — the
+  writer's store + append-notify hook; needs a PVC),
+  [ehdb#234](https://github.com/noetl/ehdb/issues/234).
+- [RFC: EHDB Completion Program — Coupling + Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate).
 - [Roadmap](Roadmap) — Track S is Phases 6–10.
 - [RFC: External EHDB Driver](RFC-External-EHDB-Driver) — outward-facing read
-  driver (distinct concern; not the NATS transport).
+  driver (distinct concern).
