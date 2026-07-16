@@ -10,7 +10,7 @@
 
 ## Programs
 
-- [EHDB Takeover of NATS](Program-EHDB-NATS-Takeover)
+- [Layered Platform (L0→L3; NATS takeover = L1)](Program-EHDB-NATS-Takeover)
 
 ## Kind validation
 

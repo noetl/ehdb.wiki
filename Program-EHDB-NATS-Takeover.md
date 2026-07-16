@@ -1,223 +1,188 @@
-# Program: EHDB Takeover of NATS
+# Program: EHDB Layered Platform (L0→L3) — NATS Takeover is L1
 
 **Status: DECISION + PLAN recorded (2026-07-15). Nothing built yet.** This
-page tracks the program to remove NATS from the NoETL platform, with EHDB
-taking over. It records a decided approach and a phase plan; no transport
-code has landed and no prod/kind change has been made.
+page tracks EHDB's evolution into a layered platform. The **NATS takeover is
+now L1** of that platform, not the whole program — it sits on an L0 replicated
+object store that provides durability/replication. Nothing has been built; no
+prod/kind change made.
 
 **Program umbrella:** [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
-**Master-plan RFC:** `docs/rfc/ehdb-nats-takeover-plan.md` in
-[noetl/ai-meta](https://github.com/noetl/ai-meta) (with the code-cited role
-inventory in `docs/rfc/nats-vs-ehdb-transport-boundary.md`).
+**Master RFC:** `docs/rfc/ehdb-layered-platform.md` in
+[noetl/ai-meta](https://github.com/noetl/ai-meta). **L1 (streaming) detail:**
+`docs/rfc/ehdb-nats-takeover-plan.md` (the (c) delivery design; its HA section
+is superseded by L0).
 
 ---
 
-## The decision
+## The reframe
 
-NATS plays two families of role: **storage** (durable log, KV, object, vector,
-projections — EHDB already covers these, Phases 6–10) and **transport**
-(real-time wakeup, consumer-group distribution, ack/redelivery, shard routing,
-the KEDA lag signal, the gateway feed — unbuilt).
+"Remove NATS" kept hitting the same wall — durability, replication, HA — and
+the prior (c) design ended in a deferred, quarters-long **per-shard Raft**
+("T-RF") to give the writer HA. That is the wrong layer to solve durability.
+The program is restructured into **four layers**, with **all
+storage/durability/replication in the bottom layer**:
 
-**Topology (locked 2026-07-15): (c) per-shard-writer-as-broker.** The
-**stateful per-shard writer** (system pool) owns its shard's EHDB durable log
-**and** delivery (change-feed, consumer-group assignment, ack/redelivery,
-push). **Workers subscribe directly to their shard's writer.** The **stateless
-server** publishes the next command to the owning writer and is **out of the
-delivery path**. Delivery is **one hop** (writer→worker), matching NATS.
+| Layer | Role | Analog | On |
+|---|---|---|---|
+| **L0** | **Replicated object store** — durable, replicated, immutable-part storage + index | VictoriaMetrics/Logs engine **over** S3/GCS-grade object storage | the object store |
+| **L1** | **Streaming / subscriptions** — the NATS takeover (event log, ordering, delivery) | NATS JetStream / Kafka | L0 |
+| **L2** | **KV** — coherence state, leases, cursors | Redis / NATS-KV | L0 |
+| **L3** | **Append-log SQL** — queries over event/log columns | Postgres / ClickHouse / LogsQL | L0 |
 
-### Alternatives ledger
+**Build L0 first** (explicit sequencing). L1/L2/L3 are undurable without it.
 
-| Option | Verdict |
-|---|---|
-| **(a)** standalone `ehdb-server` broker | **Rejected — monolith** (re-implements JetStream centrally; a single-broker SPOF like NATS; new service from zero). |
-| **(b)** storage/delivery split (writer owns log; stateless server tails it + delivers) | **Superseded — latency** (two delivery hops writer→server→worker). |
-| **(b′)** server-direct-push | **Set aside — cross-replica fan-out** (a stateless, identity-less server fleet can't be a stable fan-out point). |
-| **(c)** per-shard-writer-as-broker | **Adopted** — one-hop delivery + the writer is the stable per-shard fan-out point the stateless server can't be; distributed, not a monolith; server stays stateless. |
+**L0 resolves the HA debate.** Durability + replication come from a replicated
+**object store** (multi-region / erasure-coded), so a per-shard writer's local
+data is a **hot cache**, not the source of truth. Writers become **fungible**
+(any node cold-loads sealed parts from L0 and resumes) — the per-shard **Raft
+build (T-RF) is retired**. What remains at L1 is a lightweight **ordering
+lease** (who sequences shard N now), not consensus over a replicated log.
 
-### The honest premise correction
+---
 
-A code trace corrected two assumptions:
+## L0 design — on the VictoriaMetrics / VictoriaLogs model
 
-1. **The current off-server inter-step cycle is 6 message hops**, server-relayed
-   throughout — `step-worker →HTTP→ server →NATS→ system-worker →HTTP→ server
-   →NATS→ step-worker`. The system-pool worker does **not** drive-and-publish;
-   it hands its result back to the **server**, which publishes (the one publish
-   site is `execute.rs:1680`). The two worker pools never talk directly.
-2. **#166 per-shard sharding is dormant in prod.** The system pool is a single
-   **`Deployment`, `replicas: 1`** — no StatefulSet, no PVC, no per-pod
-   identity, no per-shard failover; no worker addresses a specific pod anywhere.
+**Adopt VM's engine principles** (well-documented, open source): buffered
+in-memory writes → flush to **immutable parts** → **background tiered merge**
+(small→big, per-partition) → **inverted index (IndexDB) queried first** to
+prune → **columnar on-disk** with high compression. VictoriaLogs is the closer
+reference for EHDB's event/log data: **per-field columnar** (each field its own
+column + a **bloom filter** pre-filter), **streams** grouping, per-day
+partitions.
 
-So (c) is **not** a cheap "relocate delivery onto the writers #166 already
-built" — those stateful, addressable, connection-terminating per-shard writers
-**do not exist yet**. (c) is sound and worth adopting, but it is a **build**,
-not a relocation, and **more work than the superseded (b)** — justified because
-it is the only shape that gets NATS-parity one-hop delivery *and* a stable
-per-shard fan-out point.
+**Honest departure — VM keeps the hot path on LOCAL DISK.** In open-source VM
+*and* VictoriaLogs, object storage is **backup-only** (`vmbackup`); a native
+object-storage tier for live parts is an **unbuilt roadmap item** even for
+VictoriaLogs ([VictoriaLogs#48](https://github.com/VictoriaMetrics/VictoriaLogs/issues/48)),
+and VM's own durability is local disk × cluster replication + backup. So EHDB
+L0 = **VM's engine + a live object-store durability tier VM does not itself
+ship**. That is the plan and it resolves our HA debate — but it is **net-new
+engineering beyond VM**, the highest-risk L0 piece, not a copy of a proven
+model.
 
-### Component split
+**Hot-local / durable-async composite (the low-latency key):**
 
-| Component | State | Owns |
+```
+append → in-memory buffer (served immediately)
+       → sealed immutable part on LOCAL disk (hot tier, fsync)
+       → async uploader → REPLICATED OBJECT STORE (durable/replicated tier)
+read  → merge { buffer, local parts, object-store parts }
+```
+
+The hot path never blocks on object-store latency (writes/recent reads hit
+RAM + local parts, single-digit ms); the upload is background. **Durability-
+window knob:** VM buys speed by not fsyncing per append (loses the last few
+seconds on hard crash) — acceptable for metrics, **not** for a source-of-truth
+event log. EHDB's #254 already **fsyncs per append**; keep that (posture A) for
+L1's log, allow VM-style buffered flush (B) for derived/metrics tiers.
+
+**Generalize by data type — don't force blobs into the metrics layout:**
+append/event data → VictoriaLogs columnar+bloom; KV → small parts + index;
+metrics → VM TSID+Gorilla+zstd; **blobs → content-addressed object mapping**
+(bytes whole in the object store, L0 holds metadata+pointer only — Phase-8's
+object tier already is this).
+
+---
+
+## Reuse — what EHDB already has vs the real gap
+
+| L0 principle | EHDB today | Gap |
 |---|---|---|
-| **Per-shard writer** (system pool) | **Stateful** | Durable log shard (#254) + PVC + delivery (change-feed via #130 append-notify, group assignment, ack/redelivery, push); (end-state) the drive |
-| **noetl-server** | **Stateless** (#115) | Kick-off + publish-to-writer; **not** in the delivery path; no durable state |
-| **worker** | Stateless compute | A direct push subscription to its shard's writer + claim/ack |
+| Immutable parts | **Strong** — #254 immutable `seg-*.eslog` (8 MiB rollover), archivable/replicable | reshape segment→part, partition by day/shard |
+| Buffered flush→parts | **Opposite** — #254 fsyncs per append | add the in-memory buffer→flush hot tier (posture knob) |
+| Background merge (small→big) | **Weak** — has rollover + GC/retention, no merge | the merge engine (net-new) |
+| Inverted index, index-first | **Weak** — offset index (seq→loc), not value→id | **the biggest gap** — IndexDB + pruning + blooms |
+| Columnar per-field + blooms | **Partial** — Arrow columnar for result/state tiers; event log is row-framed | per-field columnar for the event tier |
+| Object-store durability tier | **Partial (seam exists!)** — `durable_eventlog_shared.rs` ships segments to a shared store + cold-load; `ehdb-storage` S3/GCS adapters | the async uploader + read-merge + object-store-as-live-tier (§ high risk) |
+| Blob content-addressed map | **Strong** — Phase-8 `ObjectBlobDriver` | wire as L0 blob shape |
+| KV / projection | **Strong** — Phase-8 `KvStateDriver`, Phase-7 projection (primary merged) | latency tier / L3 wiring |
+| Replication | **External (the plan)** — from the object store, not EHDB consensus | inherit from object store |
 
-### Preserved invariants
-
-- **#115 stateless server** — publishes to the writer (like it publishes to
-  NATS today), out of the delivery path, no durable state. Preserved (cleaner
-  than (b)).
-- **#166 per-shard ordering** — one writer per shard is sole appender **and**
-  sole deliverer; append order = delivery order.
-
-### The honest downsides
-
-1. **The writer terminates worker subscriptions** — long-lived connections on
-   the **memory-pressured** system pod (ai-meta#163 OOM'd it 768Mi→2Gi under the
-   WAL index alone). Concentrates log + drive + connections + push loop. Sizing
-   risk, not fatal.
-2. **Per-shard HA** — see the HA posture below (**locked: shards-only now, RF
-   deferred**). A writer becomes a StatefulSet+PVC single owner; failover is
-   loss-free with a bounded seconds-stall; multi-writer replication is a named,
-   non-blocking later phase.
-3. **Worker↔writer discovery is net-new** — today no worker addresses a specific
-   pod; (c) needs `shard_for(execution_id)` → the writer's StatefulSet DNS +
-   reconnect. No analogue in the codebase.
-4. **Connection fan-out grows with shard count** — a step worker serves many
-   shards, so it connects to many writers (up to S); NATS used one connection,
-   subject-filtered. **This is the genuine new cost NATS avoided**; negligible
-   at 2 shards, real at 16.
-5. **EHDB moves from library toward service** — but distributed per-shard, not a
-   monolith, and on the writer's existing `:9090` server.
-
-**Verdict: (c) is sound and not fatally flawed — adopt it.** One-hop delivery +
-stable per-shard fan-out + stateless server + smaller blast radius, at the cost
-of net-new StatefulSet/discovery/worker-channel infra, connection fan-out, and
-concentration on the OOM-prone system pod.
-
-### HA posture — shards-only now, replication-ready, RF deferred (locked 2026-07-15)
-
-Ship (c) **shards-only** (one writer per shard, no per-shard replicas); defer
-per-shard **replication factor (RF)** to a named, post-cutover, non-blocking
-phase (**T-RF**). The takeover **completes at shards-only parity** (NATS deleted
-at T5); RF is hardening beyond parity.
-
-- **Parity verified:** prod NATS is `replicas: 1` (`nats.yaml:56`), single-node
-  JetStream, streams R1 (a `nats-supercluster/` variant exists but is not the
-  deployed baseline). Prod NATS delivery has **no HA today**, so
-  single-writer-per-shard is **parity, not regression**.
-- **Replication-ready seam (additive-only later):** the #254 log is already
-  replication-shaped — `durable_eventlog_affinity.rs` models single-writer +
-  `open_read_only` followers, `durable_eventlog_shared.rs` ships segments to a
-  shared store for follower cold-load, and the global-sequence + consumer-ack
-  cursors are durable/external (derivable by a promoted follower). T0–T4 must
-  build on these `durable_segment` + shared-tier primitives, and keep the
-  delivery in-flight/ack state derivable from (durable cursor + DB claim gate),
-  so **T-RF adds hot-follow + leader election (+ optional delivery-state
-  replication) and rewrites nothing** in the log/cursor/shipping layer.
-- **Failover (accepted downtime until RF):** pod dies → StatefulSet reschedules
-  same identity/DNS → PVC reattaches (log intact, loss-free) → O(1) open via the
-  ai-meta#267 checkpoint sidecar + bounded tail replay → workers re-dial the
-  unchanged shard DNS. **Stall ≈ seconds**, dominated by k8s reschedule (not
-  replay), scoped to **1/N of traffic** — same class as a NATS pod restart
-  today, smaller blast radius.
-- **Worker reconnect on failover:** the shard writer's StatefulSet DNS is
-  unchanged across a pod replacement (and across RF promotion), so worker
-  discovery/reconnect is just re-dial-same-name with backoff.
+**Real net-new for L0:** (1) the **inverted index + index-first pruning**
+(biggest gap), (2) the **small→big merge engine**, (3) the **object store as a
+live async-durability tier** (beyond-VM) + columnar-per-field for events. The
+immutable-part, blob, KV, projection, and shared-store-shipping pieces are
+substantially present (#254 + Phase-7/8). A focused build, not from scratch.
 
 ---
 
-## Two tracks
+## Re-sequenced roadmap + cost
 
-### Track S — storage cutover (in flight; Phases 6–10)
+**L0 (BUILD FIRST) — ~2–4 quarters** (a production storage engine):
+L0.0 part model (reuse #254) · **L0.1 async object-store durability tier + read-merge + cold-load (first slice, highest-risk)** · L0.2 inverted index · L0.3 merge engine · L0.4 columnar-per-field + blob shape · L0.5 retention-as-drop-partition.
 
-Per-tier `shadow → primary`. **S1 additionally needs the system pool converted
-to a StatefulSet + PVC** (the durable log must survive restarts) — shared
-prerequisite with Track T. See [Roadmap](Roadmap).
+**L1 (streaming / NATS takeover) — ~1.5 quarters, gated behind L0.** The (c)
+one-hop delivery design **minus its HA section** (now L0's job): per-shard
+ordering lease + change-feed + one-hop delivery + consumer-group/ack + KEDA
+`prometheus` lag, over fungible writers. **Cheaper than before** — the
+PVC/Raft work moved to L0. L1 cutover (delete NATS) only on a mature L0.
 
-### Track T — transport (topology (c); NEW, unbuilt)
+**L2 (KV) — ~1 quarter, gated.** Coherence + leases + cursors on L0. Reuse
+Phase-8 `KvStateDriver`.
 
-| Phase | What it does |
-|---|---|
-| **T0** | Direct writer→worker delivery **SHADOW** with a **latency-vs-NATS comparison** as a first-class output; NATS authoritative; one shard; reversible. |
-| **T1** | Writer delivery stack: consumer groups + ack_wait redelivery + NAK steering + worker↔writer discovery/reconnect + the connection-fan-out policy. |
-| **T2** | Writer per-shard pending gauge + KEDA `prometheus` shadow (parity vs `nats-jetstream`). |
-| **T3** | Gateway/SPA feed cutover off `noetl.events.>`. |
-| **T4** | Command-bus cutover (workers take from writers; server publishes to writers; KEDA on `prometheus`); dual-run bake. |
-| **T5 — POINT OF NO RETURN** | Delete the NATS StatefulSet + PVC. **Takeover completes here, at shards-only parity.** |
-| **T-RF** (deferred HA, post-cutover, non-blocking) | Per-shard **replication factor**: hot followers + leader election (+ optional replicated delivery in-flight state). Additive on the §2.6 seam; **cost: quarters** (consensus build — the reason it's deferred, not folded into the cutover). |
-| **T-drive** (optional end-state) | Move the drive fully into the writer to collapse the 6→2 inter-step cycle. Latency follow-on; not required to remove NATS. |
+**L3 (append-log SQL) — ~2–3 quarters, gated.** LogsQL/ClickHouse-shaped reads
+over columnar parts + inverted index; home of the #178 query interface.
 
-Everything through T4 reversible with NATS resident.
+Multi-year program; L0-first because every layer above is undurable until L0
+exists.
 
 ---
 
-## Cost
+## First build slice — L0.1 (spec; NOT built) — replaces the old T0
 
-- **Track S:** mostly built; + the StatefulSet/PVC conversion (shared with T).
-- **Track T: ~2 quarters** — **more than the superseded (b)** (~1.5q), because
-  (c) adds net-new infra: per-shard StatefulSet + PVC + stable identity, the
-  worker↔writer discovery/connection layer (no analogue today), and the
-  connection-fan-out policy, on top of the delivery stack (now in the writer).
-  It **buys** the one-hop latency (b) couldn't and the drive-collapse potential.
-- **T-HA / T-drive:** separate follow-ons.
+**Async part-uploader + read-merge over local + replicated object store,
+SHADOW, on #254 segments.**
+
+**Proves:** a writer appends to a **local immutable part (fsync, hot,
+single-digit ms)**, **asynchronously uploads sealed parts to a replicated
+object store**, and **serves reads by merging local + object-store parts** —
+so (a) the hot path never blocks on object-store latency, and (b) a **fresh
+node with no local data cold-loads the parts from the object store and
+reproduces the exact log** (the fungible-writer property that retires T-RF).
+All shadow; the authoritative path is untouched.
+
+**Exit criteria (kind):** **hot-path isolation** (append p99 with upload on ≈
+off — async upload doesn't regress append latency); **durability** (every
+sealed part lands in the object store, bounded upload lag); **cold-load
+correctness** (a fresh empty-local store cold-loads from the object store and
+reproduces the exact records + global sequence); **reversibility** (flag off ⇒
+byte-identical); **boundary** (data-plane only, secret-free); **no prod/GKE**.
+
+**Why this slice first:** it proves the novel, beyond-VM claim (object store as
+a live durability tier at no hot-path latency cost) on which the HA resolution
+and the whole layered bet depend. Prove the risky thing first.
 
 ---
 
 ## Decisions
 
-**Locked:** transport (server-controlled EHDB-backed push); topology (c)
-per-shard-writer-as-broker; **HA posture — shards-only now, RF deferred** (see
-above).
+**Locked (2026-07-15):** layered platform, L0-first; L0 modeled on VM/VictoriaLogs
+principles (with the object-store departure); HA via **L0 object-store
+replication + L1 ordering lease** — per-shard-Raft (T-RF) **retired**.
 
 **Open (need the user):**
 
-1. **KEDA-before-command-cutover — HARD ORDERING RULE** — the `prometheus` scaler
-   (T2) must validate before the command-bus cutover (T4).
-2. **Delivery-latency go/no-go budget — needs a number** — the drive-hop p99; T0
-   measures the real writer→worker hop vs NATS as a go/no-go.
-3. **Connection-fan-out policy** — before T1: step workers connect to all S
-   writers, or shard-partition the step pool, or a subset policy?
-
----
-
-## First buildable slice — T0 (spec; NOT built)
-
-**Proves:** a worker can subscribe **directly** to one shard's writer and
-receive a command over a **single hop** at acceptable latency, per-shard
-ordering preserved, cursor-resume on reconnect against the #254 durable cursor —
-while **NATS stays fully authoritative** (shadow, reversible, kind-only) — and
-yields a **head-to-head latency-vs-NATS number** as a first-class output.
-
-**Scope:** stand up one system-pool writer as a StatefulSet pod (PVC-backed #254
-log) exposing a bounded push subscription on its `:9090` server, fed by the
-in-process append-notify (#130); a worker resolves that writer's stable DNS and
-opens a shadow direct subscription alongside its live NATS pull, recording the
-direct-push delivery **for comparison only** (does not claim off it).
-
-**Exit criteria (kind, NATS authoritative):** **parity** (0 missed/0 spurious vs
-NATS); **ordering** (per-shard append order, 0 inversions); **latency** (direct
-writer→worker p99 **compared head-to-head against NATS→worker p99 on the same
-drives** — the go/no-go number); **reconnect/cursor-resume** (resume from the
-#254 durable cursor, no missed/no duplicated); **reversibility** (flag off ⇒
-byte-identical); **boundary** (server not in the shadow delivery path; writer
-serves from its co-located log); **no prod/GKE**.
-
-T0 is a `noetl/worker` change (writer push server-stream + worker direct
-subscription client) + an `ops` change (system pool → StatefulSet + PVC +
-headless Service). Per-round sub-issues open under the umbrella at build.
+1. **L0 durability-window posture** — fsync-per-append (A) for the event log
+   vs buffered flush (B) for derived/metrics tiers (recommend A for the log).
+2. **The replicated object store backend** — GCS multi-region? S3 + erasure?
+   in-cluster MinIO/Ceph? — now the platform's durability foundation.
+3. **L1 latency budget** — the drive-hop p99 gating the L1 cutover (still a
+   number).
+4. **Sequencing confirmation** — L0 is a ~2–4 quarter build before L1 (NATS
+   removal) can begin; NATS stays fully in place throughout L0.
 
 ---
 
 ## Related
 
-- Program umbrella: [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
-- Storage program: [ehdb#241](https://github.com/noetl/ehdb/issues/241),
-  [ehdb#254](https://github.com/noetl/ehdb/issues/254) (durable log — the
-  writer's store + append-notify hook; needs a PVC),
+- Master RFC `docs/rfc/ehdb-layered-platform.md`; L1 detail
+  `docs/rfc/ehdb-nats-takeover-plan.md`.
+- Program umbrella [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
+- EHDB tiers L0 reuses: [Event-Log Core Engine](Design-Event-Log-Core-Engine),
+  [Durable Event-Log Backend](Design-Durable-EventLog-Backend),
+  [KV/Object/Vector (Phase 8)](Design-KV-Object-Vector-Engines-Phase-8),
+  [Projection Read-Model](Design-Projection-Read-Model-Engine),
+  [Performance & Load Testing](Design-Performance-and-Load-Testing).
+- [ehdb#241](https://github.com/noetl/ehdb/issues/241),
+  [ehdb#254](https://github.com/noetl/ehdb/issues/254),
   [ehdb#234](https://github.com/noetl/ehdb/issues/234).
-- [RFC: EHDB Completion Program — Coupling + Storage Substrate](RFC-Server-EHDB-Coupling-and-Storage-Substrate).
-- [Roadmap](Roadmap) — Track S is Phases 6–10.
-- [RFC: External EHDB Driver](RFC-External-EHDB-Driver) — outward-facing read
-  driver (distinct concern).
