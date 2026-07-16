@@ -407,10 +407,14 @@ system reaches its self-hosting milestone.
 - [Program: EHDB Takeover of NATS](Program-EHDB-NATS-Takeover) (**decision +
   plan recorded 2026-07-15; nothing built yet**): remove NATS from the NoETL
   platform. Locked approach — **noetl-server-owned push reusing the gateway
-  SSE hub over EHDB's durable log + change-feed**; a standalone `ehdb-server`
-  broker is rejected. Track S (storage cutover, in flight) + Track T
-  (transport, server-owned-push, T0→T5, unbuilt). Three open sub-decisions
-  (HA timing, KEDA-before-cutover ordering rule, p99 latency budget). Umbrella
+  SSE hub over EHDB's durable log + change-feed**; standalone `ehdb-server`
+  broker rejected. Locked topology **(b) co-locate, not merge**: the durable
+  log + change-feed stay in the **per-shard writer (#166)**; the
+  **noetl-server stays stateless (#115)** and owns delivery only (tails the
+  change-feed, pushes over SSE) — option (a) server-embeds-EHDB rejected.
+  Track S (storage cutover, in flight) + Track T (transport, T0→T5, unbuilt).
+  Three open sub-decisions (HA timing, KEDA-before-cutover ordering rule, p99
+  latency budget). Umbrella
   [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
 
 ## Repository Links
