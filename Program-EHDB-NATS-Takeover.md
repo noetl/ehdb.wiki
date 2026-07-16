@@ -77,11 +77,10 @@ per-shard fan-out point.
    the **memory-pressured** system pod (ai-meta#163 OOM'd it 768Mi→2Gi under the
    WAL index alone). Concentrates log + drive + connections + push loop. Sizing
    risk, not fatal.
-2. **Per-shard HA is unbuilt (and there is none today).** A writer must become a
-   **StatefulSet + PVC + stable DNS**; failover = reschedule + reattach PVC +
-   cold-load — parity with a NATS restart, but **smaller blast radius (one
-   shard, not all)**. True multi-writer HA collides with single-writer ordering
-   → needs consensus (deferred).
+2. **Per-shard HA** — see the HA posture below (**locked: shards-only now, RF
+   deferred**). A writer becomes a StatefulSet+PVC single owner; failover is
+   loss-free with a bounded seconds-stall; multi-writer replication is a named,
+   non-blocking later phase.
 3. **Worker↔writer discovery is net-new** — today no worker addresses a specific
    pod; (c) needs `shard_for(execution_id)` → the writer's StatefulSet DNS +
    reconnect. No analogue in the codebase.
@@ -96,6 +95,36 @@ per-shard fan-out point.
 stable per-shard fan-out + stateless server + smaller blast radius, at the cost
 of net-new StatefulSet/discovery/worker-channel infra, connection fan-out, and
 concentration on the OOM-prone system pod.
+
+### HA posture — shards-only now, replication-ready, RF deferred (locked 2026-07-15)
+
+Ship (c) **shards-only** (one writer per shard, no per-shard replicas); defer
+per-shard **replication factor (RF)** to a named, post-cutover, non-blocking
+phase (**T-RF**). The takeover **completes at shards-only parity** (NATS deleted
+at T5); RF is hardening beyond parity.
+
+- **Parity verified:** prod NATS is `replicas: 1` (`nats.yaml:56`), single-node
+  JetStream, streams R1 (a `nats-supercluster/` variant exists but is not the
+  deployed baseline). Prod NATS delivery has **no HA today**, so
+  single-writer-per-shard is **parity, not regression**.
+- **Replication-ready seam (additive-only later):** the #254 log is already
+  replication-shaped — `durable_eventlog_affinity.rs` models single-writer +
+  `open_read_only` followers, `durable_eventlog_shared.rs` ships segments to a
+  shared store for follower cold-load, and the global-sequence + consumer-ack
+  cursors are durable/external (derivable by a promoted follower). T0–T4 must
+  build on these `durable_segment` + shared-tier primitives, and keep the
+  delivery in-flight/ack state derivable from (durable cursor + DB claim gate),
+  so **T-RF adds hot-follow + leader election (+ optional delivery-state
+  replication) and rewrites nothing** in the log/cursor/shipping layer.
+- **Failover (accepted downtime until RF):** pod dies → StatefulSet reschedules
+  same identity/DNS → PVC reattaches (log intact, loss-free) → O(1) open via the
+  ai-meta#267 checkpoint sidecar + bounded tail replay → workers re-dial the
+  unchanged shard DNS. **Stall ≈ seconds**, dominated by k8s reschedule (not
+  replay), scoped to **1/N of traffic** — same class as a NATS pod restart
+  today, smaller blast radius.
+- **Worker reconnect on failover:** the shard writer's StatefulSet DNS is
+  unchanged across a pod replacement (and across RF promotion), so worker
+  discovery/reconnect is just re-dial-same-name with backoff.
 
 ---
 
@@ -116,7 +145,8 @@ prerequisite with Track T. See [Roadmap](Roadmap).
 | **T2** | Writer per-shard pending gauge + KEDA `prometheus` shadow (parity vs `nats-jetstream`). |
 | **T3** | Gateway/SPA feed cutover off `noetl.events.>`. |
 | **T4** | Command-bus cutover (workers take from writers; server publishes to writers; KEDA on `prometheus`); dual-run bake. |
-| **T5 — POINT OF NO RETURN** | Delete the NATS StatefulSet + PVC. |
+| **T5 — POINT OF NO RETURN** | Delete the NATS StatefulSet + PVC. **Takeover completes here, at shards-only parity.** |
+| **T-RF** (deferred HA, post-cutover, non-blocking) | Per-shard **replication factor**: hot followers + leader election (+ optional replicated delivery in-flight state). Additive on the §2.6 seam; **cost: quarters** (consensus build — the reason it's deferred, not folded into the cutover). |
 | **T-drive** (optional end-state) | Move the drive fully into the writer to collapse the 6→2 inter-step cycle. Latency follow-on; not required to remove NATS. |
 
 Everything through T4 reversible with NATS resident.
@@ -135,16 +165,19 @@ Everything through T4 reversible with NATS resident.
 
 ---
 
-## Open sub-decisions (need the user)
+## Decisions
 
-1. **HA timing** — accept per-shard restart-recovery at cutover (StatefulSet+PVC,
-   parity with today's single NATS, smaller blast radius) + fund multi-writer HA
-   as a fast-follow, or gate cutover on it?
-2. **KEDA-before-command-cutover — HARD ORDERING RULE** — the `prometheus` scaler
+**Locked:** transport (server-controlled EHDB-backed push); topology (c)
+per-shard-writer-as-broker; **HA posture — shards-only now, RF deferred** (see
+above).
+
+**Open (need the user):**
+
+1. **KEDA-before-command-cutover — HARD ORDERING RULE** — the `prometheus` scaler
    (T2) must validate before the command-bus cutover (T4).
-3. **Delivery-latency go/no-go budget — needs a number** — the drive-hop p99; T0
+2. **Delivery-latency go/no-go budget — needs a number** — the drive-hop p99; T0
    measures the real writer→worker hop vs NATS as a go/no-go.
-4. **Connection-fan-out policy (NEW)** — before T1: step workers connect to all S
+3. **Connection-fan-out policy** — before T1: step workers connect to all S
    writers, or shard-partition the step pool, or a subset policy?
 
 ---

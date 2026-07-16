@@ -415,10 +415,14 @@ system reaches its self-hosting milestone.
   split superseded-on-latency (two hops). Honest premise correction: #166
   per-shard writers are **dormant** (system pool = single-replica Deployment,
   no StatefulSet/PVC/identity) and the drive hands back to the server today, so
-  (c) is a **build, not a relocation** (~2 quarters, more than (b)). Track S
-  (storage cutover, in flight) + Track T (T0→T5, unbuilt). Four open
-  sub-decisions (HA timing, KEDA-before-cutover ordering rule, p99 latency
-  budget, connection-fan-out policy). Umbrella
+  (c) is a **build, not a relocation** (~2 quarters, more than (b)). **HA:
+  shards-only now** (parity with prod's verified 1-replica NATS), loss-free
+  bounded-stall failover via StatefulSet+PVC, **per-shard replication deferred**
+  to a named non-blocking phase (T-RF) — the #254 log is already
+  replication-shaped so RF is additive. Track S (storage cutover, in flight) +
+  Track T (T0→T5 + deferred T-RF, unbuilt). Three open sub-decisions
+  (KEDA-before-cutover ordering rule, p99 latency budget, connection-fan-out
+  policy). Umbrella
   [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
 
 ## Repository Links
