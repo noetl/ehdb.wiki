@@ -405,11 +405,18 @@ system reaches its self-hosting milestone.
   committed/materialized-only reads. Five forks flagged for decision
   (wire / surface / placement / auth / read-only-MVP).
 - [Program: EHDB Layered Platform (NATS takeover is L1)](Program-EHDB-NATS-Takeover)
-  (**decision + plan recorded 2026-07-15; nothing built yet**): EHDB becomes a
+  (**decision + plan recorded 2026-07-15; nothing built yet**). **PROGRAM
+  INVARIANT: EHDB is noetl-internal-only — a fixed set of predefined datasets
+  (event log, commands, projections, KV, object/blob, vector, catalog, runtime,
+  system-WASM, provider-facts), NOT a general-purpose DB** (no arbitrary
+  schemas/DDL, no query planner, no hosted-DB surface; business data never in
+  EHDB; #178/#184 is a read-only export). EHDB becomes a
   **layered platform, built L0-first** — **L0** replicated object store
-  (durability/replication foundation, modeled on VictoriaMetrics/VictoriaLogs:
-  buffered flush → immutable parts → background merge → inverted-index-first →
-  columnar) → **L1** streaming (the NATS takeover / (c) one-hop delivery) →
+  (durability/replication foundation, = **VictoriaMetrics/VictoriaLogs
+  write engine** (buffered flush → immutable parts → background merge → columnar)
+  **+ a ClickHouse-style meta-catalog** (manifest + sparse index → object-store
+  pointer; fixed-schema, no planner) → **L1** streaming (the NATS takeover /
+  (c) one-hop delivery) →
   **L2** KV → **L3** append-log SQL. **L0 resolves the HA debate**: durability +
   replication come from the object store, so writers are **fungible** (cold-load
   sealed parts from L0) and the prior per-shard-Raft "T-RF" plan is **retired**
@@ -418,7 +425,8 @@ system reaches its self-hosting milestone.
   live-durability-tier is **net-new beyond VM** — the highest-risk piece and the
   first build slice (L0.1). Big reuse from #254 segments (≈ immutable parts) +
   Phase-8 object/KV + Phase-7 projection; real gaps = inverted index + merge
-  engine + object-store tier. Cost: L0 ~2–4q (gate), L1 ~1.5q, L2 ~1q, L3 ~2–3q.
+  engine + object-store tier. Cost: L0 ~2–4q (gate), L1 ~1.5q, L2 ~1q, L3 ~1q (SQL-engine ambition **cut** by
+  the invariant — fixed reads + read-only export only).
   Umbrella [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
 
 ## Repository Links

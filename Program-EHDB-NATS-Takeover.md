@@ -14,6 +14,29 @@ is superseded by L0).
 
 ---
 
+## ⛔ PROGRAM INVARIANT — EHDB is NOT a general-purpose database
+
+**EHDB is a noetl-centric internal store. It exists solely to hold the internal
+information noetl requires to operate, over a FIXED set of predefined
+datasets** (below). It is not a hosted/user-facing DB. Binding on every layer:
+optimize for noetl's known access patterns; **no arbitrary schemas, no SQL DDL,
+no cost-based query planner, no secondary indexing on arbitrary columns, no
+multi-tenant hosted-DB surface**; **business/domain data is never in EHDB**.
+This invariant **shrinks each layer's design** — it is the guardrail against
+scope creep. The external Flight-SQL surface (#178/#184) is a **read-only
+export** of noetl's own data, not a general DB.
+
+**The fixed dataset set (the whole scope):** D1 event log (`noetl.event`) ·
+D2 command queue (`noetl.command`/`outbox`) · D3 execution/projection
+read-models · D4 KV/coherence (chain heads, exec descriptors, circuit, leases,
+cursors) · D5 object/blob (state shards, result tier, Arrow-IPC) · D6
+vector/RAG · D7 catalog (`noetl.catalog`) · D8 runtime registration
+(`noetl.runtime`) · D9 system-WASM store · D10 provider facts (#189). Each has
+a **fixed schema, fixed sort key, and fixed access patterns**. Secret values
+(`noetl.credential`/`keychain`) and all business data stay out of EHDB.
+
+---
+
 ## The reframe
 
 "Remove NATS" kept hitting the same wall — durability, replication, HA — and
@@ -82,6 +105,29 @@ metrics → VM TSID+Gorilla+zstd; **blobs → content-addressed object mapping**
 (bytes whole in the object store, L0 holds metadata+pointer only — Phase-8's
 object tier already is this).
 
+**ClickHouse-style meta-catalog (table format over object storage).** VM writes
+the parts but doesn't give a good pointer catalog over object storage. Because
+datasets are predefined, L0 adds a **ClickHouse-MergeTree-style** catalog (like
+Iceberg/Delta manifests, but fixed-schema): per dataset, (1) a **manifest** —
+one row per immutable part `{ part_id, partition, min_key, max_key,
+record_count, byte_size, object_store_uri }` (the pointer catalog VM lacks,
+versioned), and (2) a **sparse primary index** per part (one entry per granule
+over the fixed sort key → mark/byte-offset) + per-part min/max. **Lookup** (e.g.
+D1 "events for execution E after seq S"): manifest-prune parts by partition +
+min/max (zero I/O on non-matching parts) → binary-search the sparse index to the
+granule → **ranged GET** only that block from the part's `object_store_uri` →
+decode. A fixed compiled path per dataset — **no scan, no planner**. VM's
+seal/merge writes the sparse index + appends a manifest version; the async
+uploader records the object-store URI. This is what makes "recent = local part,
+older = object store" transparent (same catalog, different URI).
+
+**The noetl-only invariant CUTS scope** vs a general DB: no query planner (fixed
+per-dataset resolution paths), no DDL (10 compiled-in schemas), **no general
+inverted index** (only a few fixed per-dataset indexes on known dims — this
+collapses the "biggest gap" below), no full-text over arbitrary fields, no SQL
+engine (L3 = fixed reads + read-only export), no multi-tenant hosted-DB. It
+shrinks every layer.
+
 ---
 
 ## Reuse — what EHDB already has vs the real gap
@@ -91,7 +137,7 @@ object tier already is this).
 | Immutable parts | **Strong** — #254 immutable `seg-*.eslog` (8 MiB rollover), archivable/replicable | reshape segment→part, partition by day/shard |
 | Buffered flush→parts | **Opposite** — #254 fsyncs per append | add the in-memory buffer→flush hot tier (posture knob) |
 | Background merge (small→big) | **Weak** — has rollover + GC/retention, no merge | the merge engine (net-new) |
-| Inverted index, index-first | **Weak** — offset index (seq→loc), not value→id | **the biggest gap** — IndexDB + pruning + blooms |
+| Meta-catalog + index-first | **Weak** — offset index (seq→loc), not the manifest/sparse-index catalog | §meta-catalog (manifest + sparse index → pointer) + a **few fixed per-dataset** indexes (NOT a general IndexDB — invariant shrinks it); largest gap but bounded |
 | Columnar per-field + blooms | **Partial** — Arrow columnar for result/state tiers; event log is row-framed | per-field columnar for the event tier |
 | Object-store durability tier | **Partial (seam exists!)** — `durable_eventlog_shared.rs` ships segments to a shared store + cold-load; `ehdb-storage` S3/GCS adapters | the async uploader + read-merge + object-store-as-live-tier (§ high risk) |
 | Blob content-addressed map | **Strong** — Phase-8 `ObjectBlobDriver` | wire as L0 blob shape |
@@ -109,7 +155,7 @@ substantially present (#254 + Phase-7/8). A focused build, not from scratch.
 ## Re-sequenced roadmap + cost
 
 **L0 (BUILD FIRST) — ~2–4 quarters** (a production storage engine):
-L0.0 part model (reuse #254) · **L0.1 async object-store durability tier + read-merge + cold-load (first slice, highest-risk)** · L0.2 inverted index · L0.3 merge engine · L0.4 columnar-per-field + blob shape · L0.5 retention-as-drop-partition.
+L0.0 part model (reuse #254) · **L0.1 async object-store durability tier + read-merge + cold-load (first slice, highest-risk)** · L0.2 meta-catalog + fixed per-dataset indexes (§ — NOT a general IndexDB) · L0.3 merge engine (fixed per-dataset policy) · L0.4 columnar-per-field + blob shape · L0.5 retention-as-drop-partition.
 
 **L1 (streaming / NATS takeover) — ~1.5 quarters, gated behind L0.** The (c)
 one-hop delivery design **minus its HA section** (now L0's job): per-shard
@@ -120,8 +166,11 @@ PVC/Raft work moved to L0. L1 cutover (delete NATS) only on a mature L0.
 **L2 (KV) — ~1 quarter, gated.** Coherence + leases + cursors on L0. Reuse
 Phase-8 `KvStateDriver`.
 
-**L3 (append-log SQL) — ~2–3 quarters, gated.** LogsQL/ClickHouse-shaped reads
-over columnar parts + inverted index; home of the #178 query interface.
+**L3 (fixed reads + read-only export) — ~1 quarter, gated. NOT a SQL engine**
+(invariant cut): the fixed control-plane read queries over the Phase-7
+projection read-models + the §meta-catalog, plus the #178/#184 read-only
+Flight-SQL export. No planner, no DDL (down from ~2–3q — the SQL-engine ambition
+is cut).
 
 Multi-year program; L0-first because every layer above is undurable until L0
 exists.
@@ -156,9 +205,12 @@ and the whole layered bet depend. Prove the risky thing first.
 
 ## Decisions
 
-**Locked (2026-07-15):** layered platform, L0-first; L0 modeled on VM/VictoriaLogs
-principles (with the object-store departure); HA via **L0 object-store
-replication + L1 ordering lease** — per-shard-Raft (T-RF) **retired**.
+**Locked (2026-07-15):** **PROGRAM INVARIANT — EHDB is noetl-internal-only,
+fixed predefined datasets, NOT a general DB** (shrinks every layer); layered
+platform, L0-first; L0 = **VM/VictoriaLogs write engine + ClickHouse-style
+meta-catalog**; HA via **L0 object-store replication + L1 ordering lease**
+(per-shard-Raft "T-RF" **retired**); **L3 is NOT a SQL engine** (fixed reads +
+read-only export).
 
 **Open (need the user):**
 
