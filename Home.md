@@ -404,6 +404,14 @@ system reaches its self-hosting milestone.
   the worker (loose coupling preserved), scoped read-only API tokens,
   committed/materialized-only reads. Five forks flagged for decision
   (wire / surface / placement / auth / read-only-MVP).
+- [Program: EHDB Takeover of NATS](Program-EHDB-NATS-Takeover) (**decision +
+  plan recorded 2026-07-15; nothing built yet**): remove NATS from the NoETL
+  platform. Locked approach — **noetl-server-owned push reusing the gateway
+  SSE hub over EHDB's durable log + change-feed**; a standalone `ehdb-server`
+  broker is rejected. Track S (storage cutover, in flight) + Track T
+  (transport, server-owned-push, T0→T5, unbuilt). Three open sub-decisions
+  (HA timing, KEDA-before-cutover ordering rule, p99 latency budget). Umbrella
+  [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
 
 ## Repository Links
 

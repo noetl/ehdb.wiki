@@ -8,6 +8,10 @@
 - [RFC: Completion Program](RFC-Server-EHDB-Coupling-and-Storage-Substrate)
 - [RFC: External EHDB Driver](RFC-External-EHDB-Driver)
 
+## Programs
+
+- [EHDB Takeover of NATS](Program-EHDB-NATS-Takeover)
+
 ## Kind validation
 
 - [Kind Full-Functionality Validation](Kind-Full-Functionality-Validation)
