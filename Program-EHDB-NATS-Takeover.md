@@ -1,10 +1,38 @@
 # Program: EHDB Layered Platform (L0→L3) — NATS Takeover is L1
 
-**Status: DECISION + PLAN recorded (2026-07-15). Nothing built yet.** This
+**Status: L0.1–L0.5 BUILT + MERGED (2026-07-17); L1/L2/L3 not started.** This
 page tracks EHDB's evolution into a layered platform. The **NATS takeover is
-now L1** of that platform, not the whole program — it sits on an L0 replicated
-object store that provides durability/replication. Nothing has been built; no
-prod/kind change made.
+now L1** of that platform, not the whole program — it sits on an **L0
+noetl-native replicated object store** that provides durability/replication.
+
+### L0 build status (dataset D1, the event log)
+
+New self-contained crate `crates/ehdb-l0` — **noetl-native object store**: the
+immutable parts, ClickHouse-style manifest, sparse index, and replication are
+implemented in-crate (extending the #254 durable-segment store), over a
+**pluggable `DurableSubstrate` byte-sink** (local filesystem now — noetl's own
+store on disk / a PVC / a block device). It is **not** MinIO or an external S3
+server; noetl never delegates the manifest/index/replication to a third-party
+product. All additive + shadow, kind/local, no NATS, no prod.
+
+| Slice | What | Status |
+| :-- | :-- | :-- |
+| **L0.1** | part model + meta-catalog + hot-local/durable-async tiering + cold-load | **MERGED to `main`** ([noetl/ehdb#273](https://github.com/noetl/ehdb/pull/273), `05f4d5c`) |
+| **L0.2** | fixed per-dataset inverted index (execution-id blooms) + index-first pruning | **merged** ([#274](https://github.com/noetl/ehdb/pull/274)); re-landing on `main` via [#278](https://github.com/noetl/ehdb/pull/278) |
+| **L0.3** | background small→big merge/compaction | **merged** ([#275](https://github.com/noetl/ehdb/pull/275)); via [#278](https://github.com/noetl/ehdb/pull/278) |
+| **L0.5** | retention (drop-partition) + orphan reclaim/GC | **merged** ([#276](https://github.com/noetl/ehdb/pull/276)); via [#278](https://github.com/noetl/ehdb/pull/278) |
+| **L0.4** | columnar-per-field codec (payload isolated) | **merged** ([#277](https://github.com/noetl/ehdb/pull/277)); via [#278](https://github.com/noetl/ehdb/pull/278) |
+
+> **Stacked-merge note:** #273–#277 were a stack; each merged into its stacked
+> base branch, so only **L0.1 reached `main`**. [#278](https://github.com/noetl/ehdb/pull/278)
+> re-lands L0.2–L0.5 directly on `main` (zero-conflict replay, CI-green on
+> rustc/clippy 1.97.1, 48 tests). All content is identical to the reviewed #274–#277.
+
+**Replication** is noetl-native N-way copy of immutable parts (the seam is
+`PartMeta.replicas: Vec<String>`; immutable ⇒ **no consensus / no Raft**, the
+HDFS/block-replication model). L0.1 writes a single replica; the actual N-way
+copy + read-fallback is the next slice. Then: generalize beyond D1 to the other
+predefined datasets (D2 command-queue, …).
 
 **Program umbrella:** [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
 **Master RFC:** `docs/rfc/ehdb-layered-platform.md` in
