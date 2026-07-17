@@ -1,6 +1,6 @@
 # Program: EHDB Layered Platform (L0→L3) — NATS Takeover is L1
 
-**Status: L0.1–L0.5 BUILT + MERGED (2026-07-17); L1/L2/L3 not started.** This
+**Status: L0.1–L0.6 MERGED to `main` (2026-07-17); L1/L2/L3 not started.** This
 page tracks EHDB's evolution into a layered platform. The **NATS takeover is
 now L1** of that platform, not the whole program — it sits on an **L0
 noetl-native replicated object store** that provides durability/replication.
@@ -17,22 +17,27 @@ product. All additive + shadow, kind/local, no NATS, no prod.
 
 | Slice | What | Status |
 | :-- | :-- | :-- |
-| **L0.1** | part model + meta-catalog + hot-local/durable-async tiering + cold-load | **MERGED to `main`** ([noetl/ehdb#273](https://github.com/noetl/ehdb/pull/273), `05f4d5c`) |
-| **L0.2** | fixed per-dataset inverted index (execution-id blooms) + index-first pruning | **merged** ([#274](https://github.com/noetl/ehdb/pull/274)); re-landing on `main` via [#278](https://github.com/noetl/ehdb/pull/278) |
-| **L0.3** | background small→big merge/compaction | **merged** ([#275](https://github.com/noetl/ehdb/pull/275)); via [#278](https://github.com/noetl/ehdb/pull/278) |
-| **L0.5** | retention (drop-partition) + orphan reclaim/GC | **merged** ([#276](https://github.com/noetl/ehdb/pull/276)); via [#278](https://github.com/noetl/ehdb/pull/278) |
-| **L0.4** | columnar-per-field codec (payload isolated) | **merged** ([#277](https://github.com/noetl/ehdb/pull/277)); via [#278](https://github.com/noetl/ehdb/pull/278) |
+| **L0.1** | immutable parts + meta-catalog (manifest + sparse index) + hot-local/durable-async tiering + cold-load | **MERGED** ([#273](https://github.com/noetl/ehdb/pull/273), `05f4d5c`) |
+| **L0.2** | fixed per-dataset inverted index (execution-id blooms) + index-first pruning | **MERGED** ([#278](https://github.com/noetl/ehdb/pull/278), `3c5e394`) |
+| **L0.3** | background small→big merge/compaction | **MERGED** ([#278](https://github.com/noetl/ehdb/pull/278)) |
+| **L0.5** | retention (drop-partition) + orphan reclaim/GC | **MERGED** ([#278](https://github.com/noetl/ehdb/pull/278)) |
+| **L0.4** | columnar-per-field codec (payload isolated) | **MERGED** ([#278](https://github.com/noetl/ehdb/pull/278)) |
+| **L0.6** | **N-way replication of immutable parts** (no consensus) | **MERGED** ([#279](https://github.com/noetl/ehdb/pull/279), `3eb2eff`) |
 
-> **Stacked-merge note:** #273–#277 were a stack; each merged into its stacked
-> base branch, so only **L0.1 reached `main`**. [#278](https://github.com/noetl/ehdb/pull/278)
-> re-lands L0.2–L0.5 directly on `main` (zero-conflict replay, CI-green on
-> rustc/clippy 1.97.1, 48 tests). All content is identical to the reviewed #274–#277.
+`main` = `3eb2eff`; 50 tests green (fmt + clippy `-D warnings` + test, rustc 1.97.1).
 
-**Replication** is noetl-native N-way copy of immutable parts (the seam is
-`PartMeta.replicas: Vec<String>`; immutable ⇒ **no consensus / no Raft**, the
-HDFS/block-replication model). L0.1 writes a single replica; the actual N-way
-copy + read-fallback is the next slice. Then: generalize beyond D1 to the other
-predefined datasets (D2 command-queue, …).
+**Replication** is noetl-native and **implemented** (L0.6): every immutable part
+and the durable manifest is written write-once to N `DurableSubstrate` replicas;
+`PartMeta.replicas: Vec<ReplicaLocation>` records every copy; reads fall back
+across replicas; orphan-reclaim vacuums all of them. Immutable parts never
+conflict ⇒ **no consensus / no Raft** (HDFS/block-replication). Proven: 24 events
+→ 3 parts each replicated 3-way, then `replica-0` deleted → a fresh node
+cold-loads from the survivors and reproduces the exact 24 records.
+
+**Next:** generalize the engine beyond D1 (it is hardcoded to D1's `EventRecord`)
+— a dataset-generic part/catalog/merge/replication engine, then D2 (command
+queue: sort key `command_id`; enqueue / claim-by-id / unclaimed-scan as a fold
+over immutable parts). One dataset per slice.
 
 **Program umbrella:** [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
 **Master RFC:** `docs/rfc/ehdb-layered-platform.md` in
