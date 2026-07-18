@@ -1,6 +1,6 @@
 # Program: EHDB Layered Platform (L0→L3) — NATS Takeover is L1
 
-**Status: L0.1–L0.6 MERGED to `main` (2026-07-17); L1/L2/L3 not started.** This
+**Status: L0.1–L0.7 MERGED to `main` (2026-07-17); D2–D10 + L1/L2/L3 ahead.** This
 page tracks EHDB's evolution into a layered platform. The **NATS takeover is
 now L1** of that platform, not the whole program — it sits on an **L0
 noetl-native replicated object store** that provides durability/replication.
@@ -23,8 +23,9 @@ product. All additive + shadow, kind/local, no NATS, no prod.
 | **L0.5** | retention (drop-partition) + orphan reclaim/GC | **MERGED** ([#278](https://github.com/noetl/ehdb/pull/278)) |
 | **L0.4** | columnar-per-field codec (payload isolated) | **MERGED** ([#278](https://github.com/noetl/ehdb/pull/278)) |
 | **L0.6** | **N-way replication of immutable parts** (no consensus) | **MERGED** ([#279](https://github.com/noetl/ehdb/pull/279), `3eb2eff`) |
+| **L0.7** | **dataset-generic engine** (`Dataset` trait + `L0Engine<D>`) — prerequisite for D2–D10 | **MERGED** ([#280](https://github.com/noetl/ehdb/pull/280), `bb05cf7`) |
 
-`main` = `3eb2eff`; 50 tests green (fmt + clippy `-D warnings` + test, rustc 1.97.1).
+`main` = `bb05cf7`; 52 tests green (fmt + clippy `-D warnings` + test, rustc 1.97.1).
 
 **Replication** is noetl-native and **implemented** (L0.6): every immutable part
 and the durable manifest is written write-once to N `DurableSubstrate` replicas;
@@ -34,10 +35,10 @@ conflict ⇒ **no consensus / no Raft** (HDFS/block-replication). Proven: 24 eve
 → 3 parts each replicated 3-way, then `replica-0` deleted → a fresh node
 cold-loads from the survivors and reproduces the exact 24 records.
 
-**Next:** generalize the engine beyond D1 (it is hardcoded to D1's `EventRecord`)
-— a dataset-generic part/catalog/merge/replication engine, then D2 (command
-queue: sort key `command_id`; enqueue / claim-by-id / unclaimed-scan as a fold
-over immutable parts). One dataset per slice.
+**Next:** D2 (command queue) — `impl Dataset` with sort key `command_id`;
+enqueue / claim-by-id / unclaimed-scan modeled as a fold over immutable parts
+(queue state is a projection; parts stay immutable). One dataset per slice on
+the generic `L0Engine<D>`.
 
 **Program umbrella:** [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
 **Master RFC:** `docs/rfc/ehdb-layered-platform.md` in
