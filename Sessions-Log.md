@@ -1,5 +1,32 @@
 # Sessions Log
 
+## 2026-07-18 (L0): ✅ L0 object-store foundation COMPLETE — predefined datasets D1–D10 all MERGED
+
+The EHDB **L0 replicated object store** is finished: the engine slices
+(L0.1–L0.7) plus **every predefined dataset D1–D10** are merged to `main`
+(`0af99fc`). D6–D10 landed this session, one PR each, each with the full CI
+gate green on rustc/clippy **1.97.1** and real proof — functional +
+**cold-load** + **N-way replica-kill fallback** (`read_fallbacks > 0`) — on
+the generic `L0Engine<D>`.
+
+- **D6 vector/RAG** ([#285](https://github.com/noetl/ehdb/pull/285), `eb8035e`) — upsert / top-k cosine / delete.
+- **D7 catalog** ([#286](https://github.com/noetl/ehdb/pull/286), `ddf2b22`) — register / get (latest+pinned) / snapshot / deregister (module `registry.rs`, avoids the internal meta-catalog name).
+- **D8 runtime registration** ([#287](https://github.com/noetl/ehdb/pull/287), `c7b3a82`) — register / heartbeat / deregister / list-live with a wall-clock-free heartbeat-watermark eviction.
+- **D9 system-WASM store** ([#288](https://github.com/noetl/ehdb/pull/288), `15f0077`) — publish / bind (rollback) / resolve / unpublish over a `(path,channel,env)` triple; content-addressed bytes + op-log (D5 shape).
+- **D10 provider-facts** ([#289](https://github.com/noetl/ehdb/pull/289), `0af99fc`) — set-desired / set-observed (carry-forward fold) / drift-scan / forget; the credential-free `provider_state` fold behind `noetl provider {plan,drift,orphans,adopt}` (#189).
+
+**The shape:** every mutable-state dataset is an append-only op-log over
+immutable parts; current state is a fold (last-op-wins per key, tombstones
+dropped). No in-place mutation; parts stay immutable; each dataset cold-loads
++ replica-fails-over for free. noetl-native throughout (no MinIO/S3 — noetl
+owns manifest/index/replication over the pluggable `DurableSubstrate`).
+kind/local only, no NATS, no prod; all `NOETL_EHDB_*` paths default off.
+
+ai-meta gitlink → ehdb `0af99fc` (`ai-meta@4da4fae`). Umbrella
+[noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194) stays **open**
+— **L1 (streaming / NATS takeover)**, L2, L3 are ahead, gated behind L0, and
+not starting without a go-ahead.
+
 ## 2026-07-12 (durable-backend): ✅ Alesha APPROVED "GO to prod durable-SHADOW" — sign-off recorded (no prod action)
 
 Recorded the durability sign-off decision. **Alesha approved GO to prod

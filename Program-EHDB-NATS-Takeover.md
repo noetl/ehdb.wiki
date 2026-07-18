@@ -1,11 +1,12 @@
 # Program: EHDB Layered Platform (L0→L3) — NATS Takeover is L1
 
-**Status: L0.1–L0.7 MERGED to `main` (2026-07-17); D2–D10 + L1/L2/L3 ahead.** This
-page tracks EHDB's evolution into a layered platform. The **NATS takeover is
-now L1** of that platform, not the whole program — it sits on an **L0
+**Status: L0 object-store foundation COMPLETE — L0.1–L0.7 engine + all
+predefined datasets D1–D10 MERGED to `main` (2026-07-18); L1/L2/L3 ahead.**
+This page tracks EHDB's evolution into a layered platform. The **NATS takeover
+is now L1** of that platform, not the whole program — it sits on an **L0
 noetl-native replicated object store** that provides durability/replication.
 
-### L0 build status (dataset D1, the event log)
+### L0 build status (engine slices L0.1–L0.7)
 
 New self-contained crate `crates/ehdb-l0` — **noetl-native object store**: the
 immutable parts, ClickHouse-style manifest, sparse index, and replication are
@@ -25,7 +26,9 @@ product. All additive + shadow, kind/local, no NATS, no prod.
 | **L0.6** | **N-way replication of immutable parts** (no consensus) | **MERGED** ([#279](https://github.com/noetl/ehdb/pull/279), `3eb2eff`) |
 | **L0.7** | **dataset-generic engine** (`Dataset` trait + `L0Engine<D>`) — prerequisite for D2–D10 | **MERGED** ([#280](https://github.com/noetl/ehdb/pull/280), `bb05cf7`) |
 
-`main` = `bb05cf7`; 52 tests green (fmt + clippy `-D warnings` + test, rustc 1.97.1).
+`main` = `0af99fc`. Every slice/dataset passed the full CI gate green on
+rustc/clippy **1.97.1** (`cargo fmt --all --check && cargo clippy --workspace
+--all-targets -- -D warnings && cargo test --workspace`).
 
 **Replication** is noetl-native and **implemented** (L0.6): every immutable part
 and the durable manifest is written write-once to N `DurableSubstrate` replicas;
@@ -35,10 +38,40 @@ conflict ⇒ **no consensus / no Raft** (HDFS/block-replication). Proven: 24 eve
 → 3 parts each replicated 3-way, then `replica-0` deleted → a fresh node
 cold-loads from the survivors and reproduces the exact 24 records.
 
-**Next:** D2 (command queue) — `impl Dataset` with sort key `command_id`;
-enqueue / claim-by-id / unclaimed-scan modeled as a fold over immutable parts
-(queue state is a projection; parts stay immutable). One dataset per slice on
-the generic `L0Engine<D>`.
+### Predefined datasets D1–D10 on the generic `L0Engine<D>` — all MERGED
+
+The fixed dataset roster (RFC §0.1). Each dataset is its own PR with the full
+CI gate green and real proof — functional + **cold-load** + **N-way
+replica-kill fallback** (`read_fallbacks > 0`).
+
+| Dataset | What | Access paths | PR / commit |
+| :-- | :-- | :-- | :-- |
+| **D1** | event log | append / read-by-index / replay | (L0.1–L0.7 base) |
+| **D2** | command queue | enqueue / claim-by-id / unclaimed-scan | [#281](https://github.com/noetl/ehdb/pull/281) |
+| **D3** | execution projection read-model | record-state / get-state / list | [#283](https://github.com/noetl/ehdb/pull/283) |
+| **D4** | KV / coherence | get/put-latest · CAS · prefix-scan · delete | [#283](https://github.com/noetl/ehdb/pull/283) `2362253` |
+| **D5** | object / blob | put (content-addressed dedup) / get / prefix-list / delete | [#284](https://github.com/noetl/ehdb/pull/284) `6b40b90` |
+| **D6** | vector / RAG | upsert / top-k cosine / delete | [#285](https://github.com/noetl/ehdb/pull/285) `eb8035e` |
+| **D7** | catalog | register / get (latest+pinned) / snapshot / deregister | [#286](https://github.com/noetl/ehdb/pull/286) `ddf2b22` |
+| **D8** | runtime registration | register / heartbeat / deregister / list-live (watermark eviction) | [#287](https://github.com/noetl/ehdb/pull/287) `c7b3a82` |
+| **D9** | system-WASM store | publish / bind (rollback) / resolve / unpublish / list | [#288](https://github.com/noetl/ehdb/pull/288) `15f0077` |
+| **D10** | provider-facts | set-desired / set-observed (carry-forward fold) / drift-scan / forget / list | [#289](https://github.com/noetl/ehdb/pull/289) `0af99fc` |
+
+**The op-log + fold shape.** Every mutable-state dataset (queue, KV, read-model,
+catalog, runtime, vector, provider-facts) is an **append-only op-log** over
+immutable parts; current state is a **fold** (last-op-wins per key, tombstones
+dropped). Version/CAS tokens, heartbeat watermarks, and desired/observed
+carry-forward all ride the op record — no in-place mutation, parts stay
+immutable, and each dataset cold-loads + replica-fails-over for free from the L0
+engine. D5 + D9 carry **large opaque bytes** (Arrow-IPC / result payloads;
+compiled WASM), so bytes are stored **whole + content-addressed** on the
+substrate with an op-log holding only the pointer registry (RFC §2.4).
+
+**Next:** **L0 is complete** — the object-store foundation (engine + all
+datasets) is built and proven in kind/local. **L1 (streaming / NATS takeover)**,
+L2 (KV coherence), L3 (fixed reads) are ahead, all gated behind L0. L1 is a
+separate build phase (touches NATS + the delivery path) and does not start
+without a go-ahead.
 
 **Program umbrella:** [noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194).
 **Master RFC:** `docs/rfc/ehdb-layered-platform.md` in
