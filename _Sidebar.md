@@ -22,6 +22,7 @@
 
 ## Runbooks
 
+- [L1 Command-Bus Cutover (T4/T5 — prepared, human-gated)](Runbook-L1-Command-Bus-Cutover)
 - [Prod Cutover — Event-Log Tier (Phase 9, Tier 1)](Runbook-Prod-Cutover-EventLog)
 - [Durable Event-Log — Prod Durability Sign-off (§C, slice 6)](Runbook-Durable-EventLog-Prod-Signoff)
 

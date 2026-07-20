@@ -1,10 +1,32 @@
 # Program: EHDB Layered Platform (L0→L3) — NATS Takeover is L1
 
-**Status: L0 object-store foundation COMPLETE — L0.1–L0.7 engine + all
-predefined datasets D1–D10 MERGED to `main` (2026-07-18); L1/L2/L3 ahead.**
-This page tracks EHDB's evolution into a layered platform. The **NATS takeover
-is now L1** of that platform, not the whole program — it sits on an **L0
-noetl-native replicated object store** that provides durability/replication.
+**Status: L0 foundation COMPLETE (D1–D10); L1 NATS-takeover T0–T3 shadow arc
+COMPLETE + merged (2026-07-18) — T4 command-bus cutover + T5 delete-NATS are
+human-gated next.** This page tracks EHDB's evolution into a layered platform.
+The **NATS takeover is now L1** of that platform, not the whole program — it
+sits on an **L0 noetl-native replicated object store** that provides
+durability/replication.
+
+### L1 (NATS takeover) build status — T0–T3 shadow, all MERGED
+
+Topology **(c) per-shard-writer-as-broker**: the per-shard writer owns the
+durable log **and** owns delivery; the control plane only publishes to the
+writer; workers subscribe directly (one hop = NATS parity). Built in the new
+**`ehdb-feed`** crate over the L0 `Watch(shard,cursor)` change-feed. Additive,
+kind/local, **NATS still authoritative, no prod**.
+
+| Phase | What | Status |
+| :-- | :-- | :-- |
+| **T0** | shadow feed: `ChangeFeed` primitive + networked `FeedWriter`/`serve`/`FeedSubscription` + **latency gate** | **MERGED** ([#290](https://github.com/noetl/ehdb/pull/290), [#291](https://github.com/noetl/ehdb/pull/291)) — bus **p50 57µs / p99 137µs** (NATS-parity); the ~4ms first seen was posture-A fsync durability, not the bus |
+| **T1** | consumer groups + ack / ack_wait redelivery + shard routing (`ShardConsumerGroup`) | **MERGED** ([#292](https://github.com/noetl/ehdb/pull/292)) — competing consumers, at-least-once, crash-redelivery (0 loss), committed-cursor resume |
+| **T2** | KEDA lag signal — per-shard backlog gauge + Prometheus `/metrics` | **MERGED** ([#293](https://github.com/noetl/ehdb/pull/293)) — ready **before** T4 (hard-ordering rule) |
+| **T3** | gateway/SPA live feed over SSE (`serve_sse`) | **MERGED** ([#294](https://github.com/noetl/ehdb/pull/294)) — `id:`/`Last-Event-ID` = cursor/resume, 0-missed/0-dup reconnect |
+| **T4** | **command-bus cutover** (flip the live path off NATS) | **PREPARED, NOT EXECUTED** — human-gated; see [Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover) |
+| **T5** | **delete NATS** (irreversible) | **GATED** — separate approval, after T4 bakes |
+
+The latency finding (why T0's first 4ms number was not a design-fork) and the
+full cutover plan + one-command rollback live in
+[Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover).
 
 ### L0 build status (engine slices L0.1–L0.7)
 

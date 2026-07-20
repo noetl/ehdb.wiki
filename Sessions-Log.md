@@ -1,5 +1,27 @@
 # Sessions Log
 
+## 2026-07-18 (L1): ✅ L1 NATS-takeover T0–T3 shadow arc COMPLETE — new `ehdb-feed` crate; T4 cutover human-gated
+
+Built the L1 (NATS takeover) shadow delivery path on top of the finished L0
+foundation, topology **(c) per-shard-writer-as-broker**, in a new
+**`ehdb-feed`** crate. Each slice its own PR, full CI gate green on 1.97.1,
+real proof. Additive, kind/local, **NATS still authoritative, no prod**.
+
+- **T0 shadow feed** ([#290](https://github.com/noetl/ehdb/pull/290) `Watch(shard,cursor)` primitive + engine `read_partition_after`; [#291](https://github.com/noetl/ehdb/pull/291) networked `FeedWriter`/`serve`/`FeedSubscription` + latency harness). **Latency gate PASS: bus append→subscriber p50 57µs / p99 137µs (NATS-parity).** The ~4ms first observed was diagnosed as **posture-A fsync-per-append durability** on the slow sandbox FS (sub-ms on NVMe; group-commit amortizes; NATS-JetStream shares it) — isolated and reported separately, **not** the delivery bus. Parity 0 missed / 0 spurious.
+- **T1 consumer groups** ([#292](https://github.com/noetl/ehdb/pull/292)) — `ShardConsumerGroup`: competing consumers, ack / ack_wait redelivery (at-least-once), crash-redelivery (0 loss), committed-cursor resume, shard routing (#166 equivalent). Clock-free deterministic coordinator.
+- **T2 KEDA lag signal** ([#293](https://github.com/noetl/ehdb/pull/293)) — per-shard backlog gauge (`ShardConsumerGroup::lag`) + Prometheus `/metrics` exposition. Ready **before** T4 (hard-ordering rule).
+- **T3 gateway/SPA SSE feed** ([#294](https://github.com/noetl/ehdb/pull/294)) — `serve_sse` `text/event-stream`; SSE `id:`/`Last-Event-ID` maps onto the ChangeFeed cursor, reconnect resumes 0-missed/0-dup.
+
+**T4 (command-bus cutover) + T5 (delete NATS) are human-gated and NOT
+executed.** Prepared the reviewable cutover artifact:
+[Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover) — the
+`NOETL_COMMAND_BUS=nats|ehdb` flag, the rolling-restart sequence with
+validation gates, the go/no-go checklist, and the one-command rollback.
+
+ai-meta gitlink → ehdb `7e0b896` (`ai-meta@5f059e75`). Umbrella
+[noetl/ai-meta#194](https://github.com/noetl/ai-meta/issues/194) stays **open**
+(T4/T5 + L2/L3 ahead).
+
 ## 2026-07-18 (L0): ✅ L0 object-store foundation COMPLETE — predefined datasets D1–D10 all MERGED
 
 The EHDB **L0 replicated object store** is finished: the engine slices
