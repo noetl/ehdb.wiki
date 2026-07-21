@@ -1,10 +1,13 @@
 # Runbook — L1 Command-Bus Cutover (EHDB feed ⟶ off NATS)
 
-> **STATUS: PREPARED, NOT EXECUTED.** This is the reviewable T4/T5 artifact.
-> The T0–T3 shadow arc is built and proven in kind/local (below). Flipping
-> the live command path off NATS (T4) and deleting NATS (T5) are
-> **human-gated** — no agent executes them. This page is the plan + the
-> one-command rollback for the operator to run when approved.
+> **STATUS: PRE-PROD CODE MERGED, NOT DEPLOYED.** The T0–T3 shadow arc **and**
+> the T4 wiring (path A — network-shared claim; the server/worker
+> `NOETL_COMMAND_BUS` flag; the shadow KEDA scaler) are all merged, default-off,
+> CI-green, kind/local only. **What remains is the human-gated part:** the
+> `noetl-worker` release image build + kind end-to-end validation, then the
+> prod canary / full-flip (T4) and delete-NATS (T5). No agent runs the heavy
+> image build, flips the live bus, or touches prod. This page is the plan +
+> the env catalogue + the one-command rollback for the operator.
 
 ## What is already built (T0–T3, shadow, merged, kind/local only)
 
@@ -23,29 +26,50 @@ Additive, NATS still authoritative, nothing in prod.
 ### The flag
 
 A single environment variable selects the command transport, defaulting to
-NATS so the cutover is opt-in and reversible:
+NATS so the cutover is opt-in and reversible. **The code exists** (path A,
+merged — see the env catalogue below):
 
 ```
-NOETL_COMMAND_BUS = nats   # (default) publish/subscribe over NATS JetStream — today's path
-                   | ehdb   # publish to the per-shard writer; workers subscribe to the writer feed
+NOETL_COMMAND_BUS = nats    # (default) publish/subscribe over NATS JetStream — today's path
+                   | ehdb    # server publishes to the per-shard writer; workers claim from it
+                   | shadow   # BOTH: NATS authoritative + EHDB mirrored for parity comparison
 ```
 
-- **Server** (`noetl-server` / `repos/server`): when `ehdb`, the command
-  dispatch that today `PUBLISH`es to NATS instead calls the per-shard
-  writer's `FeedWriter::append` (server→writer publish seam). The server is
-  **not** in the delivery path either way.
-- **Worker** (`noetl-worker` / `repos/worker`): when `ehdb`, the command
-  pull loop subscribes to its shard's writer feed via a
-  `ShardConsumerGroup` (ack / ack_wait redelivery) instead of the NATS
-  durable consumer. One delivery hop (writer→worker) = NATS parity.
-- **KEDA** (`repos/ops`): a `ScaledObject` whose trigger reads
-  `ehdb_feed_total_lag` (T2) via Prometheus. Applied in **shadow** first
-  (scales a canary pool, or is `paused: true`) so the signal is validated
-  before it drives the real pool.
+- **Server** (`noetl-server` / `repos/server`, PR #281): when `ehdb`/`shadow`,
+  the command dispatch also/instead routes the notification to the owning
+  shard's writer via `PublishRouter.append` (the networked publish path). The
+  server is **not** in the delivery path either way.
+- **Worker** (`noetl-worker` / `repos/worker`, PR #184): the **host** pool
+  (`NOETL_COMMAND_BUS_HOST=true`, the system-pool shard owner) opens the
+  shard's durable command-log writer and serves its ingest / claim / `/metrics`
+  faces; the **consumer** (`ehdb` mode) claims over the network from its shard
+  coordinator via `claim_next`/`ack`/`nack` — a **shared competing consumer
+  across replicas** (path A), so each command goes to exactly one worker, with
+  `ack_wait` redelivery on crash. No NATS subscriber is created in `ehdb` mode.
+- **KEDA** (`repos/ops`, PR #240): a `ScaledObject` on `sum(ehdb_feed_total_lag)`
+  via Prometheus, shipped **paused** (`autoscaling.keda.sh/paused: "true"`) so
+  the signal is validated before it drives the real pool.
 
-The flag is read once at process start. No dual-write of commands: a given
-process is on exactly one bus. Cutover is therefore a **rolling restart**
-with the flag flipped, not a data migration.
+#### Environment catalogue (as implemented)
+
+| Var | Where | Meaning |
+| :-- | :-- | :-- |
+| `NOETL_COMMAND_BUS` | server + worker | `nats` (default) / `ehdb` / `shadow` |
+| `NOETL_COMMAND_SHARD_COUNT` | server + worker | shard modulus (must match across both) |
+| `NOETL_COMMAND_BUS_WRITER_ADDRS` | server | `shard@host:port,…` — the writers' **ingest** ports |
+| `NOETL_COMMAND_BUS_HOST` | worker | `true` on the system-pool shard owner → host the writer |
+| `NOETL_COMMAND_BUS_SHARD` | worker (host) | this worker's shard |
+| `NOETL_COMMAND_BUS_WRITER_DIR` | worker (host) | durable command-log dir — **must be a PVC** |
+| `NOETL_COMMAND_BUS_INGEST_BIND` | worker (host) | ingest listen addr (server publishes here) |
+| `NOETL_COMMAND_BUS_CLAIM_BIND` | worker (host) | claim listen addr (replicas compete here) |
+| `NOETL_COMMAND_BUS_METRICS_BIND` | worker (host) | `/metrics` (`ehdb_feed_total_lag`) listen addr |
+| `NOETL_COMMAND_BUS_CLAIM_ADDR` | worker (consumer) | the shard coordinator to claim from |
+| `NOETL_COMMAND_BUS_ACK_WAIT_SECS` | worker (host) | redelivery window (default 30) |
+
+The flag is read once at process start. No dual-write of commands in `ehdb`
+mode: a given process is on exactly one bus (`shadow` publishes to both but
+workers still consume NATS). Cutover is a **rolling restart** with the flag
+flipped, not a data migration.
 
 ### Sequence (operator, kind first, then GKE — each step gated)
 
