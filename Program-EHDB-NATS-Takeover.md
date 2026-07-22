@@ -115,6 +115,35 @@ This invariant **shrinks each layer's design** — it is the guardrail against
 scope creep. The external Flight-SQL surface (#178/#184) is a **read-only
 export** of noetl's own data, not a general DB.
 
+**Operations & references, never payloads (sharpened boundary).** EHDB stores
+noetl's own **control-plane metadata** (executions, events, commands, catalog,
+runtime registration) and the **data-plane operational state of worker
+workloads** (operation state, references/pointers, coherence/KV). It does
+**NOT** store the actual data a playbook processes — **playbook payload /
+business data flows through connectors** to user-defined systems (Postgres,
+object stores, Redis, Kafka, …). EHDB holds the *operations and references*,
+never the *payloads*. Any dataset that would hold a business payload inline is
+a boundary violation → it must hold a **reference**, payload via connector.
+
+**Boundary audit (code-verified 2026-07-15):** 5 clean, 4 boundary-risk sharing
+one root cause, 1 clean-today-with-a-seam.
+
+| Dataset | Verdict |
+|---|---|
+| D4 KV/coherence, D7 catalog, D8 runtime, D9 system-WASM, D10 provider-facts | ✅ **in-scope** — operational/control-plane metadata; D10 secrets scrubbed |
+| **D5 object/blob** | ✅ **large results: in-scope** (URN + object-store byte-source — reference-only-state honored); ⚠️ small ≤100 KB inline (see D1) |
+| **D1 events / D3 projections / D2 commands** | ⚠️ **boundary-risk — one root cause:** step result rides **inline** in the durable event log + slim projection when ≤100 KB (`command.rs:1493` `INLINE_CONTEXT_MAX_BYTES`; `state_builder.rs:128` keeps `context`+`result`); command input inline+untiered (`execute.rs:1218`). Large payloads already reference-only. |
+| **D6 vector/RAG** | ✅ **in-scope today; latent seam** — platform RAG only (system docs / catalog embeddings), control-plane-guarded, no playbook `tool:` wired to `rag::ingest`; but the ingest surface is role-permissive, so a future user-doc ingest tool would cross the line. |
+
+**Recommended fixes (recorded, routed as own slices — NOT applied):** **Slice A**
+— make events/projection reference-only for *all* result sizes (URN + bounded
+`extracted` block; drop the 100 KB inline payload from the durable log). **Slice
+B** — tier command input like results. **Slice C (guardrail)** — never wire a
+playbook user-document ingest to `rag::ingest`; user-doc RAG goes to the user's
+own vector store via a connector. The large-payload object-store byte-source is
+the operational state-vehicle (rebuildable, GC'd) — in-scope; the sharp line is
+inline business payload in the durable datasets (Slices A/B).
+
 **The fixed dataset set (the whole scope):** D1 event log (`noetl.event`) ·
 D2 command queue (`noetl.command`/`outbox`) · D3 execution/projection
 read-models · D4 KV/coherence (chain heads, exec descriptors, circuit, leases,
