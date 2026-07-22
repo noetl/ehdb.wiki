@@ -1,24 +1,33 @@
 # Runbook — L1 Command-Bus Cutover (EHDB feed ⟶ off NATS)
 
-> **STATUS: T4 KIND-VALIDATED 2026-07-22; NOT prod-go until pool-routing gap
-> fixed.** The T0–T3 shadow arc and the T4 wiring (path A — network-shared
-> claim; the `NOETL_COMMAND_BUS` flag; the shadow KEDA scaler) are merged,
-> default-off, kind/local only. **T4 end-to-end kind validation is done and
-> PASSED all correctness dimensions** (real playbook over EHDB; exactly-once
-> 112/112 0-dup across 4 competing consumers; crashed-replica redelivery
-> 15/15 0-loss; per-shard ordering; KEDA lag live; one-command rollback to
-> NATS clean) with **EHDB at NATS latency parity** (append→claim p50 881ms vs
-> NATS 874ms — the ~800ms is a server-side pipeline artifact common to both
-> buses, not the bus; pure transport = 137µs). **Two findings gate prod:**
-> **(1) MUST-FIX** — no pool routing on the EHDB path (all pools compete on
-> one shard queue; `EhdbCommandSource` lacks the `pool_mismatch` filter the
-> NATS source uses — a system command needing pool-specific resources can be
-> grabbed by a user-pool worker and fail); **(2)** addresses parse as
-> `SocketAddr` (IP:port only) — front the writer with a ClusterIP, not a
-> headless Service. Fix #1 + re-validate, then the prod canary / full-flip
-> (T4) and delete-NATS (T5). No agent flips the live bus or touches prod.
-> Detail: ai-meta#194 (comment 2026-07-22). This page is the plan + the env
-> catalogue + the one-command rollback for the operator.
+> **STATUS: T4 KIND RE-VALIDATED 2026-07-22 with subject-based routing; both
+> findings RESOLVED; prod-go-READY pending human sign-off.** The T0–T3 shadow
+> arc and the T4 wiring (`NOETL_COMMAND_BUS` flag; shadow KEDA scaler) are
+> merged, default-off, kind/local only. **T4 end-to-end kind validation PASSED
+> all correctness dimensions** (real playbook over EHDB; exactly-once
+> 108/108 0-dup across 4 competing consumers; crashed-replica redelivery
+> 12/12 0-loss; KEDA lag live; one-command rollback to NATS clean) at **NATS
+> latency parity** (the ~800ms floor is a server-side pipeline artifact common
+> to both buses; pure transport = 137µs).
+>
+> **Finding #1 (pool isolation) — RESOLVED via a general subject-based
+> routing/subscription primitive** (the honest NATS-subject equivalent, the
+> RFC's G4 gap): every command routes by a `Subject` (`commands.<pool>.shard.<n>`);
+> workers subscribe with a `SubjectFilter` (NATS `*`/`>` wildcards) and the
+> coordinator only ever hands a member a matching command. Pool isolation and
+> #166 shard routing are subject dimensions of one mechanism. **Proven on the
+> deploy: a user-pool worker claimed 0 commands of a `system/` execution;** the
+> `__orchestrate__` drive (a system command even inside a shared execution) went
+> only to the system pool. ehdb `f5dd76b` (noetl/ehdb#299) + worker
+> noetl/worker#186; server unchanged (subject derived worker-side from the
+> `execution_pool` it already stamps). **Finding #2 (DNS) — RESOLVED + proven**:
+> the server + workers connect to `noetl-cmdbus-writer.noetl.svc.cluster.local`
+> (a DNS name, resolved at connect time; no hardcoded IP).
+>
+> Next: the prod canary / full-flip (T4) and delete-NATS (T5) — human-gated. No
+> agent flips the live bus or touches prod. Detail: ai-meta#194 (comment
+> 2026-07-22 round 2). This page is the plan + env catalogue + one-command
+> rollback for the operator.
 
 ## What is already built (T0–T3, shadow, merged, kind/local only)
 
