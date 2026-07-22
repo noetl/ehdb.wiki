@@ -1,13 +1,24 @@
 # Runbook — L1 Command-Bus Cutover (EHDB feed ⟶ off NATS)
 
-> **STATUS: PRE-PROD CODE MERGED, NOT DEPLOYED.** The T0–T3 shadow arc **and**
-> the T4 wiring (path A — network-shared claim; the server/worker
-> `NOETL_COMMAND_BUS` flag; the shadow KEDA scaler) are all merged, default-off,
-> CI-green, kind/local only. **What remains is the human-gated part:** the
-> `noetl-worker` release image build + kind end-to-end validation, then the
-> prod canary / full-flip (T4) and delete-NATS (T5). No agent runs the heavy
-> image build, flips the live bus, or touches prod. This page is the plan +
-> the env catalogue + the one-command rollback for the operator.
+> **STATUS: T4 KIND-VALIDATED 2026-07-22; NOT prod-go until pool-routing gap
+> fixed.** The T0–T3 shadow arc and the T4 wiring (path A — network-shared
+> claim; the `NOETL_COMMAND_BUS` flag; the shadow KEDA scaler) are merged,
+> default-off, kind/local only. **T4 end-to-end kind validation is done and
+> PASSED all correctness dimensions** (real playbook over EHDB; exactly-once
+> 112/112 0-dup across 4 competing consumers; crashed-replica redelivery
+> 15/15 0-loss; per-shard ordering; KEDA lag live; one-command rollback to
+> NATS clean) with **EHDB at NATS latency parity** (append→claim p50 881ms vs
+> NATS 874ms — the ~800ms is a server-side pipeline artifact common to both
+> buses, not the bus; pure transport = 137µs). **Two findings gate prod:**
+> **(1) MUST-FIX** — no pool routing on the EHDB path (all pools compete on
+> one shard queue; `EhdbCommandSource` lacks the `pool_mismatch` filter the
+> NATS source uses — a system command needing pool-specific resources can be
+> grabbed by a user-pool worker and fail); **(2)** addresses parse as
+> `SocketAddr` (IP:port only) — front the writer with a ClusterIP, not a
+> headless Service. Fix #1 + re-validate, then the prod canary / full-flip
+> (T4) and delete-NATS (T5). No agent flips the live bus or touches prod.
+> Detail: ai-meta#194 (comment 2026-07-22). This page is the plan + the env
+> catalogue + the one-command rollback for the operator.
 
 ## What is already built (T0–T3, shadow, merged, kind/local only)
 
