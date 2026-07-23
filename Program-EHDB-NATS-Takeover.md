@@ -135,14 +135,27 @@ one root cause, 1 clean-today-with-a-seam.
 | **D1 events / D3 projections / D2 commands** | ⚠️ **boundary-risk — one root cause:** step result rides **inline** in the durable event log + slim projection when ≤100 KB (`command.rs:1493` `INLINE_CONTEXT_MAX_BYTES`; `state_builder.rs:128` keeps `context`+`result`); command input inline+untiered (`execute.rs:1218`). Large payloads already reference-only. |
 | **D6 vector/RAG** | ✅ **in-scope today; latent seam** — platform RAG only (system docs / catalog embeddings), control-plane-guarded, no playbook `tool:` wired to `rag::ingest`; but the ingest surface is role-permissive, so a future user-doc ingest tool would cross the line. |
 
-**Recommended fixes (recorded, routed as own slices — NOT applied):** **Slice A**
-— make events/projection reference-only for *all* result sizes (URN + bounded
-`extracted` block; drop the 100 KB inline payload from the durable log). **Slice
-B** — tier command input like results. **Slice C (guardrail)** — never wire a
-playbook user-document ingest to `rag::ingest`; user-doc RAG goes to the user's
-own vector store via a connector. The large-payload object-store byte-source is
-the operational state-vehicle (rebuildable, GC'd) — in-scope; the sharp line is
-inline business payload in the durable datasets (Slices A/B).
+**The fix is three tracked issues (filed 2026-07-15; NOT built — the code is in
+`noetl/worker` + orchestrate-core in `noetl/server`, sequenced behind the live
+L1 T4 command-bus validation):**
+
+- **[noetl/ai-meta#195](https://github.com/noetl/ai-meta/issues/195) — the real
+  fix, DESIGN-LEVEL.** Durable event log + slim projection carry **only the
+  bounded `extracted` predicate block** the drive needs (for `when:`/`set:`/
+  routing) — raw payload stays reference-only. **Not** "drop all inline payload":
+  `context`/`result` are load-bearing for the drive decision (`state_builder.rs:124`
+  — a `from_events` build must yield the identical decision), so this is an
+  orchestrate-core sufficiency-proof, not a blind refactor.
+- **[noetl/ai-meta#196](https://github.com/noetl/ai-meta/issues/196)** — tier
+  command **input** like results (same reference-resolution design).
+- **[noetl/ai-meta#197](https://github.com/noetl/ai-meta/issues/197)** — the D6
+  guard **test** (the guardrail is already documented here); keep the
+  vector-upsert hook unwired for user data.
+
+The large-payload object-store byte-source is the operational **state-vehicle**
+(rebuildable, GC'd) — in-scope. The sharp line is inline business payload in the
+durable datasets, addressed by #195/#196. Boundary finding = **tracked, not
+unfixed.**
 
 **The fixed dataset set (the whole scope):** D1 event log (`noetl.event`) ·
 D2 command queue (`noetl.command`/`outbox`) · D3 execution/projection
