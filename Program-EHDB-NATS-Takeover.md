@@ -115,15 +115,18 @@ This invariant **shrinks each layer's design** — it is the guardrail against
 scope creep. The external Flight-SQL surface (#178/#184) is a **read-only
 export** of noetl's own data, not a general DB.
 
-**Operations & references, never payloads (sharpened boundary).** EHDB stores
-noetl's own **control-plane metadata** (executions, events, commands, catalog,
-runtime registration) and the **data-plane operational state of worker
-workloads** (operation state, references/pointers, coherence/KV). It does
-**NOT** store the actual data a playbook processes — **playbook payload /
-business data flows through connectors** to user-defined systems (Postgres,
-object stores, Redis, Kafka, …). EHDB holds the *operations and references*,
-never the *payloads*. Any dataset that would hold a business payload inline is
-a boundary violation → it must hold a **reference**, payload via connector.
+**Write-behind cache, never the system of record (refined boundary, 2026-07-15).**
+EHDB is **never the durable system of record** for business data — the
+**customer's connector-backed store is**. But EHDB MAY hold business *processing
+context* **transiently, as a write-behind cache**. Two roles on one engine:
+**(a)** the **durable control-plane log** (events, commands, routing, catalog,
+runtime) stays **lean + reference-based + permanent**; **(b)** the **transient
+processing cache** may hold full business context but is **bounded, synced/sunk
+to the customer's store, then evictable** — not a permanent warehouse. So the
+earlier "EHDB never holds business payload" absolute is refined: EHDB may *cache*
+business context in-flight, but must sink it to the customer's system of record
+and evict it. The line: **permanent log (a) stays lean; cache (b) stays bounded +
+sunk + evictable.**
 
 **Boundary audit (code-verified 2026-07-15):** 5 clean, 4 boundary-risk sharing
 one root cause, 1 clean-today-with-a-seam.
@@ -135,27 +138,36 @@ one root cause, 1 clean-today-with-a-seam.
 | **D1 events / D3 projections / D2 commands** | ⚠️ **boundary-risk — one root cause:** step result rides **inline** in the durable event log + slim projection when ≤100 KB (`command.rs:1493` `INLINE_CONTEXT_MAX_BYTES`; `state_builder.rs:128` keeps `context`+`result`); command input inline+untiered (`execute.rs:1218`). Large payloads already reference-only. |
 | **D6 vector/RAG** | ✅ **in-scope today; latent seam** — platform RAG only (system docs / catalog embeddings), control-plane-guarded, no playbook `tool:` wired to `rag::ingest`; but the ingest surface is role-permissive, so a future user-doc ingest tool would cross the line. |
 
-**The fix is three tracked issues (filed 2026-07-15; NOT built — the code is in
+**The fix is four tracked issues (filed 2026-07-15; NOT built — code in
 `noetl/worker` + orchestrate-core in `noetl/server`, sequenced behind the live
-L1 T4 command-bus validation):**
+L1 T4 command-bus validation). Reframed to the write-behind-cache model: the
+concern is permanence in the durable log, not context-in-cache.**
 
-- **[noetl/ai-meta#195](https://github.com/noetl/ai-meta/issues/195) — the real
-  fix, DESIGN-LEVEL.** Durable event log + slim projection carry **only the
-  bounded `extracted` predicate block** the drive needs (for `when:`/`set:`/
-  routing) — raw payload stays reference-only. **Not** "drop all inline payload":
-  `context`/`result` are load-bearing for the drive decision (`state_builder.rs:124`
-  — a `from_events` build must yield the identical decision), so this is an
-  orchestrate-core sufficiency-proof, not a blind refactor.
-- **[noetl/ai-meta#196](https://github.com/noetl/ai-meta/issues/196)** — tier
-  command **input** like results (same reference-resolution design).
+- **[noetl/ai-meta#195](https://github.com/noetl/ai-meta/issues/195) — REFRAMED.**
+  Keep the **permanent** `noetl.event` lean/reference-based; the **transient**
+  WAL index / slim projection / state shards keep full `context`/`result`
+  (bounded 24h / GC'd) for the drive. The refinement **dissolves the earlier
+  drive-breaking risk** — the drive reads the *transient* cache, not the
+  permanent log, so keeping the permanent log lean doesn't touch the drive
+  decision (`state_builder.rs:124`).
+- **[noetl/ai-meta#198](https://github.com/noetl/ai-meta/issues/198) — NEW, the
+  write-behind sink path.** Sink transient business context → the **customer's
+  system of record**, and **gate eviction on sink-confirmation**. Builds on
+  existing connector tools (`postgres`/`http`/`snowflake`/`transfer`/`artifact`),
+  the result-tier byte-source (#104), and existing GC timers — the new part is
+  sink-confirmation-gated eviction + the sink contract.
+- **[noetl/ai-meta#196](https://github.com/noetl/ai-meta/issues/196)** — command
+  **input**: keep `noetl.command` lean (reference large input); transient copy is
+  fine.
 - **[noetl/ai-meta#197](https://github.com/noetl/ai-meta/issues/197)** — the D6
-  guard **test** (the guardrail is already documented here); keep the
-  vector-upsert hook unwired for user data.
+  guard **test** (guardrail already documented); keep the vector-upsert hook
+  unwired for user data.
 
-The large-payload object-store byte-source is the operational **state-vehicle**
-(rebuildable, GC'd) — in-scope. The sharp line is inline business payload in the
-durable datasets, addressed by #195/#196. Boundary finding = **tracked, not
-unfixed.**
+The large-payload byte-source is the transient **state-vehicle** (bounded, GC'd)
+— role (b), fine to hold context. The sharp line is business payload
+accumulating in the **permanent** log (`noetl.event`/`noetl.command`), kept lean
+by #195/#196, with #198 letting the cache sink + evict. Boundary finding =
+**tracked, not unfixed.**
 
 **The fixed dataset set (the whole scope):** D1 event log (`noetl.event`) ·
 D2 command queue (`noetl.command`/`outbox`) · D3 execution/projection

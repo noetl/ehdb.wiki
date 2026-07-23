@@ -409,8 +409,12 @@ system reaches its self-hosting milestone.
   INVARIANT: EHDB is noetl-internal-only — a fixed set of predefined datasets
   (event log, commands, projections, KV, object/blob, vector, catalog, runtime,
   system-WASM, provider-facts), NOT a general-purpose DB** (no arbitrary
-  schemas/DDL, no query planner, no hosted-DB surface; business data never in
-  EHDB; #178/#184 is a read-only export). EHDB becomes a
+  schemas/DDL, no query planner, no hosted-DB surface; #178/#184 is a read-only
+  export). **Refined boundary (write-behind cache):** EHDB is never the durable
+  *system of record* for business data (the customer's connector-backed store
+  is) — the permanent control-plane log stays lean/reference, while a transient
+  processing cache may hold business context but is bounded, sunk to the
+  customer's store, then evicted. EHDB becomes a
   **layered platform, built L0-first** — **L0** replicated object store
   (durability/replication foundation, = **VictoriaMetrics/VictoriaLogs
   write engine** (buffered flush → immutable parts → background merge → columnar)
