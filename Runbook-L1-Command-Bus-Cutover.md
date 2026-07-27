@@ -1,6 +1,15 @@
 # Runbook — L1 Command-Bus Cutover (EHDB feed ⟶ off NATS)
 
-> **STATUS: T4 KIND RE-VALIDATED 2026-07-22 with subject-based routing; both
+> **STATUS: T4 EXECUTED ON shastaratech PROD 2026-07-26 — Step 0 + Shadow
+> PASS (0 divergence, 2 shards), HELD AT CANARY** on a per-shard user-pool
+> topology blocker that surfaces only on a ≥2-shard cluster
+> ([noetl/ai-meta#202](https://github.com/noetl/ai-meta/issues/202)). The bus
+> was rolled back to NATS after the parity gate; **prod is clean and fully on
+> NATS**. Full detail + the two forward paths are in the
+> **[Prod execution log — 2026-07-26](#prod-execution-log--2026-07-26-shastaratech-prod)**
+> section below. T5 (delete NATS) NOT done.
+>
+> **Prior — T4 KIND RE-VALIDATED 2026-07-22 with subject-based routing; both
 > findings RESOLVED; prod-go-READY pending human sign-off.** The T0–T3 shadow
 > arc and the T4 wiring (`NOETL_COMMAND_BUS` flag; shadow KEDA scaler) are
 > merged, default-off, kind/local only. **T4 end-to-end kind validation PASSED
@@ -151,6 +160,89 @@ they are distinct approvals.
       group-commit) with the crash-window trade-off signed off.
 - [ ] Rollback command rehearsed in kind.
 - [ ] Operator sign-off recorded here with a date.
+
+## Prod execution log — 2026-07-26 (shastaratech prod)
+
+T4 was run on the **new** shastaratech prod cluster
+(`gke_shastaratech-noetl-prod_us-central1_noetl-prod-autopilot`, project
+`shastaratech-noetl-prod`, ns `noetl`) — headless, synthetic load, explicit
+human GO. Reproducible IaC + the full executed-run record are in
+`noetl/ai-meta` under `playbooks/194-l1-t4-prod-iac/` (README +
+`step0-rollforward.sh`, `step2-shadow.sh`, `rollback.sh`) and
+`playbooks/194-l1-t4-prod-cutover.md`. Soak windows were compressed to
+synthetic-load correctness gates (no organic-traffic window in one session).
+
+### What was different from this runbook (which was written single-shard)
+
+- **2-shard cluster** — `NOETL_COMMAND_SHARD_COUNT=2`,
+  `NOETL_SHARD_SUBJECT_ROUTE=true`; system pool split into
+  `noetl-worker-system-pool` (shard0) + `noetl-worker-system-pool-shard1`. The
+  command bus therefore needs **one writer per shard** (`PublishRouter` keeps
+  one client per shard and errors on a missing shard; `spawn_writer_host` binds
+  one `ClaimCoordinator` to `NOETL_COMMAND_BUS_SHARD`). Deployed
+  `noetl-cmdbus-writer-0` + `-1`, each a `premium-rwo` 20Gi PVC + ClusterIP.
+- **GMP, not VictoriaMetrics** — a GMP `PodMonitoring` covers both writers; live
+  gates read the writer `:9102` directly via port-forward.
+- **Autopilot** — storageclass `premium-rwo` (PD-SSD).
+- **Images pulled from ghcr** — server rolled to **v3.58.0**
+  (`ghcr.io/noetl/server@sha256:99b842…`), all worker deploys to **v5.81.0**
+  (`ghcr.io/noetl/worker@sha256:27807d…`).
+
+### Results
+
+- **Step 0 (roll forward + writers, bus NATS) — PASS.** server → v3.58.0, all 3
+  worker deploys → v5.81.0; both writers up, PVCs Bound; writers **inert** in
+  `nats` mode. Gate: **15/15 `hello_world` COMPLETED over NATS**, 0 restarts.
+- **Step 1 (NATS baseline) — captured.** command-path issued→claimed (n=90):
+  p50 338 / p95 511 / p99 520 ms.
+- **Step 2 (SHADOW) — PASS, 0 divergence.** server + both writers → `shadow`,
+  workers stayed on NATS. 20 controlled execs: server published
+  **121 → NATS == 121 → EHDB**; the EHDB feed grew by **exactly 121** (shard0
+  +61, shard1 +60); **0 shadow errors** ⇒ 0 missed / 0 spurious. Server
+  connected to writers **by DNS** (no IP literal). Latency p50 273 / p95 526 /
+  p99 579 ms — inside the NATS envelope. Writer RSS/CPU flat (3m / 4Mi), feed
+  lag climbs monotonically (expected — nothing claims in shadow), 0 restarts.
+- **Step 3 (CANARY) — HELD (not attempted).** Blocker below.
+
+### Blocker — per-shard user-pool split (2-shard only)
+
+On the EHDB bus every command is physically partitioned by `execution_id`
+across the shards — **including the `shared` pool** (proven in shadow: 61/60).
+On NATS today only the `system` pool is sharded (`sharding.rs`:
+`ROUTABLE_POOL = "system"`; the `shared` subject is unsharded). A worker claims
+from **exactly one** writer (`NOETL_COMMAND_BUS_CLAIM_ADDR` is a single
+`host:port`; one `ClaimClient`). The system pool is already split shard0/shard1
+→ each maps cleanly to its writer. The **user pool (`noetl-worker-rust`) is a
+single deployment** → flipping it to `ehdb` with one claim addr would strand
+~half the `shared` commands (the ones on the other shard). This split does not
+exist in ops#241 and was never integration-tested — **kind ran single-shard**.
+
+### Two forward paths (human design decision → re-validate on 2-shard kind → prod)
+
+1. **Split the user pool per shard** (mirror the system pool): two deployments
+   `noetl-worker-rust-shard0` (claim `writer-0:9101`) +
+   `noetl-worker-rust-shard1` (claim `writer-1:9101`), each ~half the replicas,
+   plus per-shard KEDA. Then canary one shard's user pool, then the other, then
+   the system pool + server. Keeps the deployed #166 Phase 5 sharded command
+   routing.
+2. **Collapse the command-bus axis to a single shard** — set
+   `NOETL_COMMAND_SHARD_COUNT=1` for the **command-bus axis only** (distinct
+   from the server's event/state sharding), so all commands land on writer-0 and
+   this runbook's validated single-shard / single-writer / single-user-pool
+   design applies unchanged. Changes system-pool command routing from
+   partitioned to competing (still exactly-once). Simpler; diverges from #166
+   Phase 5.
+
+Tracked in [noetl/ai-meta#202](https://github.com/noetl/ai-meta/issues/202).
+
+### Hold state left on prod (clean, reversible)
+
+Images server **v3.58.0** / workers **v5.81.0** (validated); writers deployed
+but **inert** (`NOETL_COMMAND_BUS=nats`); bus on **NATS** (shadow rolled back
+after the parity gate); everything staged for canary once the #202 decision
+lands. Re-enter shadow with `bash step2-shadow.sh`; revert anything with
+`bash rollback.sh`. **T5 (delete NATS) NOT done** — separate approval, couples
+to [noetl/ai-meta#188](https://github.com/noetl/ai-meta/issues/188).
 
 ## Related
 
