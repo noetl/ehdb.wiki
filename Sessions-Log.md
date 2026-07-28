@@ -1,5 +1,93 @@
 # Sessions Log
 
+## 2026-07-27 (L1 T4): 🚀 EHDB IS THE PRODUCTION COMMAND BUS — full flip succeeded on shastaratech prod after fixing a silent feed-delivery loss
+
+The L1 NATS takeover reached production. Commands now flow
+**server → per-shard writer → worker over the EHDB feed** on the shastaratech
+prod cluster; the server publishes **zero** commands to NATS. NATS is still
+installed purely as the rollback path, and **T5 (delete NATS) is held on the
+human**.
+
+**It took three rounds, and the middle one is the interesting part.**
+
+- **Round 1 (2026-07-26)** — Step 0 + shadow PASS on a 2-shard cluster
+  (0 divergence, 121 published == 121 in the feed). **Held at canary**: the
+  EHDB bus partitions *every* command by `execution_id` including the `shared`
+  pool, but the user pool is a single deployment claiming from a single writer,
+  so flipping it would strand roughly half the shared commands. Rolled back
+  clean. Filed as
+  [ai-meta#202](https://github.com/noetl/ai-meta/issues/202).
+- **Round 2 (2026-07-27)** — chose **Option 2** (collapse the command-bus axis
+  to one shard; the two sharding axes are independent —
+  `sharding.rs:172`, "correctness never depends on affinity"), kind-validated
+  it, reconfigured prod with #166 state sharding intact, passed shadow and
+  canary — and then **the full flip failed**: ~10% of commands were ingested
+  into the writer feed and **never delivered to any claimer**, with feed
+  `lag = 0` throughout. Silent loss. Rolled back; prod clean.
+- **Round 3 (2026-07-27)** — with the fix, the same sequence **succeeded**:
+  shadow 0-divergence → canary 30/30 (**0 system claims** by the user pool,
+  12/12 graceful-pod-kill redelivery) → **full flip 30/30 + 50/50 soak =
+  80/80, 0 dup, 0 loss**, feed lag → 0, writer 0 restarts, #166 state
+  sharding intact throughout.
+
+### The bug — [noetl/ehdb#300](https://github.com/noetl/ehdb/pull/300) → `d4b6235`
+
+The command feed's **producer** (noetl-server) assigned each record's sort key
+— the command's snowflake `event_id` — and the writer trusted it. But the
+`Dataset` contract the feed cursor and range pruning depend on is *"records are
+appended in ascending `sort_key` order within a partition"*. Snowflake ids are
+**sparse**, and under concurrent publish a **lower id can reach the single
+writer after a higher one**. When that happened:
+
+1. the follower cursor had already advanced past it
+   (`ChangeFeed::poll` sets `cursor = max sort_key read`);
+2. `refill` reads `read_partition_after(shard, cursor)` → strictly `> cursor`
+   → the late record never entered `pending`, never got delivered;
+3. `lag()` is cursor-relative too, so a record **below** the cursor was never
+   counted — hence `lag = 0` while commands vanished.
+
+`PartWriter::append` had never enforced the ascending contract.
+
+**The fix moves key assignment to the writer** (`append_writer_assigned`) —
+the only component that can actually guarantee the ordering the contract
+promises. A new `out_of_order_appends` counter records the condition
+(**not yet exposed on the writer `:9102 /metrics`** —
+[ai-meta#206](https://github.com/noetl/ai-meta/issues/206)).
+
+Kind before/after on an identical 40-concurrent burst, Option-2 topology:
+
+| | delivered | stuck (`command.issued`, no `command.claimed`) | feed lag |
+|---|---|---|---|
+| pre-fix | **17/40** | **23 permanent** | **0** (silent) |
+| post-fix | **41/41** | **0** | 0 |
+
+Plus exactly-once 335=335 (0 dup) and pod-kill redelivery 25/25.
+
+Releases carrying the fix: **noetl-worker v5.81.1** (the writer host lives in
+the worker, so this is the image that carries the runtime fix) +
+**noetl-server v3.58.1**. Deployed to prod by digest after a `crane` copy
+ghcr → project Artifact Registry.
+
+### The one number that got worse
+
+EHDB command dispatch (`issued → claimed`) is **p50 285–557 ms**
+(p99 ~1040, min ~145) against the ~200 ms NATS baseline — roughly
+**1.5–2.8×**. Sub-second, and neither correctness nor completion was affected,
+but it is a real regression on the hot dispatch path and it is the **open
+go/no-go item for T5**: once NATS is deleted there is no cheap comparison
+left. Two suspects, not yet isolated — the 250 ms poll-claim interval versus
+NATS's push delivery (a push variant is already available via the existing
+`FeedWriter::tip_receiver()` seam), and the writer-side ordering-key append
+the fix introduced. Tracked in
+[ai-meta#205](https://github.com/noetl/ai-meta/issues/205).
+
+Issues: [#203](https://github.com/noetl/ai-meta/issues/203) **closed**
+(prod-validated), [#202](https://github.com/noetl/ai-meta/issues/202)
+**closed** (Option 2 executed), [#194](https://github.com/noetl/ai-meta/issues/194)
+stays **open** for T5 + L2/L3. Full three-round execution log:
+[Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover). Prod IaC:
+`noetl/ai-meta` `playbooks/194-l1-t4-prod-iac/`.
+
 ## 2026-07-18 (L1): ✅ L1 NATS-takeover T0–T3 shadow arc COMPLETE — new `ehdb-feed` crate; T4 cutover human-gated
 
 Built the L1 (NATS takeover) shadow delivery path on top of the finished L0

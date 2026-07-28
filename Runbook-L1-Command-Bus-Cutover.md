@@ -1,13 +1,32 @@
 # Runbook — L1 Command-Bus Cutover (EHDB feed ⟶ off NATS)
 
-> **STATUS: T4 EXECUTED ON shastaratech PROD 2026-07-26 — Step 0 + Shadow
-> PASS (0 divergence, 2 shards), HELD AT CANARY** on a per-shard user-pool
-> topology blocker that surfaces only on a ≥2-shard cluster
-> ([noetl/ai-meta#202](https://github.com/noetl/ai-meta/issues/202)). The bus
-> was rolled back to NATS after the parity gate; **prod is clean and fully on
-> NATS**. Full detail + the two forward paths are in the
-> **[Prod execution log — 2026-07-26](#prod-execution-log--2026-07-26-shastaratech-prod)**
-> section below. T5 (delete NATS) NOT done.
+> **STATUS: ✅ T4 COMPLETE — FULL FLIP SUCCEEDED ON shastaratech PROD
+> 2026-07-27. EHDB is the production command bus, end-to-end.** The staged
+> Option-2 (single command shard) cutover ran clean on the fixed images
+> (server **v3.58.1** / worker **v5.81.1**): shadow **0 divergence** → canary
+> (user pool) 30/30 with **0 system claims** and 12/12 redelivery → **full
+> flip 30/30 + 50/50 soak = 80/80, 0 dup, 0 loss**, server `NATS_pub=0`, feed
+> lag → 0, writer 0 restarts. #166 state sharding intact throughout.
+>
+> **NATS is still installed** as the rollback path (one command:
+> `NOETL_COMMAND_BUS=nats`). **T5 (delete NATS) is HELD on the human** — see
+> the two open items below.
+>
+> **Two open items before the T5 go/no-go:**
+> 1. **Dispatch latency** — EHDB command `issued→claimed` is **p50 285–557 ms**
+>    (p99 ~1040, min ~145) against the ~200 ms NATS baseline: sub-second and
+>    load-variable, but a real ~1.5–2.8× elevation from the poll-claim path +
+>    the #203 fix's writer-assigned ordering-key append.
+>    → [noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205).
+> 2. **`out_of_order_appends` is not exposed** on the writer `:9102 /metrics`,
+>    so the shadow gate had to be validated indirectly.
+>    → [noetl/ai-meta#206](https://github.com/noetl/ai-meta/issues/206).
+>
+> The full flip required fixing a real delivery-loss bug first —
+> [noetl/ai-meta#203](https://github.com/noetl/ai-meta/issues/203), root-caused
+> and fixed in [noetl/ehdb#300](https://github.com/noetl/ehdb/pull/300). Detail
+> in the **[Prod execution log](#prod-execution-log--shastaratech-prod)** below,
+> which records all three rounds.
 >
 > **Prior — T4 KIND RE-VALIDATED 2026-07-22 with subject-based routing; both
 > findings RESOLVED; prod-go-READY pending human sign-off.** The T0–T3 shadow
@@ -145,23 +164,56 @@ plaintext NATS credential to retire at the same time) is **irreversible**:
 after it, rollback means re-provisioning NATS. Do not couple T5 to T4 —
 they are distinct approvals.
 
-## Go / no-go checklist (T4)
+## Go / no-go checklist (T4) — CLEARED 2026-07-27
 
-- [ ] Target server + worker images built with the `NOETL_COMMAND_BUS`
+- [x] Target server + worker images built with the `NOETL_COMMAND_BUS`
       flag, kind-validated (step 1) — full-functionality e2e green.
-- [ ] Latency on the target image re-measured on representative hardware
+      *(server v3.58.1 / worker v5.81.1.)*
+- [x] Latency on the target image re-measured on representative hardware
       (not the sandbox FS) and within the NATS envelope, including the
       durability posture chosen for the command log.
-- [ ] `ScaledObject` reading `ehdb_feed_total_lag` applied in shadow and
+      **⚠️ Cleared with a caveat** — correctness passed and dispatch stays
+      sub-second, but p50 285–557 ms vs the ~200 ms NATS baseline is a real
+      elevation. Accepted for T4; **open for T5**
+      ([noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205)).
+- [x] `ScaledObject` reading `ehdb_feed_total_lag` applied in shadow and
       observed to track real backlog.
-- [ ] Redelivery + at-least-once verified under an induced worker kill on
-      the target image.
-- [ ] Per-shard writer durability posture decided (fsync-per-append vs
+- [x] Redelivery + at-least-once verified under an induced worker kill on
+      the target image. *(Canary graceful pod-kill 12/12 0-loss on prod;
+      25/25 in kind under load.)*
+- [x] Per-shard writer durability posture decided (fsync-per-append vs
       group-commit) with the crash-window trade-off signed off.
-- [ ] Rollback command rehearsed in kind.
-- [ ] Operator sign-off recorded here with a date.
+- [x] Rollback command rehearsed in kind — and exercised for real on prod
+      in round 2, which rolled back cleanly.
+- [x] **Operator sign-off recorded: 2026-07-27**, explicit human GO,
+      headless synthetic load, no organic traffic.
 
-## Prod execution log — 2026-07-26 (shastaratech prod)
+### Go / no-go checklist (T5 — delete NATS) — NOT cleared
+
+- [ ] Dispatch latency accepted or optimized
+      ([noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205)) —
+      **this is the go/no-go item**; once NATS is deleted there is no cheap
+      comparison left.
+- [ ] `out_of_order_appends` exposed on writer `:9102`
+      ([noetl/ai-meta#206](https://github.com/noetl/ai-meta/issues/206)) so a
+      future feed-ordering regression is directly observable.
+- [ ] A bake window on organic (not synthetic) traffic.
+- [ ] Plaintext NATS credential retired in the same change set
+      ([noetl/ai-meta#188](https://github.com/noetl/ai-meta/issues/188)).
+- [ ] Explicit, separate human approval — T5 is **irreversible**.
+
+## Prod execution log — shastaratech prod
+
+Three rounds. Round 1 held at canary on a topology blocker; round 2 chose the
+topology and failed the full flip on a real bug; round 3 shipped it.
+
+| Round | Date | Outcome |
+| :-- | :-- | :-- |
+| 1 | 2026-07-26 | Step 0 + shadow PASS (2-shard). **Held at canary** — per-shard user-pool blocker → [#202](https://github.com/noetl/ai-meta/issues/202). Rolled back to NATS. |
+| 2 | 2026-07-27 | Option 2 chosen + kind-validated + prod reconfigured to 1 command shard. Shadow + canary PASS. **Full flip FAILED** — ~10% of commands ingested but never claimed, feed `lag=0` → [#203](https://github.com/noetl/ai-meta/issues/203). Rolled back to NATS; prod clean. |
+| 3 | 2026-07-27 | With the #203 fix (server v3.58.1 / worker v5.81.1): **FULL FLIP SUCCEEDED — 80/80, 0 dup, 0 loss.** Bus = EHDB end-to-end. |
+
+### Round 1 — 2026-07-26 (Step 0 + shadow, held at canary)
 
 T4 was run on the **new** shastaratech prod cluster
 (`gke_shastaratech-noetl-prod_us-central1_noetl-prod-autopilot`, project
@@ -172,7 +224,7 @@ human GO. Reproducible IaC + the full executed-run record are in
 `playbooks/194-l1-t4-prod-cutover.md`. Soak windows were compressed to
 synthetic-load correctness gates (no organic-traffic window in one session).
 
-### What was different from this runbook (which was written single-shard)
+#### What was different from this runbook (which was written single-shard)
 
 - **2-shard cluster** — `NOETL_COMMAND_SHARD_COUNT=2`,
   `NOETL_SHARD_SUBJECT_ROUTE=true`; system pool split into
@@ -188,7 +240,7 @@ synthetic-load correctness gates (no organic-traffic window in one session).
   (`ghcr.io/noetl/server@sha256:99b842…`), all worker deploys to **v5.81.0**
   (`ghcr.io/noetl/worker@sha256:27807d…`).
 
-### Results
+#### Results
 
 - **Step 0 (roll forward + writers, bus NATS) — PASS.** server → v3.58.0, all 3
   worker deploys → v5.81.0; both writers up, PVCs Bound; writers **inert** in
@@ -204,7 +256,7 @@ synthetic-load correctness gates (no organic-traffic window in one session).
   lag climbs monotonically (expected — nothing claims in shadow), 0 restarts.
 - **Step 3 (CANARY) — HELD (not attempted).** Blocker below.
 
-### Blocker — per-shard user-pool split (2-shard only)
+#### Blocker — per-shard user-pool split (2-shard only)
 
 On the EHDB bus every command is physically partitioned by `execution_id`
 across the shards — **including the `shared` pool** (proven in shadow: 61/60).
@@ -217,7 +269,7 @@ single deployment** → flipping it to `ehdb` with one claim addr would strand
 ~half the `shared` commands (the ones on the other shard). This split does not
 exist in ops#241 and was never integration-tested — **kind ran single-shard**.
 
-### Two forward paths (human design decision → re-validate on 2-shard kind → prod)
+#### Two forward paths (human design decision → re-validate on 2-shard kind → prod)
 
 1. **Split the user pool per shard** (mirror the system pool): two deployments
    `noetl-worker-rust-shard0` (claim `writer-0:9101`) +
@@ -235,14 +287,144 @@ exist in ops#241 and was never integration-tested — **kind ran single-shard**.
 
 Tracked in [noetl/ai-meta#202](https://github.com/noetl/ai-meta/issues/202).
 
-### Hold state left on prod (clean, reversible)
+#### Hold state left on prod after round 1 (clean, reversible)
 
 Images server **v3.58.0** / workers **v5.81.0** (validated); writers deployed
 but **inert** (`NOETL_COMMAND_BUS=nats`); bus on **NATS** (shadow rolled back
 after the parity gate); everything staged for canary once the #202 decision
-lands. Re-enter shadow with `bash step2-shadow.sh`; revert anything with
-`bash rollback.sh`. **T5 (delete NATS) NOT done** — separate approval, couples
-to [noetl/ai-meta#188](https://github.com/noetl/ai-meta/issues/188).
+landed.
+
+### Round 2 — 2026-07-27 (Option 2 executed; full flip FAILED on a real bug)
+
+**Decision taken: Option 2** — collapse the command-bus axis to a single
+shard. The two sharding axes were proven independent in code (`sharding.rs:172`
+"correctness never depends on affinity"; the command bus reads only
+`NOETL_COMMAND_SHARD_COUNT`, the state materializer only
+`NOETL_RESULT_SHARD_COUNT` plus its own event stream) — so collapsing the
+command bus does **not** touch #166 state sharding.
+
+**Kind re-validation first**, on a rig mirroring prod-after-Option-2
+(dedicated single writer + 2 state-shard system pools +
+`NOETL_COMMAND_SHARD_COUNT=1`): single writer holds all commands
+(`ehdb_feed_total_lag→0`); user pool + both state-shard system pools compete
+exactly-once (**0 dup across 5 consumers**); pod-kill redelivery 8/8 0-loss;
+rollback clean. Three config bugs caught here rather than on prod:
+
+1. the two system pools need a **shared** NATS consumer, or NATS
+   double-delivers while the bus is still `nats`;
+2. the writer needs its `NATS_STREAM` set;
+3. **a writer in `ehdb` mode also needs `NOETL_COMMAND_BUS_CLAIM_ADDR`** —
+   it is a consumer of its own shard too.
+
+**Prod reconfigure to 1 command shard (bus stayed NATS) — clean.** Both system
+pools unified onto a shared broad consumer (`noetl_worker_system_rust`,
+`noetl.commands.system.>`), server `NOETL_COMMAND_SHARD_COUNT=1`, writer-1
+scaled to 0. **#166 state sharding INTACT** — both pools keep
+`NOETL_SHARD_COUNT=2` / index, `STATE_BUILDER=offserver`,
+`STATE_SHARD_WRITE=true`; state builder healthy. Gate 12/12.
+
+**Then shadow PASS and canary PASS — but the full flip FAILED.** Under the
+full flip roughly **10% of commands were ingested into the writer feed and
+never delivered to any claimer**, and feed `lag` read **0** the whole time, so
+the loss was silent. Rolled back to NATS; prod left clean. Filed as
+[noetl/ai-meta#203](https://github.com/noetl/ai-meta/issues/203).
+
+#### The #203 bug and its fix (read this before running a cutover)
+
+**Root cause — an out-of-order append versus the feed cursor.** The command
+feed's producer (noetl-server) assigned each record's sort key itself — the
+command's snowflake `event_id` — and the single writer trusted it. But the
+`Dataset` contract the feed cursor and range pruning depend on is *"records
+are appended in ascending sort_key order within a partition"*. Snowflake ids
+are **sparse**, and under concurrent publish a **lower id can reach the writer
+after a higher one**. Then:
+
+1. the follower cursor has already advanced to the higher key
+   (`ChangeFeed::poll` sets `cursor = max sort_key read`);
+2. `refill` reads `read_partition_after(shard, cursor)` → only `> cursor` →
+   the late lower key is filtered out, never enters `pending`, never
+   delivered;
+3. `lag()` is cursor-relative too, so the lost record — below the cursor — is
+   **never counted**. Silent loss, `lag=0`.
+
+**Fix — the writer assigns the ordering key** (`append_writer_assigned`), so
+the ascending contract is guaranteed by the only component that can guarantee
+it. [noetl/ehdb#300](https://github.com/noetl/ehdb/pull/300) → ehdb `d4b6235`
+→ **noetl-worker v5.81.1** (the writer host lives in the worker, so this is
+the image that carries the runtime fix) + **noetl-server v3.58.1**. A new
+`out_of_order_appends` counter records the condition — **not yet exposed on
+`:9102`**, tracked as
+[noetl/ai-meta#206](https://github.com/noetl/ai-meta/issues/206).
+
+**Kind re-validation under sustained load, identical 40-concurrent burst:**
+
+| | delivered | stuck (`command.issued`, no `command.claimed`) | feed lag |
+|---|---|---|---|
+| pre-fix | **17/40** | **23 permanent** | **0** (silent) |
+| post-fix (v5.81.1) | **41/41** | **0** | 0 |
+
+Plus exactly-once 335=335 (0 dup), graceful pod-kill redelivery 25/25, #166
+state sharding intact, rollback to `nats` clean.
+
+### Round 3 — 2026-07-27 (FULL FLIP SUCCEEDED — bus = EHDB end-to-end)
+
+Fixed images deployed by **digest** (server **v3.58.1**
+`@sha256:5a73f4a5…`, worker **v5.81.1** `@sha256:db156fa6…`, copied
+ghcr→project AR with `crane`), then the same staged Option-2 sequence re-run:
+
+- **Step 0** (bus NATS, roll forward): **20/20**.
+- **Shadow**: **0 divergence** — 123 published == 123 in the feed on the
+  single writer; writer flat.
+- **Canary** (user pool → `ehdb`): **30/30**; **pool isolation — 0 system
+  claims** by the user pool (the hard requirement); graceful pod-kill
+  redelivery **12/12, 0 loss**.
+- **Full flip** (both system pools + server → `ehdb`): **30/30 + 50/50 soak =
+  80/80, 0 dup, 0 loss**; server `NATS_pub=0`; feed lag → 0; writer **0
+  restarts**; **#166 state sharding intact throughout**.
+
+The ~10% silent loss that failed round 2 was **gone at the exact same stage**.
+[#203](https://github.com/noetl/ai-meta/issues/203) closed as prod-validated.
+
+#### State left on prod (current)
+
+**The production command bus is EHDB.** Server + all worker pools run
+`NOETL_COMMAND_BUS=ehdb` on server **v3.58.1** / worker **v5.81.1**, single
+command shard, one writer on a `premium-rwo` PVC.
+
+**NATS is still installed** and is the rollback path — one command:
+
+```
+kubectl -n noetl set env deploy/noetl-server-rust \
+  deploy/noetl-worker-rust deploy/noetl-worker-system-pool \
+  deploy/noetl-worker-system-pool-shard1 NOETL_COMMAND_BUS=nats
+```
+
+`bash rollback.sh` in `playbooks/194-l1-t4-prod-iac/` reverts the rest.
+
+**T5 (delete NATS) NOT done** — separate, irreversible approval; see the T5
+checklist above. It couples
+[noetl/ai-meta#188](https://github.com/noetl/ai-meta/issues/188) (the
+plaintext NATS credential retires with NATS) and is gated on
+[noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch
+latency).
+
+#### Latency — the one number that got worse
+
+Measured on the same cluster and the same synthetic load, command
+`issued → claimed`:
+
+| Bus | p50 | p99 | min |
+|---|---|---|---|
+| NATS (baseline) | ~200 ms | — | — |
+| **EHDB (post-flip)** | **285–557 ms** (load-variable) | ~1040 ms | ~145 ms |
+
+Roughly **1.5–2.8×** the NATS baseline. Sub-second, and it affected neither
+correctness nor completion — but it is a real regression on the hot dispatch
+path, and it is the **open go/no-go item for T5**. Two plausible contributors,
+not yet isolated: the 250 ms **poll**-claim interval versus NATS's push
+delivery (a push variant is already possible — the `FeedWriter::tip_receiver()`
+seam exists), and the writer-side ordering-key append the #203 fix added.
+Tracked in [noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205).
 
 ## Related
 
@@ -253,3 +435,13 @@ to [noetl/ai-meta#188](https://github.com/noetl/ai-meta/issues/188).
   [Runbook — Prod Cutover: Event-Log Tier](Runbook-Prod-Cutover-EventLog).
 - [noetl/ai-meta#188](https://github.com/noetl/ai-meta/issues/188) — retire
   the plaintext NATS credential as part of T5.
+- [noetl/ai-meta#202](https://github.com/noetl/ai-meta/issues/202) — the
+  1-shard-vs-split decision. **Closed**: Option 2 chosen, executed,
+  prod-validated.
+- [noetl/ai-meta#203](https://github.com/noetl/ai-meta/issues/203) — the feed
+  delivery-loss bug that failed round 2. **Closed**, fixed in
+  [noetl/ehdb#300](https://github.com/noetl/ehdb/pull/300).
+- [noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205) — dispatch
+  latency vs NATS. **Open — the T5 go/no-go item.**
+- [noetl/ai-meta#206](https://github.com/noetl/ai-meta/issues/206) — expose
+  `out_of_order_appends` on the writer `:9102`. **Open.**

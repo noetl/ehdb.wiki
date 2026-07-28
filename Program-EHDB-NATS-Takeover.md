@@ -1,19 +1,24 @@
 # Program: EHDB Layered Platform (L0→L3) — NATS Takeover is L1
 
-**Status: L0 foundation COMPLETE (D1–D10); L1 NATS-takeover T0–T3 shadow arc
-COMPLETE + merged (2026-07-18) — T4 command-bus cutover + T5 delete-NATS are
-human-gated next.** This page tracks EHDB's evolution into a layered platform.
+**Status: L0 foundation COMPLETE (D1–D10); L1 NATS-takeover ✅ T4 COMPLETE —
+the EHDB feed is the PRODUCTION command bus on shastaratech prod as of
+2026-07-27 (80/80, 0 loss, 0 dup). NATS remains installed as the rollback
+path; T5 (delete NATS) is held on the human.** This page tracks EHDB's
+evolution into a layered platform.
 The **NATS takeover is now L1** of that platform, not the whole program — it
 sits on an **L0 noetl-native replicated object store** that provides
 durability/replication.
 
-### L1 (NATS takeover) build status — T0–T3 shadow, all MERGED
+### L1 (NATS takeover) build status — T0–T4 done, T5 held
 
 Topology **(c) per-shard-writer-as-broker**: the per-shard writer owns the
 durable log **and** owns delivery; the control plane only publishes to the
 writer; workers subscribe directly (one hop = NATS parity). Built in the new
-**`ehdb-feed`** crate over the L0 `Watch(shard,cursor)` change-feed. Additive,
-kind/local, **NATS still authoritative, no prod**.
+**`ehdb-feed`** crate over the L0 `Watch(shard,cursor)` change-feed.
+
+**T4 shipped to production 2026-07-27** — commands now flow
+server → writer → worker over the EHDB feed on shastaratech prod, with NATS
+kept installed only as the rollback path.
 
 | Phase | What | Status |
 | :-- | :-- | :-- |
@@ -21,11 +26,27 @@ kind/local, **NATS still authoritative, no prod**.
 | **T1** | consumer groups + ack / ack_wait redelivery + shard routing (`ShardConsumerGroup`) | **MERGED** ([#292](https://github.com/noetl/ehdb/pull/292)) — competing consumers, at-least-once, crash-redelivery (0 loss), committed-cursor resume |
 | **T2** | KEDA lag signal — per-shard backlog gauge + Prometheus `/metrics` | **MERGED** ([#293](https://github.com/noetl/ehdb/pull/293)) — ready **before** T4 (hard-ordering rule) |
 | **T3** | gateway/SPA live feed over SSE (`serve_sse`) | **MERGED** ([#294](https://github.com/noetl/ehdb/pull/294)) — `id:`/`Last-Event-ID` = cursor/resume, 0-missed/0-dup reconnect |
-| **T4** | **command-bus cutover** (flip the live path off NATS) | **PREPARED, NOT EXECUTED** — human-gated; see [Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover) |
-| **T5** | **delete NATS** (irreversible) | **GATED** — separate approval, after T4 bakes |
+| **T4** | **command-bus cutover** (flip the live path off NATS) | ✅ **EXECUTED ON PROD 2026-07-27** — Option-2 single command shard; shadow 0-divergence → canary 30/30 (0 system claims, 12/12 redelivery) → **full flip 80/80, 0 dup, 0 loss**, server `NATS_pub=0`, #166 state sharding intact. Server **v3.58.1** / worker **v5.81.1**. Took three rounds — see the runbook's execution log |
+| **T5** | **delete NATS** (irreversible) | **HELD on the human** — gated on [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch latency, the go/no-go item) + [#206](https://github.com/noetl/ai-meta/issues/206) (`out_of_order_appends` on `:9102`) + an organic-traffic bake; couples [#188](https://github.com/noetl/ai-meta/issues/188) |
 
-The latency finding (why T0's first 4ms number was not a design-fork) and the
-full cutover plan + one-command rollback live in
+**The bug T4 had to clear.** Round 2's full flip failed on a real defect:
+under concurrent publish, sparse snowflake ids could reach the single writer
+**out of order**, land below the follower cursor, and be filtered out of the
+feed forever — silently, with `lag=0`. Fixed by having the **writer** assign
+the ordering key ([noetl/ehdb#300](https://github.com/noetl/ehdb/pull/300) →
+ehdb `d4b6235`), which is the only place the ascending-`sort_key` contract can
+actually be guaranteed. Kind before/after on an identical 40-concurrent burst:
+**17/40 → 41/41**. Tracked and closed as
+[noetl/ai-meta#203](https://github.com/noetl/ai-meta/issues/203).
+
+**The one number that got worse.** EHDB command dispatch (`issued→claimed`) is
+**p50 285–557 ms** vs the ~200 ms NATS baseline — sub-second, correctness
+unaffected, but ~1.5–2.8×. Suspects: the 250 ms poll-claim interval (vs NATS
+push) and the writer-side ordering-key append. This is the T5 go/no-go item —
+[noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205).
+
+The latency finding (why T0's first 4ms number was not a design-fork), the
+full three-round prod execution log, and the one-command rollback live in
 [Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover).
 
 ### L0 build status (engine slices L0.1–L0.7)

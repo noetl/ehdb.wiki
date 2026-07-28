@@ -405,7 +405,15 @@ system reaches its self-hosting milestone.
   committed/materialized-only reads. Five forks flagged for decision
   (wire / surface / placement / auth / read-only-MVP).
 - [Program: EHDB Layered Platform (NATS takeover is L1)](Program-EHDB-NATS-Takeover)
-  (**decision + plan recorded 2026-07-15; nothing built yet**). **PROGRAM
+  — **L0 COMPLETE (D1–D10); L1 T0–T4 COMPLETE: the EHDB feed is the
+  PRODUCTION command bus on shastaratech prod since 2026-07-27** (80/80,
+  0 loss, 0 dup; server v3.58.1 / worker v5.81.1). NATS is still installed
+  as the rollback path; **T5 (delete NATS) is held on the human**, gated on
+  [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch
+  latency p50 285–557 ms vs ~200 ms NATS) and
+  [#206](https://github.com/noetl/ai-meta/issues/206). Execution log:
+  [Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover).
+  **PROGRAM
   INVARIANT: EHDB is noetl-internal-only — a fixed set of predefined datasets
   (event log, commands, projections, KV, object/blob, vector, catalog, runtime,
   system-WASM, provider-facts), NOT a general-purpose DB** (no arbitrary
