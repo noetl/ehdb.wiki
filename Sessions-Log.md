@@ -1,5 +1,66 @@
 # Sessions Log
 
+## 2026-07-28 (L1 #205): 🔬 command-bus dispatch latency ROOT-CAUSED + FIXED — group commit + off-lock fsync + pipelined publish
+
+**Headline.** The post-T4 latency regression (`issued → claimed` p50
+285–557 ms vs ~200 ms NATS) is **not** the poll-claim path and **not** the
+#203 writer-assigned key. It is posture-A `fsync` held inside the engine
+lock, multiplied by the control plane holding one publish mutex across the
+whole round-trip.
+
+**Attribution** — new `ehdb-feed/examples/dispatch_bench` rebuilds the
+deployed topology on loopback and splits the wall time per hop:
+
+| Hop | Measured |
+| :-- | :-- |
+| publisher-mutex wait | 0 ms @1 pub → 64 ms @16 → **282 ms @64** |
+| publish RTT | ~4.0 ms flat |
+| append (`fsync`) | **~4.0 ms flat** → bus ceiling ~230 cmd/s |
+| delivery (ack → member holds it) | **16–33 µs, flat in member count** |
+
+Delivery being microseconds and flat is what exonerates the claim path:
+the 250 ms poll interval is a **cap on the `tip_receiver` park** so
+`ack_wait` redeliveries surface, not a floor.
+
+**Fix** ([ehdb#301](https://github.com/noetl/ehdb/pull/301)) — three parts,
+the first two inert without the third:
+
+1. `FlushPolicy::CallerDriven` + `L0Engine::take_sync_handles` — `FeedWriter`
+   owns its commit points and `fsync`s through a **duplicated fd after
+   releasing the engine lock**, so the syscall stops stalling claimers.
+2. `FeedWriter::append_batch` group commit + a reader/committer split in
+   `serve_ingest`; it takes what has *already* queued and **never waits to
+   fill a batch**, so a lone record is unchanged.
+3. `PipelinedPublishClient` / `PublishRouter::publish(&self)` — without it
+   only one record is ever in flight and nothing can be batched.
+
+Durability, ordering (#203) and exactly-once unchanged by construction;
+`out_of_order_appends` asserted **0** against the real counter under 400
+concurrent in-flight publishes.
+
+**Result** — publish-submit → member holds the command: **281 ms → 6.7 ms
+p50** at 64 publishers / 24 claimers, **flat in concurrency** instead of
+growing, 225 → 6 983 cmd/s. Residual ~6 ms is the durable-ack `fsync`
+itself — a floor NATS JetStream does not pay per message.
+
+**Kind** — correctness PASS on all dimensions (370/370 delivered, 0
+unclaimed, 0 dup, pod-kill redelivery 0-loss, lag→0, 0 restarts, #166
+intact). Latency is **not resolvable there**: per-`fsync` on the writer PVC
+is ~1 ms → bus ceiling ≈1 000 cmd/s, but the 3×4-slot worker pool on a
+6-vCPU VM peaks at 28–131 cmd/s, so the bus is never the bottleneck (two
+identical passes differed 4× in p50). The prod re-measure is the real gate.
+
+**Two pre-existing defects found and filed**
+([noetl/ai-meta#208](https://github.com/noetl/ai-meta/issues/208)), both
+blocking T5: workers **never redial a restarted writer** (blocked
+`claim_next` read, no keepalive → permanent wedge, 0/30 claimed), and a
+restarted writer **replays its whole shard from cursor 0**
+(`from_cursor = 0` hardcoded; observed lag 2 738 draining at ~1/s).
+
+Adoption: [server#289](https://github.com/noetl/server/pull/289),
+[worker#195](https://github.com/noetl/worker/pull/195) (draft until the
+ehdb pin can point at `main`). Tracking:
+[noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205).
 ## 2026-07-27 (L1 T4): 🚀 EHDB IS THE PRODUCTION COMMAND BUS — full flip succeeded on shastaratech prod after fixing a silent feed-delivery loss
 
 The L1 NATS takeover reached production. Commands now flow

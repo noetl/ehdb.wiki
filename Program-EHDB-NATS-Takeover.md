@@ -27,7 +27,7 @@ kept installed only as the rollback path.
 | **T2** | KEDA lag signal — per-shard backlog gauge + Prometheus `/metrics` | **MERGED** ([#293](https://github.com/noetl/ehdb/pull/293)) — ready **before** T4 (hard-ordering rule) |
 | **T3** | gateway/SPA live feed over SSE (`serve_sse`) | **MERGED** ([#294](https://github.com/noetl/ehdb/pull/294)) — `id:`/`Last-Event-ID` = cursor/resume, 0-missed/0-dup reconnect |
 | **T4** | **command-bus cutover** (flip the live path off NATS) | ✅ **EXECUTED ON PROD 2026-07-27** — Option-2 single command shard; shadow 0-divergence → canary 30/30 (0 system claims, 12/12 redelivery) → **full flip 80/80, 0 dup, 0 loss**, server `NATS_pub=0`, #166 state sharding intact. Server **v3.58.1** / worker **v5.81.1**. Took three rounds — see the runbook's execution log |
-| **T5** | **delete NATS** (irreversible) | **HELD on the human** — gated on [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch latency, the go/no-go item) + [#206](https://github.com/noetl/ai-meta/issues/206) (`out_of_order_appends` on `:9102`) + an organic-traffic bake; couples [#188](https://github.com/noetl/ai-meta/issues/188) |
+| **T5** | **delete NATS** (irreversible) | **HELD on the human** — gated on [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch latency — **root-caused + fix in flight**, see below) + [#208](https://github.com/noetl/ai-meta/issues/208) (**writer-restart survival** — the bus does not currently recover from a writer restart) + [#206](https://github.com/noetl/ai-meta/issues/206) (`out_of_order_appends` on `:9102`) + an organic-traffic bake; couples [#188](https://github.com/noetl/ai-meta/issues/188) |
 
 **The bug T4 had to clear.** Round 2's full flip failed on a real defect:
 under concurrent publish, sparse snowflake ids could reach the single writer
@@ -39,15 +39,51 @@ actually be guaranteed. Kind before/after on an identical 40-concurrent burst:
 **17/40 → 41/41**. Tracked and closed as
 [noetl/ai-meta#203](https://github.com/noetl/ai-meta/issues/203).
 
-**The one number that got worse.** EHDB command dispatch (`issued→claimed`) is
-**p50 285–557 ms** vs the ~200 ms NATS baseline — sub-second, correctness
-unaffected, but ~1.5–2.8×. Suspects: the 250 ms poll-claim interval (vs NATS
-push) and the writer-side ordering-key append. This is the T5 go/no-go item —
-[noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205).
+**The one number that got worse — now root-caused and fixed.** EHDB command
+dispatch (`issued→claimed`) came out of the flip at **p50 285–557 ms** vs the
+~200 ms NATS baseline — sub-second, correctness unaffected, but ~1.5–2.8×, and
+the T5 go/no-go item ([noetl/ai-meta#205](https://github.com/noetl/ai-meta/issues/205)).
+Both suspects named at the time — the 250 ms poll-claim interval and the
+writer-side ordering-key append — turned out **not** to be the cause. See
+[Dispatch latency after T4](#dispatch-latency-after-t4--root-caused-and-fixed-205)
+below.
 
 The latency finding (why T0's first 4ms number was not a design-fork), the
 full three-round prod execution log, and the one-command rollback live in
 [Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover).
+
+### Dispatch latency after T4 — root-caused and fixed (#205)
+
+The flip was correct but slower than NATS: `issued → claimed` **p50
+285–557 ms** against a ~200 ms baseline. Attributed 2026-07-28 with a
+per-hop harness (`ehdb-feed/examples/dispatch_bench`, reproduces the
+deployed topology on loopback). **Neither suspected cause was real:**
+
+- **The poll-claim path is not the cost.** Delivery (writer ack → a member
+  holds the command) is **16–33 µs and flat from 3 → 24 members**.
+  `claim_next` already parks on `FeedWriter::tip_receiver()`;
+  `DEFAULT_POLL_INTERVAL_MS = 250` caps that park so `ack_wait`
+  redeliveries still surface — it is not a polling floor.
+- **The #203 writer-assigned key is not the cost.** It is
+  `global_sequence + 1` — arithmetic, no I/O.
+
+The cost is the **durability posture**, exactly the dimension T0 flagged
+as separately tunable. Posture A (`FlushPolicy::EveryAppend`) pays a
+blocking `fsync` per command **inside the engine lock**, capping the bus
+at ~230 cmd/s and stalling claimers (who need that lock to poll). The
+control plane then held one `Mutex<PublishRouter>` across the whole
+round-trip, making the publish path a queue of depth
+`concurrency × fsync` — **282 ms at 64 concurrent publishers**, i.e. the
+prod p50.
+
+Fixed in [ehdb#301](https://github.com/noetl/ehdb/pull/301): off-lock
+`fsync` through a duplicated fd, `FeedWriter::append_batch` group commit
+(never waits to fill a batch), and a pipelined publish client. Durability,
+ordering and exactly-once are unchanged — a returned sort key is still
+`fsync`ed before it is handed back, and keys are still writer-assigned and
+strictly ascending. Result: **281 ms → 6.7 ms p50**, flat in concurrency,
+225 → 6 983 cmd/s. T0's note that *"group-commit amortizes"* the posture-A
+cost is what this implements.
 
 ### L0 build status (engine slices L0.1–L0.7)
 

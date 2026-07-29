@@ -106,6 +106,24 @@ system reaches its self-hosting milestone.
 
 ## Current Implementation Notes
 
+- **L1 command-bus dispatch latency root-caused + fixed (2026-07-28).**
+  After the T4 flip the bus was correct but ran `issued → claimed` at p50
+  285–557 ms vs a ~200 ms NATS baseline. Per-hop attribution
+  (`ehdb-feed/examples/dispatch_bench`) cleared both suspects — delivery
+  is **16–33 µs and flat in member count**, so the poll-claim path is not
+  the cost, and the #203 writer-assigned key is pure arithmetic. The cost
+  is posture-A `fsync` taken **inside the engine lock** (~4 ms, ceiling
+  ~230 cmd/s) multiplied by the control plane holding one publish mutex
+  across the round-trip (a queue of `concurrency × fsync` — 282 ms at 64
+  publishers). Fixed by off-lock `fsync` via a duplicated fd, group commit
+  (`FeedWriter::append_batch`), and a pipelined publish client
+  ([ehdb#301](https://github.com/noetl/ehdb/pull/301)): **281 ms → 6.7 ms
+  p50**, flat in concurrency, 225 → 6 983 cmd/s, with durability, ordering
+  and exactly-once unchanged. Two pre-existing writer-restart defects found
+  alongside and filed as
+  [noetl/ai-meta#208](https://github.com/noetl/ai-meta/issues/208) — both
+  block T5. See [Program — EHDB NATS Takeover](Program-EHDB-NATS-Takeover).
+
 - **Performance & load testing (Phase 1) — engine micro-benchmarks landed
   (2026-07-08).** Deterministic criterion benches over all five reference
   drivers + the durable segment event-log backend
