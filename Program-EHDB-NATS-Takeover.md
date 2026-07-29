@@ -27,7 +27,7 @@ kept installed only as the rollback path.
 | **T2** | KEDA lag signal — per-shard backlog gauge + Prometheus `/metrics` | **MERGED** ([#293](https://github.com/noetl/ehdb/pull/293)) — ready **before** T4 (hard-ordering rule) |
 | **T3** | gateway/SPA live feed over SSE (`serve_sse`) | **MERGED** ([#294](https://github.com/noetl/ehdb/pull/294)) — `id:`/`Last-Event-ID` = cursor/resume, 0-missed/0-dup reconnect |
 | **T4** | **command-bus cutover** (flip the live path off NATS) | ✅ **EXECUTED ON PROD 2026-07-27** — Option-2 single command shard; shadow 0-divergence → canary 30/30 (0 system claims, 12/12 redelivery) → **full flip 80/80, 0 dup, 0 loss**, server `NATS_pub=0`, #166 state sharding intact. Server **v3.58.1** / worker **v5.81.1**. Took three rounds — see the runbook's execution log |
-| **T5** | **delete NATS** (irreversible) | **HELD on the human** — gated on [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch latency — **root-caused + fix in flight**, see below) + [#208](https://github.com/noetl/ai-meta/issues/208) (**writer-restart survival** — the bus does not currently recover from a writer restart) + [#206](https://github.com/noetl/ai-meta/issues/206) (`out_of_order_appends` on `:9102`) + an organic-traffic bake; couples [#188](https://github.com/noetl/ai-meta/issues/188) |
+| **T5** | **delete NATS** (irreversible) | **HELD on the human** — gated on [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch latency — **root-caused; engine fix MERGED** as ehdb `03e94be`, adoption held to bundle with #208 so prod deploys once; the prod re-measure is still outstanding — see below) + [#208](https://github.com/noetl/ai-meta/issues/208) (**writer-restart survival** — the bus does not currently recover from a writer restart) + [#206](https://github.com/noetl/ai-meta/issues/206) (`out_of_order_appends` on `:9102`) + an organic-traffic bake; couples [#188](https://github.com/noetl/ai-meta/issues/188) |
 
 **The bug T4 had to clear.** Round 2's full flip failed on a real defect:
 under concurrent publish, sparse snowflake ids could reach the single writer
@@ -76,7 +76,8 @@ round-trip, making the publish path a queue of depth
 `concurrency × fsync` — **282 ms at 64 concurrent publishers**, i.e. the
 prod p50.
 
-Fixed in [ehdb#301](https://github.com/noetl/ehdb/pull/301): off-lock
+Fixed in [ehdb#301](https://github.com/noetl/ehdb/pull/301) — **merged to
+`main` as `03e94be` on 2026-07-29**: off-lock
 `fsync` through a duplicated fd, `FeedWriter::append_batch` group commit
 (never waits to fill a batch), and a pipelined publish client. Durability,
 ordering and exactly-once are unchanged — a returned sort key is still
@@ -84,6 +85,18 @@ ordering and exactly-once are unchanged — a returned sort key is still
 strictly ascending. Result: **281 ms → 6.7 ms p50**, flat in concurrency,
 225 → 6 983 cmd/s. T0's note that *"group-commit amortizes"* the posture-A
 cost is what this implements.
+
+**Deploy posture.** The engine fix is on ehdb `main`; the adopting pins
+([server#289](https://github.com/noetl/server/pull/289),
+[worker#195](https://github.com/noetl/worker/pull/195)) are ready and
+mergeable at `03e94be` but deliberately **not merged** — they bundle with the
+[#208](https://github.com/noetl/ai-meta/issues/208) writer-restart adoption so
+prod rolls **once** and both changes are re-measured in the same rollout.
+Nothing is in prod yet, and the `issued → claimed` re-measure against the
+~200 ms NATS baseline remains the T5 go/no-go input. It cannot come from kind:
+the kind worker pool peaks at 28–131 cmd/s against a ~1 000 cmd/s bus ceiling
+there, so the publish queue this fix removes never forms (two identical passes
+differed 4× in p50).
 
 ### L0 build status (engine slices L0.1–L0.7)
 
