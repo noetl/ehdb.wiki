@@ -1,5 +1,66 @@
 # Sessions Log
 
+## 2026-07-30 (L1 #208): 🔁 the command bus survives a writer restart — both defects fixed, a third found
+
+**Headline.** Restarting **only** the per-shard writer left the bus not
+delivering, two ways — and both were recoverable only by flipping
+`NOETL_COMMAND_BUS` back to NATS, which **T5 removes**. Fixed off `main` at
+`03e94be` (#205's group commit is the base), plus a **third** defect found in
+the server's publish path while validating.
+
+**Defect 1 — claimers never noticed.** `claim_next` blocks in a read until a
+command is available, so a writer pod that goes away leaves the socket
+**half-open**: no data, no error, and every redial path hangs off an `Err` that
+never comes. Fixed with **TCP keepalive on every `ehdb-feed` socket** (~11 s
+detection with no FIN/RST) **plus a negotiated coordinator heartbeat** — one
+beat up front arms a 3-missed-beat read deadline for the connection, and it also
+catches a writer that is *alive but stuck*, which keepalive cannot. Heartbeats
+only go to a client that asked, so the wire stays backward compatible.
+
+**Defect 2 — the restarted writer replayed its whole shard** (`from_cursor = 0`;
+kind lag **2738** draining at ~1/s, each stale record costing a control-plane
+round-trip). `CursorStore` persists `committed_cursor()` atomically beside the
+log; `ClaimCoordinator::resume` starts there; the cursor is **clamped to the
+reopened tip** (a log that lost an unsealed part reopens *behind* it, and an
+unclamped cursor no future key can exceed would take the bus permanently dark);
+the worker **seals the log on SIGTERM**. `ehdb_feed_shard_committed{shard}` is
+now on `:9102` — lag reads 0 both when caught up and when a replay just
+finished, so the cursor is the series to watch.
+
+**Defect 3 — the server dropped one command per restart.** The first publish
+after a restart discovers the dead socket by using it; the router was dropped
+for the *next* command but this one was lost (`command.issued` durable, nothing
+on the bus, HTTP 500). Now redialed and retried, 3 attempts 250 ms apart.
+
+**Kind, before/after in the same cluster:**
+
+| Check | Released `worker:5.81.1` | Fixed |
+| :-- | :-- | :-- |
+| Writer-only restart, fire, workers untouched | **21 issued / 0 claimed**, lag frozen 3094 for 100 s | 61 issued / 60 claimed, claimers redialed in **~2 s** |
+| Lag right after the restart | 3072 (whole log) | **0**, `resumed from_cursor=3246 origin="persisted"` |
+| Writer restarted **mid-burst** (30 execs) | — | **30/30 completed**, 0 dupes, lag → 0 |
+| Force-kill a worker mid-burst | — | 39 issued / **39 claimed** / 0 dupes |
+| Pool isolation + #166 | — | **0** cross-pool claims; 84 + 83 on the two system shards |
+| Idle bus 10 min | — | **0** spurious redials |
+
+9 new tests in `crates/ehdb-feed/tests/restart_recovery.rs` + 5 in `cursor.rs`;
+the no-FIN wedge is driven deterministically through a relay that holds the
+socket open and stops forwarding (killing a listener sends a FIN, which a
+blocking read *does* surface, so it would not reproduce the defect). Gate green
+on rustc 1.97.1.
+
+**Posture.** [ehdb#302](https://github.com/noetl/ehdb/pull/302) +
+[worker#196](https://github.com/noetl/worker/pull/196) +
+[server#290](https://github.com/noetl/server/pull/290) — **all held for
+review**, stacked so prod deploys **once** with #205. Kind restored to
+`NOETL_COMMAND_BUS=nats`; **nothing in prod**.
+
+**Follow-up.** The SIGTERM seal races in-flight ingest — one command per restart
+was acked and still lost with the unsealed part, recovered by the orchestrator
+re-issuing ~30 s later (all 30 executions completed), so a latency artifact
+rather than loss. Clean fix: stop accepting ingest before sealing; the crash
+path needs L0-level recovery of local unsealed parts.
+
 ## 2026-07-28 (L1 #205): 🔬 command-bus dispatch latency ROOT-CAUSED + FIXED — group commit + off-lock fsync + pipelined publish
 
 **Headline.** The post-T4 latency regression (`issued → claimed` p50

@@ -27,7 +27,7 @@ kept installed only as the rollback path.
 | **T2** | KEDA lag signal — per-shard backlog gauge + Prometheus `/metrics` | **MERGED** ([#293](https://github.com/noetl/ehdb/pull/293)) — ready **before** T4 (hard-ordering rule) |
 | **T3** | gateway/SPA live feed over SSE (`serve_sse`) | **MERGED** ([#294](https://github.com/noetl/ehdb/pull/294)) — `id:`/`Last-Event-ID` = cursor/resume, 0-missed/0-dup reconnect |
 | **T4** | **command-bus cutover** (flip the live path off NATS) | ✅ **EXECUTED ON PROD 2026-07-27** — Option-2 single command shard; shadow 0-divergence → canary 30/30 (0 system claims, 12/12 redelivery) → **full flip 80/80, 0 dup, 0 loss**, server `NATS_pub=0`, #166 state sharding intact. Server **v3.58.1** / worker **v5.81.1**. Took three rounds — see the runbook's execution log |
-| **T5** | **delete NATS** (irreversible) | **HELD on the human** — gated on [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch latency — **root-caused; engine fix MERGED** as ehdb `03e94be`, adoption held to bundle with #208 so prod deploys once; the prod re-measure is still outstanding — see below) + [#208](https://github.com/noetl/ai-meta/issues/208) (**writer-restart survival** — the bus does not currently recover from a writer restart) + [#206](https://github.com/noetl/ai-meta/issues/206) (`out_of_order_appends` on `:9102`) + an organic-traffic bake; couples [#188](https://github.com/noetl/ai-meta/issues/188) |
+| **T5** | **delete NATS** (irreversible) | **HELD on the human** — gated on [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch latency — **root-caused; engine fix MERGED** as ehdb `03e94be`, adoption held to bundle with #208 so prod deploys once; the prod re-measure is still outstanding — see below) + [#208](https://github.com/noetl/ai-meta/issues/208) (**writer-restart survival** — both defects **fixed + kind-validated** 2026-07-30, plus a third found in the server publish path; [ehdb#302](https://github.com/noetl/ehdb/pull/302) / [worker#196](https://github.com/noetl/worker/pull/196) / [server#290](https://github.com/noetl/server/pull/290) **held for review**, bundled with #205 so prod deploys once) + [#206](https://github.com/noetl/ai-meta/issues/206) (`out_of_order_appends` on `:9102`) + an organic-traffic bake; couples [#188](https://github.com/noetl/ai-meta/issues/188) |
 
 **The bug T4 had to clear.** Round 2's full flip failed on a real defect:
 under concurrent publish, sparse snowflake ids could reach the single writer
@@ -97,6 +97,99 @@ Nothing is in prod yet, and the `issued → claimed` re-measure against the
 the kind worker pool peaks at 28–131 cmd/s against a ~1 000 cmd/s bus ceiling
 there, so the publish queue this fix removes never forms (two identical passes
 differed 4× in p50).
+
+### Writer-restart survival — both defects fixed (#208)
+
+The bus did not survive a restart of the per-shard writer alone — a node drain,
+an image bump, an OOM — in two independent ways, and both were only recoverable
+by flipping `NOETL_COMMAND_BUS` back to NATS, which **T5 removes**. Fixed in
+[ehdb#302](https://github.com/noetl/ehdb/pull/302) (branched off `03e94be`, so
+the #205 group-commit work is the base), adopted by
+[worker#196](https://github.com/noetl/worker/pull/196) and
+[server#290](https://github.com/noetl/server/pull/290).
+
+**Defect 1 — claimers never noticed.** `ClaimClient::claim_next` blocks in a
+read until a command is available, so a writer pod that goes away leaves the
+socket **half-open**: no data, no error, and every redial path in the crate and
+its callers hangs off an `Err` that never comes. Observed in kind as **0 of 30
+commands claimed, indefinitely, with nothing in any log**. Two mechanisms now
+cover it, because they catch different failures:
+
+- **TCP keepalive on every `ehdb-feed` socket** (`configure_stream`; claim,
+  publish, feed and SSE). A dead peer becomes an ordinary `io::Error` in ~11 s
+  (5 s idle + 3 × 2 s probes) even when no FIN/RST arrives — the usual case
+  when a pod's veth and conntrack entry go away with it.
+- **A negotiated coordinator heartbeat.** A client that asks (`heartbeat_ms` on
+  `ClaimReq::Next`, default 5 s) gets one beat **up front**, which arms a
+  3-missed-beat read deadline for the connection's whole life, and another
+  whenever a claim parks that long. This is what catches a writer that is
+  *alive but stuck*; keepalive cannot, since the peer's kernel answers it.
+
+Backward compatible in both directions: heartbeats only go to a client that
+asked, and a client whose peer never heartbeats disarms its deadline and falls
+back to keepalive-only.
+
+**Defect 2 — the restarted writer replayed its whole shard.** The coordinator
+was rebuilt at `from_cursor = 0`, so every record still in the log was
+re-delivered — kind showed `ehdb_feed_shard_lag{shard="0"} 2738` right after a
+routine restart, draining at ~1 record/s because each stale record costs a
+control-plane round-trip to learn it is already claimed. `CursorStore` now
+persists `committed_cursor()` atomically beside the shard's log (the writer's
+own volume) and `ClaimCoordinator::resume` starts there. Two details are
+load-bearing:
+
+- **The stored cursor is clamped to the reopened log's tip.** The engine
+  resumes from its durable manifest, so a log that lost an unsealed active part
+  can reopen *behind* the cursor — and since the writer then re-issues keys
+  from its recovered sequence, a cursor no future key can exceed would filter
+  out every record and take the bus **permanently dark**.
+- **The writer seals its log on SIGTERM** (worker side). Records in an unsealed
+  part are invisible after a reopen even though every append `fsync`ed them, so
+  without the seal a rollout restart drops the tail of the command log.
+
+`ehdb_feed_shard_committed{shard="N"}` is now on the writer `:9102`: lag reads
+0 both when caught up and when a replay has just finished, so the committed
+cursor is the series to watch across a restart.
+
+**Defect 3, found while validating — the server dropped one command per
+restart.** `EhdbCommandPublisher` holds live sockets; the first publish after a
+writer restart discovers the dead socket by using it. Dropping the router made
+the *next* command redial, but the one that hit the broken socket was lost —
+`command.issued` durable in the event log, nothing on the bus, HTTP 500 to the
+caller (`EHDB publish failed: early eof`). server#290 redials and retries (3
+attempts, 250 ms apart); a retry can only duplicate, and duplicate delivery is
+already what `ack_wait` redelivery produces.
+
+**Kind validation — direct before/after, same cluster, 2026-07-30.** Option-2
+single-shard topology, writer on a PVC, 3 user-pool + 2 system-pool claimers.
+
+| Check | Released `worker:5.81.1` | Fixed |
+| :-- | :-- | :-- |
+| Writer-only restart, then fire, workers untouched | **21 issued / 0 claimed**, lag frozen at 3094 for 100 s | 61 issued / 60 claimed; all 3 claimers redialed in **~2 s** |
+| Lag right after the restart | 3072 (the whole log) | **0** — `resumed from_cursor=3246 origin="persisted"` |
+| Writer restarted **mid-burst** (30 executions) | — | **30/30 completed**, 0 dupes, lag → 0 |
+| Force-kill a worker mid-burst | — | 39 issued / **39 claimed** / 0 dupes |
+| Pool isolation + #166 split | — | **0** cross-pool claims; 84 + 83 on the two system shards |
+| Idle bus, 10 min | — | **0** spurious redials |
+
+The no-FIN case — the one that actually wedges — is proven deterministically at
+unit level (`restart_recovery.rs` drives it through a relay that holds the
+socket open and stops forwarding); killing a listener sends a FIN, which a
+blocking read does surface, so it cannot reproduce the wedge.
+
+**Deploy posture.** All three PRs are **held for review**, stacked so prod
+deploys **once**: ehdb#302 merges first, then the worker/server pins move to
+the post-merge `main` SHA. The writer needs a **PVC** (the cursor lives beside
+the log) and enough `terminationGracePeriodSeconds` for the seal. Nothing in
+prod; the #205 dispatch-latency re-measure is still the other T5 input.
+
+**Follow-up.** The SIGTERM seal races in-flight ingest: a command published in
+the instant the writer is terminating can be acked and still be lost with the
+unsealed part. In kind that cost exactly one command per restart, recovered
+automatically by the orchestrator re-issuing the step ~30 s later (all 30
+executions completed), so it is a latency artifact rather than loss. The clean
+fix is to stop accepting ingest *before* sealing; the crash path (no seal at
+all) needs L0-level recovery of local unsealed parts.
 
 ### L0 build status (engine slices L0.1–L0.7)
 
