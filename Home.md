@@ -106,6 +106,25 @@ system reaches its self-hosting milestone.
 
 ## Current Implementation Notes
 
+- **L1 command-bus is PROD-VALIDATED and now faster than NATS (2026-07-30).**
+  The [#301](https://github.com/noetl/ehdb/pull/301) latency fix and the
+  [#302](https://github.com/noetl/ehdb/pull/302) writer-restart fix deployed
+  to shastaratech prod together (engine `86a24f9`, server **v3.58.3**, worker
+  **v5.81.3**). Dispatch `issued → claimed` measured **p50 138.5 / p95 156.4 /
+  p99 181.0 ms** (n=60, unsaturated) against the **338 ms** NATS baseline —
+  **~2.4× faster than NATS**, closing
+  [ai-meta#205](https://github.com/noetl/ai-meta/issues/205). A writer pod
+  deleted mid-load recovered in **~2.7 s** with **38/38 COMPLETED, 114 = 38×3
+  commands, 0 dup / 0 loss**, resuming from the committed cursor instead of
+  replaying the shard — closing
+  [ai-meta#208](https://github.com/noetl/ai-meta/issues/208). ⚠️ The same run
+  found that user-playbook dispatch had been **silently dead in prod for ~2.4
+  days** from the pre-fix restart bug, masked by system-pool traffic. Two
+  caveats worth carrying: a *saturating* burst measures the worker pool, not
+  the bus (p50 2123 ms of pure queueing behind 8 slots), and **kind cannot
+  reproduce the latency measurement at all** — its pool peaks at 28–131 cmd/s
+  against a ~1000 cmd/s bus ceiling. Detail:
+  [Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover), round 4.
 - **L1 command-bus dispatch latency root-caused + fixed (2026-07-28).**
   After the T4 flip the bus was correct but ran `issued → claimed` at p50
   285–557 ms vs a ~200 ms NATS baseline. Per-hop attribution
@@ -426,9 +445,17 @@ system reaches its self-hosting milestone.
   — **L0 COMPLETE (D1–D10); L1 T0–T4 COMPLETE: the EHDB feed is the
   PRODUCTION command bus on shastaratech prod since 2026-07-27** (80/80,
   0 loss, 0 dup; server v3.58.1 / worker v5.81.1). NATS is still installed
-  as the rollback path; **T5 (delete NATS) is held on the human**, gated on
-  [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch
-  latency p50 285–557 ms vs ~200 ms NATS) and
+  as the rollback path; **T5 (delete NATS) is held on the human**. #205
+  (latency) and #208 (writer-restart survival) both **CLEARED on the
+  2026-07-30 prod deploy** — server v3.58.3 / worker v5.81.3, p50 138.5 ms
+  vs the 338 ms NATS baseline. The **current T5 gate is autoscaling**:
+  `noetl-worker-rust` still triggers on `nats-jetstream` lag, so deleting NATS
+  would strand the user pool at 8 slots. The EHDB-lag scaler is built
+  ([ops#242](https://github.com/noetl/ops/pull/242)) and applied to prod
+  *paused* — and the pool has had **no autoscaling since 2026-07-26**
+  → [ai-meta#210](https://github.com/noetl/ai-meta/issues/210). Also open:
+  [#209](https://github.com/noetl/ai-meta/issues/209) (a crash still loses the
+  unsealed tail) and
   [#206](https://github.com/noetl/ai-meta/issues/206). Execution log:
   [Runbook — L1 Command-Bus Cutover](Runbook-L1-Command-Bus-Cutover).
   **PROGRAM

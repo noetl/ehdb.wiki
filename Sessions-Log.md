@@ -1,5 +1,75 @@
 # Sessions Log
 
+## 2026-07-30 (L1 #205 + #208 PROD): 🏁 the bus overtakes NATS on latency and survives a writer restart
+
+**Headline.** The [#301](https://github.com/noetl/ehdb/pull/301) latency fix
+and the [#302](https://github.com/noetl/ehdb/pull/302) writer-restart fix
+deployed to shastaratech prod in **one rollout** — engine `86a24f9`,
+`noetl-server` **v3.58.3**, all worker pools + writers **v5.81.3**. Both T5
+gates measured in the same window; both PASS.
+
+**Latency — the regression is not just gone, it is inverted.** `issued →
+claimed` off `noetl.event`: **p50 138.5 / p95 156.4 / p99 181.0 ms** (n=60,
+unsaturated) against the **338 ms** NATS baseline. The EHDB bus is now **~2.4×
+faster than the envelope it replaces**, and 2–4× faster than it was at the T4
+flip (285–557 ms). The loopback attribution — group commit + off-lock `fsync`
+via a duplicated fd + pipelined publish, 281 → 6.7 ms p50 at 64 publishers —
+holds on real infrastructure. [ai-meta#205](https://github.com/noetl/ai-meta/issues/205)
+**CLOSED**.
+
+Two measurement rules came out of it. **A saturating burst measures the pool,
+not the bus**: 90 commands in 1.2 s gave p50 2123 / p99 3735 ms, all of it
+queueing behind the user pool's 2 replicas × 4 slots. And **kind cannot
+resolve this at all** — its worker pool peaks at 28–131 cmd/s against a
+~1000 cmd/s bus ceiling, so the publish queue the fix removes never forms and
+run-to-run variance swamps any before/after signal. Prod, unsaturated, is the
+only rig that answers the question.
+
+**Writer restart — PASS.** Writer pod deleted mid-stream under continuous
+load: 38 executions → **38 COMPLETED**, 114 = 38 × 3 commands, **0 duplicates,
+0 loss**, redial in **~2.7 s** (`early eof` at 18:18:22.056 → coordinator up
+18:18:24.765), cursor-**resume** rather than shard replay. Steady-state
+latency unchanged across the restart.
+[ai-meta#208](https://github.com/noetl/ai-meta/issues/208) **CLOSED**.
+
+**⚠️ The finding that matters most: this was live and invisible.** On arrival,
+*before* any deploy, user-playbook dispatch had been dead for **~2.4 days**.
+The writer restarted `2026-07-28T07:49Z`; both `noetl-worker-rust` pods' last
+log line was from that instant, then silence.
+`noetl-worker-system-pool-shard1` happened to restart later and kept system
+commands completing, which **masked the outage entirely**. Two consequences
+for how this program is run: a cutover sign-off that never restarted the
+writer proves less than it looks like it does, and **silent single-pool
+dispatch death is not observable today** — which makes per-subject lag
+([#303](https://github.com/noetl/ehdb/pull/303)) an observability fix, not
+just a scaler input.
+
+**Left open, both held for review.**
+[#304](https://github.com/noetl/ehdb/pull/304) — the resume logs
+`from_cursor=0 origin="persisted"` and `ehdb_feed_shard_committed` reset
+408 → 165 (segment-relative, not a global offset), so the line cannot be told
+apart from a replay-from-0 even though the 114 = 38×3 accounting proves no
+replay happened. [noetl/server#291](https://github.com/noetl/server/pull/291)
+— the publish retry (3 × 250 ms) does not span a ~2.7 s pod restart; prod saw
+2 × HTTP 500 during the gap (fail-closed, but not transparent).
+
+**T5 status.** NATS untouched (ns `nats`, ns `nats-supercluster`). The go/no-go
+item is no longer latency but **autoscaling**: the user pool still triggers on
+`nats-jetstream` lag, and its ScaledObject is *paused* — which under KEDA 2.15
+means the HPA is deleted and the scaler loop does not run, so the pool has had
+**no autoscaling since 2026-07-26**
+([ai-meta#210](https://github.com/noetl/ai-meta/issues/210)). Also open:
+[ai-meta#209](https://github.com/noetl/ai-meta/issues/209) — a *crash* can
+still lose the unsealed tail, which is a loss class on a command bus and
+should land before T5 removes the fallback.
+
+**Monitoring correction.** Prod monitoring is **Google Managed Prometheus, not
+VictoriaMetrics** — no `vmservicescrape` CRD, no `vmstack` namespace. The
+writer scrape is `PodMonitoring/noetl-cmdbus-writer`, live since the T4
+cutover but uncommitted until [noetl/ops#242](https://github.com/noetl/ops/pull/242).
+Because there is no in-cluster PromQL endpoint, the T5 autoscaler uses KEDA's
+`metrics-api` trigger straight against the writer's `:9102`.
+
 ## 2026-07-30 (L1 #208): 🔁 the command bus survives a writer restart — both defects fixed, a third found
 
 **Headline.** Restarting **only** the per-shard writer left the bus not
