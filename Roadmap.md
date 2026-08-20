@@ -807,6 +807,12 @@ PROVEN on real in-kind drives (worker `v5.67.0`, 2026-07-06).** Design note:
 Cutover to serving the log from EHDB (primary) stays a later,
 separately-gated step (Phase 9 tier 1, below).
 
+> ⚠ **Superseded 2026-08-13.** That cutover has happened: the event-log tier is
+> `primary` and serving on prod, reads resolving through the writer-fronted tier
+> service. Its mirror went asynchronous on 2026-08-19 — see
+> [Runbook: the async event-log mirror](Runbook-Async-Event-Log-Mirror). Read
+> this section as the plan of record, not current state.
+
 The headline motivation. EHDB's event-log core engine becomes the
 durable persistence + ordering + serving layer for the append-only
 `noetl.event` log, replacing the **NATS JetStream + PostgreSQL**
@@ -845,7 +851,8 @@ Acceptance:
   dual-writes each already-authored event into the engine + compares
   sequence/count/order parity **without serving reads or touching the
   authoritative path**; `primary` recognised but not activated
-  (compile-time guard). Secret-free `noetl_ehdb_eventlog_*` metrics;
+  (compile-time guard). ⚠ **No longer true as of 2026-08-13** — `primary` is
+  activated and serving on prod; see the banner on [Home](Home). Secret-free `noetl_ehdb_eventlog_*` metrics;
   control-plane guard; `ehdb-selfcheck mirror-eventlog` / `eventlog-suite`.
 - **Runtime mirror wired LIVE + proven on a real drive (worker `v5.67.0`,
   [worker#167](https://github.com/noetl/worker/pull/167) merged `d310c7b`,

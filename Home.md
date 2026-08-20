@@ -1,5 +1,18 @@
 # EHDB Wiki
 
+> **Current state — 2026-08-20.** The **event-log tier is `primary` and SERVING
+> on prod** (since 2026-08-13), and its mirror now runs **asynchronously** off
+> the event-write path (since 2026-08-19) — see
+> [Runbook: the async event-log mirror](Runbook-Async-Event-Log-Mirror) for the
+> operational surface and the one-flag rollback.
+> Live versions: server **v3.83.1**, user-pool worker **v5.120.0**,
+> `cmdbus-writer` **v5.119.1**. Tier modes: eventlog `primary`, projection /
+> kv / object `shadow`; **`NOETL_EHDB_VECTOR` is not set at all**.
+> ⚠ Older sections below describe the pre-cutover plan and say `primary` is
+> "recognised but not activated". That was true when written and is **no longer
+> true** — where a page describes a *plan*, read it as history.
+
+
 EHDB is the Event Horizon Database for the NoETL ecosystem: an
 Arrow-native, NoETL-domain storage system that stores operational
 metadata transactionally, stores analytical/historical data, carries
@@ -154,6 +167,11 @@ system reaches its self-hosting milestone.
   while the reference driver degrades `O(n)` per op; segment rotation
   costs ~2%; cold replay runs ~185 K ev/s. The reference KV/object/vector
   tiers are `O(n)`-per-op (JSONL reopen) — shadow-only, not primary-serve.
+  ⚠ **Superseded for the event-log tier (2026-08-18):** the per-op JSONL reopen
+  was the dominant cost on prod and is fixed by the runtime replay cache
+  (`NOETL_EHDB_REFERENCE_RUNTIME_CACHE`, worker `v5.119.1`) — `emit_mirror`
+  1141 ms → 110 ms per call. The `O(n)`-per-op statement still describes
+  KV/object/vector, which remain shadow-only.
   In-cluster load + the EHDB-vs-incumbent (Postgres+JetStream) head-to-head
   are the next phase. See
   [Design: Performance & Load Testing](Design-Performance-and-Load-Testing).

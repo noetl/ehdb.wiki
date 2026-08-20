@@ -1,0 +1,195 @@
+# Runbook: the async event-log mirror
+
+**[noetl/ai-meta#155](https://github.com/noetl/ai-meta/issues/155).** LIVE on
+prod since **2026-08-19**. Last verified 2026-08-20.
+
+## The one-flag rollback
+
+```bash
+kubectl -n noetl set env deploy/noetl-server-rust \
+  NOETL_EHDB_EVENTLOG_MIRROR_ASYNC=false \
+  NOETL_EHDB_CROSSSTORE_PARITY_LAG_TOLERANCE_SECS=0
+```
+
+No image roll. Restores the inline mirror, which is what prod ran before.
+
+⚠ **Set both or neither.** `MIRROR_ASYNC=true` with the tolerance at `0` is the
+dangerous pairing: the mirror is queued while the comparator has no recency
+bound, so it reports `missing_event` for events that are merely in flight and
+the tier is judged divergent **on its own liveness**.
+
+## What changed and why
+
+The server mirrors every authoritative event into the event-log tier. That
+mirror used to run **inline on the `emit_events` chokepoint**, so every event
+paid a relay round trip plus a tier append before the write returned — measured
+at **110 ms/call × 76 calls ≈ 8.4 s per Muno planner turn**, after
+[the runtime cache](#option-1--the-runtime-replay-cache) had already cut it from
+85.6 s.
+
+None of that work is on the critical path of anything: the authoritative write
+has already committed when the mirror runs. It now goes through a bounded
+in-process queue drained by a single task.
+
+**Measured on prod:** `emit_mirror` **78.6–87.6 ms → 0.1 ms per call**
+(~6.0 s → 0.007 s per turn); median warm turn **16.9 s → 13.0 s**.
+
+⚠ The turn-level win is smaller than the mirror cost removed, because not all 76
+mirror calls sit on the turn's critical path. Both numbers are real; quote both.
+
+## Why it could not ship as just a queue
+
+The cross-store comparator is the tier's correctness evidence, and it had **no
+recency bound** — correct while the mirror was synchronous, because an event was
+in the tier before `emit_events` returned. Async breaks that assumption.
+
+So the change ships with a **lag-tolerance window**: mirror-expected events
+younger than the window are treated as in flight rather than missing. It is a
+**latency concession, never a coverage one** — a genuinely lost event is
+invisible for the window and then reports `missing_event` forever.
+
+The window is a **prefix cut** at the first event newer than it, excluded from
+**both** sides, so a fast mirror that already delivered a recent record is not
+scored as holding an extra. An execution wholly inside the window scores
+`pending_mirror`, **not** `match` — an untaken comparison is not agreement.
+
+### The two controls that give it teeth
+
+`lag_within_window` and `lag_beyond_window` run on every sampler tick over **one
+fixture driven twice with only the horizon moved**. A single control proves
+nothing here: a comparator taught to ignore everything passes "clean parity under
+tolerance" perfectly. The pair asserts a *discrimination* — the same absent event
+is forgiven inside the window and still reported outside it.
+
+Check them live:
+
+```bash
+kubectl -n noetl exec deploy/noetl-server-rust -- \
+  wget -qO- 127.0.0.1:8082/api/ehdb/parity/self-test \
+  | jq '.controls[] | select(.expected == false)'
+```
+
+Empty output is the healthy answer. Anything listed voids every zero the
+comparator has published.
+
+## Sizing the window — measure, then set
+
+**Do not pick the window.** Turn async on behind a deliberately wide window,
+measure, then narrow:
+
+1. Enable async with a wide window (300 s) — **both flags in one rollout**, so
+   there is never an instant with async armed and the window at 0.
+2. Read the real lag: `noetl_ehdb_eventlog_mirror_lag_seconds`.
+3. Set the window comfortably above the observed p99.
+
+Prod measurement at cutover, 241 observations: **mean 84 ms, p50 67 ms,
+p95 374 ms, p99 699 ms, max < 1 s** → window set to **30 s (≈43× p99)**.
+
+⚠ **30 s is deliberately below the sampler's `SETTLE_SECS` (120 s).** That keeps
+the background sampler comparing every execution exactly as before; the window
+then guards only the on-demand endpoint, which has no settle filter. Keep that
+inequality if you retune either.
+
+⚠ **A window at or below the real lag self-demotes a healthy tier.** Driven hard
+in kind until mean lag hit 5.76 s against a 5 s window, the comparator correctly
+reported divergence.
+
+## Backpressure — three rungs, no drop rung
+
+1. `try_send` — room on the queue, microseconds.
+2. `reserve()` with a timeout — the queue is full, so the emit path **waits**.
+   Nothing lost, order preserved.
+3. inline delivery — the queue stayed full past the timeout; i.e. the
+   pre-change behaviour.
+
+Rung 3 is the only path that can deliver out of order relative to batches still
+queued for the same execution, so it is metered separately
+(`queue_full_inline`) and alerted on. **At prod load rung 2 has never engaged.**
+
+⚠ `reserve()` rather than `send()` is load-bearing. `send(batch)` moves the batch
+into the future, so a timeout cancellation takes the events with it. The first
+implementation did exactly that and lost **32 of 60 records while every counter
+still read correctly**, because the events were counted at the moment they were
+lost.
+
+SIGTERM flushes the queue; anything still pending at the deadline is counted
+`shutdown_abandoned`, so a later divergence is attributable to the restart.
+
+## Metrics
+
+| metric | the question only it answers |
+| :-- | :-- |
+| `..._mirror_lag_seconds` | is the real lag inside the window the comparator was told to allow |
+| `..._mirror_pending_events` | is the queue drained or **stalled** — a stalled queue emits **no** lag observations, so its histogram reads exactly like an idle system |
+| `..._mirror_queue_total{outcome}` | conservation: `enqueued` + `enqueued_after_wait` must equal `drained` |
+| `..._mirror_async_enabled` | is this process async, vs "flag on but the drain never started" |
+| `..._crossstore_parity_lag_tolerance_seconds` | the configured window, published so the alert reads it rather than a copy |
+| `..._crossstore_pending_total` | what the window cost, published rather than subtracted in silence |
+
+Healthy snapshot (prod, 2026-08-20): `enqueued 380 = drained 380`, pending 0,
+`queue_full_inline` 0, `shutdown_abandoned` 0, parity `match` 268 /
+`divergent` 0, `served_primary` 925 with every demote outcome 0.
+
+## Alerts
+
+Six policies guard this, declared as code in `noetl/ops` at
+`ci/monitoring/alertpolicies.json`: lag past the window, queue stalled, inline
+fallback, shutdown-abandoned, comparator comparing nothing, controls failed.
+
+⚠ **They are Cloud Monitoring alert policies, not GMP `Rules`.** On this project
+the GMP `Rules` → managed Alertmanager path is **inert** — the `OperatorConfig`
+names a `configSecret` that does not exist in `gmp-public` — so anything that
+must page belongs in `alertpolicies.json`. See
+[noetl/ai-meta#238](https://github.com/noetl/ai-meta/issues/238).
+
+## Configuration reference
+
+| variable | default | notes |
+| :-- | :-- | :-- |
+| `NOETL_EHDB_EVENTLOG_MIRROR_ASYNC` | `false` | arms the queue + drain task at startup |
+| `NOETL_EHDB_CROSSSTORE_PARITY_LAG_TOLERANCE_SECS` | `0` | required whenever async is on; keep below `SETTLE_SECS` |
+| `NOETL_EHDB_EVENTLOG_MIRROR_QUEUE_CAPACITY` | `512` | depth in batches |
+| `NOETL_EHDB_EVENTLOG_MIRROR_ENQUEUE_TIMEOUT_MS` | `5000` | wait for room before rung 3 |
+| `NOETL_EHDB_EVENTLOG_MIRROR_DRAIN_MAX_BATCHES` | `64` | batches coalesced per drain pass |
+| `NOETL_EHDB_EVENTLOG_MIRROR_FLUSH_TIMEOUT_MS` | `10000` | shutdown flush deadline |
+
+Full env-var rationale: the `deployment-specification` page on the
+[noetl/server wiki](https://github.com/noetl/server/wiki/deployment-specification).
+
+## Option 1 — the runtime replay cache
+
+`NOETL_EHDB_REFERENCE_RUNTIME_CACHE=true`, worker **v5.119.1**, live on the
+`cmdbus-writer` StatefulSet (where the tier store lives — **not** on the worker
+Deployments, which do not need it).
+
+`tier_store::driver()` built a new driver per operation, and every method called
+`LocalReferenceRuntime::open`, which **replayed the entire JSONL log** — 161 MB.
+The tell was a read-only probe: `scan(limit=10)` returning 8 KB cost the same
+835 ms as a `read_execution` returning 92 KB. Cost independent of result size ⇒
+not the read, the replay in front of it.
+
+`emit_mirror` **1141 ms → 110 ms per call**; tier `read_execution` 858 ms → 23 ms.
+
+## Option 2 — the batch append substrate
+
+`NOETL_EHDB_TIER_APPEND_BATCH` (ehdb#317 + worker#281): one open, N writes, one
+`fsync`.
+
+⚠ **Still OFF on prod** as of 2026-08-20 —
+`noetl_ehdb_tier_append_records_total{path="batch"} 0` on both replicas. It was
+measured inert under the synchronous mirror (prod events arrive p50 225 ms
+apart, so the mirror got ~1 record per call) and a coalescing window was
+deliberately **not** built, because it would add latency to every event and
+batch nothing. The async queue is what creates multi-record batches — proven in
+kind at **104 batched vs 8 single**. Enabling it on prod is tracked at
+[noetl/ai-meta#284](https://github.com/noetl/ai-meta/issues/284).
+
+⚠ The split is **per pod**: the relay targets a Service, so every append lands
+on one replica and the other reads 0. Sum across replicas.
+
+## Related
+
+- [noetl/ai-meta#155](https://github.com/noetl/ai-meta/issues/155) — the arc
+- [noetl/ai-meta#238](https://github.com/noetl/ai-meta/issues/238) — alerting
+- [Runbook: prod cutover, event log](Runbook-Prod-Cutover-EventLog)
+- `noetl/ops` `runbooks/noetl-ehdb-mirror-async.md` — the ops-side twin
