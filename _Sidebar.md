@@ -2,6 +2,8 @@
 
 - [Home](Home)
 - [Architecture](Architecture)
+- [Architecture — the four engines](Architecture-Four-Engines)
+- [Consistency Invariants (per tier)](Consistency-Invariants)
 - [Roadmap](Roadmap)
 - [Sessions Log](Sessions-Log)
 - [Claude Handoff](Claude-Handoff-EHDB-NoETL-Integration)

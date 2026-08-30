@@ -8,6 +8,10 @@
 > Live versions: server **v3.83.1**, user-pool worker **v5.120.0**,
 > `cmdbus-writer` **v5.119.1**. Tier modes: eventlog `primary`, projection /
 > kv / object `shadow`; **`NOETL_EHDB_VECTOR` is not set at all**.
+> ⚠ **Only `eventlog` and `projection` have a runtime serve path**
+> (`SERVE_WIRED_TIERS`). Setting `NOETL_EHDB_KV=primary` or
+> `NOETL_EHDB_OBJECT=primary` promotes nothing — the mode table is
+> configuration surface, not capability.
 > ⚠ Older sections below describe the pre-cutover plan and say `primary` is
 > "recognised but not activated". That was true when written and is **no longer
 > true** — where a page describes a *plan*, read it as history.
@@ -20,9 +24,20 @@ event streams, and serves AI/RAG retrieval needs for NoETL workloads.
 
 EHDB is not intended to be a generic database with NoETL as one user.
 It is a NoETL-specialized storage substrate. Over time it should absorb
-the platform roles currently filled by PostgreSQL, NATS JetStream,
-external object stores, Qdrant, and ClickHouse, replacing them with a
-single NoETL-centric durable fabric.
+the platform roles currently filled by PostgreSQL, NATS JetStream, and
+external object stores, replacing them with a single NoETL-centric
+durable fabric.
+
+> ⚠ **Scope narrowed 2026-08-29 ([#320](https://github.com/noetl/ehdb/issues/320)).**
+> EHDB owns **four engines** — event log, projection, KV, object. The
+> **OLAP engine (ClickHouse-replacement) and the standalone ANN/vector
+> engine (Qdrant-replacement) are removed from scope.** This is a
+> *removal*, not an externalisation: analytics become projections, and
+> vector retrieval becomes a vectorized projection searched with exact
+> cosine over bounded, execution-scoped candidate sets. See
+> [Architecture — the four engines](Architecture-Four-Engines) and
+> [Consistency Invariants](Consistency-Invariants). Older pages below
+> still carry the five-tier list; where they do, this supersedes them.
 
 ## Mission
 
