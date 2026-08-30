@@ -4,14 +4,14 @@ What each tier actually guarantees — and, for each guarantee, **what forces it
 to hold** and **how you would find out if it stopped**. A guarantee with no
 enforcement and no detector is a description, not an invariant.
 
-**As of 2026-08-29.** Live modes: eventlog `primary`, projection / kv / object
+**As of 2026-08-30.** Live modes: eventlog `primary`, projection / kv / object
 `shadow`, `NOETL_EHDB_VECTOR` not set.
 
 ## Summary
 
 | tier | ordering | ack durability | can it serve? | live mode |
 | :-- | :-- | :-- | :-- | :-- |
-| **event log** | total order per shard (`global_sequence`) | one local `fsync` | ✅ wired | **primary** |
+| **event log** | total order per shard (`global_sequence`) | one local `fsync`; substrate async | ✅ wired | **primary** |
 | **projection** | fold order = event-log order | derived; no independent ack | ✅ wired | shadow |
 | **KV** | fold order; clock-free | derived | ❌ **no serve path** | shadow |
 | **object** | immutable parts; content-addressed | write-once | ❌ **no serve path** | shadow |
@@ -39,12 +39,21 @@ assigned by that shard's writer, ascending within the shard.
 - *Forced by:* nothing stronger than `StatefulSet replicas: 1`, which is an
   orchestration preference, not a mutual-exclusion primitive. A partitioned node
   shows as `Terminating` while its process keeps appending.
-- *Detected by:* nothing. The storage contract refuses nothing —
-  `put_segment` overwrites unconditionally and `append_delta` appends at a
-  length the *caller* supplies.
-- *Remediated by:* [spec: election + fencing](https://github.com/noetl/ehdb/blob/main/docs/spec/writer-election-and-fencing.md)
-  ([#321](https://github.com/noetl/ehdb/issues/321)). ⚠ This tier is already
-  `primary` on prod, so that is remediation of a live gap.
+- *Detected by:* **now detectable, still not enforced.**
+  [#330](https://github.com/noetl/ehdb/issues/330) put Invariant F in the
+  storage contract in **shadow**: a write from an epoch below the shard's
+  highest accepted epoch is counted in
+  `ehdb_fencing_stale_observed_total` and **still succeeds**.
+  `ehdb_fencing_stale_refused_total` stays 0 until enforcement is enabled, and
+  the gap between the two is exactly what the flip would change.
+- *Elected by:* [#331](https://github.com/noetl/ehdb/issues/331) — per-shard
+  Lease election issuing a monotonic epoch, **wired but not authoritative**.
+  Single-writer still rests on `replicas: 1`.
+- ⚠⚠ *Ordering hazard:* enforcing before the election issues real tokens is an
+  **outage**, not a degradation — with no election every writer's epoch is `0`.
+  See [the four-gate plan](https://github.com/noetl/ai-meta/blob/main/playbooks/324-four-gates/README.md).
+- ⚠ *Still true:* this tier is already `primary` on prod, so all of the above is
+  remediation of a live gap.
 
 **I-EL-3 — an acknowledged append is durable on one disk.** Holds.
 
@@ -60,12 +69,29 @@ by volume, not by time.**
   `should_seal()` triggers on `seal_max_bytes` (8 MiB) or `seal_max_records`
   (1024) — **there is no age trigger.** An idle shard's records are never
   uploaded. The system is least durable where it is least active.
-- ⚠⚠ *Detected by:* **nothing that works.** `upload_lag_micros_total` is
-  measured from `sealed_at`, so records waiting in an unsealed part contribute
-  zero to it. And `ehdb_feed_shard_lag` / `ehdb_feed_total_lag` are **consumer
-  backlog**, not replication lag, despite being the names an alert author
-  reaches for first.
-- ⚠⚠ *Worth knowing:* in prod the substrate is **the same volume**.
+- *Detected by:* **`ehdb_l0_unreplicated_age_seconds{shard}`** — the age of the
+  oldest acknowledged record not yet durable, measured **from the append**
+  ([#328](https://github.com/noetl/ehdb/issues/328), live on the writer's
+  `/metrics` since worker v5.125.0). With
+  `ehdb_l0_unreplicated_records{shard}` and an
+  `ehdb_l0_replicated_lag_seconds` histogram. Every shard is pinned to a row, so
+  an idle shard reads `0` rather than vanishing, and
+  `ehdb_l0_durability_sample_ok` states whether the scrape sampled at all.
+- ⚠⚠ *Do not use instead:* `upload_lag_micros_total` is measured from
+  `sealed_at`, so records waiting in an unsealed part contribute **zero** — it
+  reads healthy in exactly the failing case. And `ehdb_feed_shard_lag` /
+  `ehdb_feed_total_lag` are **consumer backlog**, not replication lag, despite
+  being the names an alert author reaches for first.
+- *Bounded by:* an age-based seal trigger
+  ([#329](https://github.com/noetl/ehdb/issues/329)), **merged and default-off**.
+  ⚠ The flag alone is inert — `should_seal()` is only consulted on append, and
+  the shard it protects takes none; a timer must drive `seal_aged_parts()`.
+- ⚠⚠ *Worth knowing:* in prod the substrate is **the same volume**, and
+  [#332](https://github.com/noetl/ehdb/issues/332) now gives that a name —
+  `FailureDomain`, resolved from the **device id** rather than the path, with
+  `validate_replica_domains` refusing a shared or nested root. ⚠ Prod as it
+  stands would **fail** that check, so turning it on at open before fixing the
+  layout is a startup outage by construction.
   `NOETL_EHDB_TIER_SERVICE_DIR=/data/eventbus/ehdb-tier` sits inside
   `NOETL_EVENT_BUS_WRITER_DIR=/data/eventbus`, one PVC. `LocalFsSubstrate` is
   the only substrate implementation. So the upload buys no independent failure

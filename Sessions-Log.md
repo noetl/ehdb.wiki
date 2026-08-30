@@ -1,3 +1,41 @@
+## 2026-08-30 — F1–F5 remediation merged, all inert
+
+Five PRs off [#324](https://github.com/noetl/ehdb/issues/324), each merged
+without changing a byte of writer behavior:
+
+| finding | PR | posture |
+| :-- | :-- | :-- |
+| F4 lag-from-write metric | #333 | observability only |
+| F3 age-based seal | #334 | flag, default off |
+| F2 fencing enforcement | #335 | shadow — refuses nothing |
+| F1 election + tokens | #336 | wired, not authoritative |
+| F5 failure domains + 2nd substrate | #337 | no prod storage change |
+
+Plus noetl/worker#291 (v5.125.0) putting the window on the writer's scraped
+`/metrics` — the instrument the whole durability story reads from.
+
+**What the work turned up beyond the findings**
+
+- ⭐ F5's second substrate exposed an unspecified trait contract the moment there
+  was something to disagree with: `get_range` past an object's end **errored** in
+  the filesystem impl and **clamped** in the new one. Resolved fail-closed — a
+  short read would let a truncated part read as intact.
+- ⚠⚠ F3's mutation pass found that the "default off" test set the flag off
+  *explicitly*, so flipping the default left everything green. It tested the
+  wrong thing; two tests added.
+- ⚠ F2's scope was wider than the finding named — `put_reclaim_watermark` and
+  `delete_segment` are mutations too, and a superseded writer *deleting* segments
+  is strictly worse than one appending.
+- ⚠ The epoch could **not** ride the segment frame as the spec said:
+  `FRAME_HEADER_LEN` is fixed and shared byte-identically with
+  `durable_eventlog.rs`. It lives in a per-shard marker, which is what Invariant F
+  actually needs.
+
+19 mutations across the five, each caught by the intended guard.
+
+**Not done, deliberately:** the four gates. Three of them touch the live writer
+path on an already-`primary` tier.
+
 # Sessions Log
 
 ## 2026-07-30 (L1 #205 + #208 PROD): 🏁 the bus overtakes NATS on latency and survives a writer restart

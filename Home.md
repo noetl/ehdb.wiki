@@ -1,5 +1,15 @@
 # EHDB Wiki
 
+> **F1–F5 remediation landed 2026-08-30** (ehdb#333–#337, all **inert**): the D1
+> durability window is now measurable from the append and **live on the writer's
+> `/metrics`** (worker v5.125.0); an age-based seal trigger exists **default-off**;
+> stale-writer fencing runs in **shadow** (counts, refuses nothing); per-shard
+> Lease election issues tokens but is **not authoritative**; and failure domains
+> are declared and validatable. Four switches remain and every one is
+> owner-gated — see
+> [the four-gate plan](https://github.com/noetl/ai-meta/blob/main/playbooks/324-four-gates/README.md)
+> and [Consistency Invariants](Consistency-Invariants).
+>
 > **Current state — 2026-08-20.** The **event-log tier is `primary` and SERVING
 > on prod** (since 2026-08-13), and its mirror now runs **asynchronously** off
 > the event-write path (since 2026-08-19) — see
