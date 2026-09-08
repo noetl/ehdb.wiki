@@ -149,6 +149,32 @@ reach X"* from *"X is down"*.
 
 ---
 
+## First consumer: `noetl/server` v3.106.0 (2026-09-08)
+
+`ehdb-l0` is now consumed **in-process** by the NoETL server, via
+`tag = "v0.2.0"` — the first git-tag-semver dependency on this repo, replacing
+the rev pins that let two consumers drift 70 commits apart.
+
+The server opens an `L0Engine<D1EventLog>` in **shadow**: it appends what
+Postgres accepted and compares counts. It serves nothing from the engine.
+
+**What this exercises in this repo, on a real workload:**
+
+- `L0Engine::open` and, with it, the `FORMAT_VERSION` gate — this is the open
+  the gate was written for;
+- `append_record` on `D1EventLog` from a second, non-writer process;
+- `LocalFsSubstrate` under a server's write rate.
+
+**Measured in kind:** engine opened once, **24 batches compared, 0 divergences,
+0 append failures**, and the server's own dispatch unaffected.
+
+**On prod the flag is off**, so the engine is not opened there yet. Arming it is
+a separate checkpoint.
+
+⚠ **Consequence for this repo:** a breaking change to the on-disk layout now has
+a real consumer. Bump `FORMAT_VERSION` in the same change, and cut a new tag —
+the server pins tags, not revs, so it will not pick the change up silently.
+
 ## Related
 
 - Central record: [noetl/ai-meta#332](https://github.com/noetl/ai-meta/issues/332)
