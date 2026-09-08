@@ -544,3 +544,4 @@ system reaches its self-hosting milestone.
 - Keep `ai-meta` limited to orchestration state, submodule pointers,
   cross-repo coordination notes, and compact platform memory.
 - Validate containerized NoETL integration in local kind before GKE.
+- [Embedded-State Foundations](Embedded-State-Foundations) — format-version gate, stored cursor, D3/D8 exercised, append-time validation, and the foca gossip crate (noetl/ai-meta#332)

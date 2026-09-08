@@ -43,3 +43,4 @@
 - [Repository](https://github.com/noetl/ehdb)
 - [Issues](https://github.com/noetl/ehdb/issues)
 - [Project](https://github.com/orgs/noetl/projects/4/views/1)
+- [Embedded-State Foundations](Embedded-State-Foundations)
