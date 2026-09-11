@@ -3,6 +3,7 @@
 - [Home](Home)
 - [Architecture](Architecture)
 - [Architecture — the four engines](Architecture-Four-Engines)
+- [Architecture — resilient KV core](Architecture-Resilient-KV-Core)
 - [Consistency Invariants (per tier)](Consistency-Invariants)
 - [Roadmap](Roadmap)
 - [Sessions Log](Sessions-Log)

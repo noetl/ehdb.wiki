@@ -458,6 +458,13 @@ system reaches its self-hosting milestone.
 
 ## Core Pages
 
+- **[Architecture — resilient KV core](Architecture-Resilient-KV-Core)**:
+  CockroachDB's layers mapped onto EHDB as implemented, **minus SQL**.
+  The L4 gap is the **unsealed tail**, not replication in general —
+  sealed-part N-way copy is built, the window is already measured and
+  bounded on prod, but `open_replicated` and `validate_replica_domains`
+  have **no production callers**. Phase plan + the Raft-over-the-tail
+  recommendation.  ([ai-meta#339](https://github.com/noetl/ai-meta/issues/339))
 - [Architecture](Architecture): execution model, component boundaries,
   durability model, protocol direction.
 - [Roadmap](Roadmap): phased implementation plan from Rust crate
