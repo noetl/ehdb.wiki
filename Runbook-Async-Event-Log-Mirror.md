@@ -125,10 +125,107 @@ SIGTERM flushes the queue; anything still pending at the deadline is counted
 | `..._mirror_async_enabled` | is this process async, vs "flag on but the drain never started" |
 | `..._crossstore_parity_lag_tolerance_seconds` | the configured window, published so the alert reads it rather than a copy |
 | `..._crossstore_pending_total` | what the window cost, published rather than subtracted in silence |
+| `..._mirror_send_error_total{kind}` | **which** transport failure — the discriminator `attempt{unavailable}` lacks (see below) |
+| `..._mirror_repair_total{outcome}` | did a repair close the gap; ⚠ `repaired` alone says nothing about CONTENT — read `hydrated` too |
 
 Healthy snapshot (prod, 2026-08-20): `enqueued 380 = drained 380`, pending 0,
 `queue_full_inline` 0, `shutdown_abandoned` 0, parity `match` 268 /
 `divergent` 0, `served_primary` 925 with every demote outcome 0.
+
+## A repair closes the COUNT gap and used to open a CONTENT gap
+
+**Fixed in `noetl-server` v3.109.1 ([server#430](https://github.com/noetl/server/pull/430)).
+Read this before trusting any "repaired" outcome from before it.**
+
+The [ai-meta#342](https://github.com/noetl/ai-meta/issues/342) repair sweep
+re-mirrors missing rows through `mirror_rows`, the same chokepoint the live path
+uses — and the call site's comment claimed that made a repaired record
+"byte-identical to a first-delivery one". It did not, because the two paths hand
+that chokepoint **different rows**:
+
+| path | source of the row | `result` carries |
+| :-- | :-- | :-- |
+| live mirror | the `EventRow` the writer holds **in memory** | **inlined content** |
+| repair | the **persisted** `noetl.event` row | a **`reference`** (under `NOETL_PERMANENT_LOG_LEAN=true`) |
+
+So a repair closed the count gap and left the content divergent, and repairing
+again could not fix it — it rewrote the same reference.
+
+**Measured on prod 2026-09-12**, on the two executions the sweep had repaired:
+
+| execution | re-mirrored | still differing on `result` | outside the re-mirrored set |
+| :-- | --: | --: | --: |
+| `357138298767941632` | 39 | **3** | **0** |
+| `357138152818745344` | 26 | **3** | **0** |
+| `357138424311848960` (never repaired) | — | **0** | — |
+
+Three of each because only results over the inline budget are externalised.
+
+⚠ **Why it went unseen for a whole session:** the field-level differ
+(`/api/ehdb/projection-fold/diff/{id}`) was itself unhydrated, so it reported
+`result` as differing on *every* execution with an externalised result. The three
+events that really differed were indistinguishable from the artefact. **Fixing
+the instrument is what made the defect legible** — the third unhydrated
+comparator found in this area after
+[server#425](https://github.com/noetl/server/pull/425) and
+[server#426](https://github.com/noetl/server/pull/426).
+
+**Operationally:** `repair` now reports `hydrated` — how many re-mirrored rows
+carried an externalised result. A repair that closes `missing_after` while
+leaving content divergent reads identically to a clean one from the outcome
+alone, which is exactly how this hid.
+
+## `not_comparable` is not a divergence
+
+An execution the tier cannot return is **not** a divergent one, and until
+[server#429](https://github.com/noetl/server/pull/429) the parity surface could
+not say so: `digests_agree: bool` has no third value, so a refused read read as
+`false`.
+
+On a fixed 40-execution prod sample (2026-09-12), **3** of the 19 apparent
+divergences were unreadable rather than divergent — all large
+`muno/playbooks/itinerary-planner` runs refused by the tier-service frame cap:
+
+```
+read: tier-service frame of 1174874 bytes exceeds the 1048576-byte cap
+```
+
+The verdict is three-valued now (`agree` / `diverged` / `not_comparable`), and
+the equivalence sweep publishes `accounted_for` — `agreed + disagreed +
+not_comparable + comparison_errors == examined`. **A scan that does not publish
+its denominator is the failure one layer up**: before this, unreadable
+executions left `agreed + disagreed` silently and `equivalence_holds` was
+computed over a population the response never stated.
+
+The cap itself is [worker#311](https://github.com/noetl/worker/pull/311)
+(**not deployed** — the tier service runs in `noetl-cmdbus-writer-0`, which hosts
+both buses, so rolling it is owner-gated). The codec was **asymmetric**:
+`write_frame` checked only `u32` overflow while `read_frame` enforced 1 MiB, and
+both ends shared one constant — so the service could serialise replies its own
+client structurally could not read, deterministically, for every execution over
+the cap.
+
+## Attributing a mirror send failure
+
+`attempt_total{outcome="unavailable"}` counts a timeout, a refused connection and
+a mid-body reset **identically**, and `reqwest`'s `Display` for a timeout is the
+bare `error sending request for url (…)` with no source chain. That is why the
+`APPEND_TIMEOUT` hypothesis went a full session without being settled.
+
+Since v3.109.0 the cause is a label:
+
+| metric | the question only it answers |
+| :-- | :-- |
+| `..._mirror_send_error_total{kind}` | **which** transport failure — `timeout` / `connect` / `body` / `decode` / `redirect` / `request` / `other` |
+
+All seven are pinned at 0, because `Registry::gather` prunes empty families and
+an absent series reads exactly like a zero one — and on a healthy writer most of
+these legitimately never fire.
+
+⚠ **Change `APPEND_TIMEOUT` only if `kind="timeout"` is the label that moves.**
+Raising a timeout before the error says what it is produces a mitigation nobody
+can evaluate: if it helps you do not learn why, and if it does not you have
+widened a window on the event-write path for nothing.
 
 ## Alerts
 
