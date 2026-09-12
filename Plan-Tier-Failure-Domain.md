@@ -120,7 +120,33 @@ a mirror that is currently losing 39.6% of what it is handed moves a known-bad
 copy onto better storage. Fixing the mirror, then letting a clean tier refill on
 the new volume, is both safer and less work.
 
-## Status
+## Status — DECIDED 2026-09-12: refill after #342, do not migrate
 
-**Not applied. Awaiting owner decision on:** migrate-vs-refill, and the window
-for a writer restart that stops dispatch.
+The owner chose **refill, not migrate**, and **deferred the change** until the
+mirror is clean.
+
+Rationale, in one line: *migrating 1.8 GB of a mirror that is currently losing
+39.6% of what it is handed relocates a known-bad copy.*
+
+So the sequence is:
+
+1. Land and arm the durable mirror repair ([noetl/ai-meta#342](https://github.com/noetl/ai-meta/issues/342),
+   noetl/server#426) and confirm the tier converges to Postgres.
+2. **Then** create the new PVC and mount it **empty**, and let the tier refill
+   from the authoritative log.
+
+This drops the two hazards that made the original plan a one-way door:
+
+- **No consistency window.** Nothing is copied, so there is no torn-part risk and
+  no need to quiesce the writer for a copy.
+- **No copy-back on revert.** A fresh volume that refills is discardable; the
+  revert is "point the env var back and delete the PVC", with Postgres still
+  holding every event.
+
+Steps 1 and 2 of the sequence above (create the PVC, mount it inert) stay valid
+and stay safe in that order — **the PVC must be `Bound` before anything
+references it**, which is the [#323](https://github.com/noetl/ai-meta/issues/323)
+outage shape.
+
+⚠ Still needs a window for a writer restart, because the writer hosts **both**
+buses. That remains an owner call.
