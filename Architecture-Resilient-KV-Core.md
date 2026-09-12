@@ -167,13 +167,44 @@ consumers" pattern.
 | **0** | recovery→tier (#307); D1 mirror at the server chokepoint; embedded engine in shadow; D3 serve-on-behind; **AC14 verification independence live as v3.108.1** | ✅ shipped |
 | **1** | Measure the durability window | ✅ **already live** — both engines export it |
 | **2** | Bound the window | ✅ **already live** — `SEAL_MAX_AGE_MS=5000` |
-| **3** | **Make replication real**: wire `open_replicated` in prod, make `validate_replica_domains` actually fire, point replica-1 at an independent domain | ⏳ **next** — all three are unwired today |
+| **3a** | Make the failure-domain guard able to fire (`validate_replica_domains` wired into `open_replicated`, shadow-first) | ✅ noetl/ehdb#359 — also found the `Arc` forwarding impl dropped `failure_domain` |
+| **3b** | Give the tier its own failure domain | ⏸ **deferred by decision** — refill after the mirror is clean, not migrate ([Plan](Plan-Tier-Failure-Domain)) |
+| **3c** | **Stop the mirror losing events** | ⚠ **partly** — durable repair live+armed (v3.108.3), but delivery still fails ([ai-meta#343](https://github.com/noetl/ai-meta/issues/343)) |
 | **4** | Enforce single-writer: link election + fencing into the server's dependency path, promote fencing shadow → enforce | ⏳ |
 | **5** | Decide the Raft library, then quorum-ack the tail | ⏳ |
 | **6** | Online reshard | ⏳ |
 
-Phase 3 is the first with real risk reduction: today the replication *API* exists
-and **nothing in production calls it**.
+Phase 3 is the first with real risk reduction: the replication *API* existed and
+**nothing in production called it**.
+
+## Mirror coverage — measured, root-caused, partly fixed (2026-09-12)
+
+The tier was diverging from Postgres on **78%** of recent executions. Two causes,
+and one was the measurement itself:
+
+| cause | share | status |
+| :-- | --: | :-- |
+| **(b)** `reference` vs inlined `context` — the verification folded the **raw** Postgres row under `PERMANENT_LOG_LEAN`, digesting a pointer against content | 30% | ✅ **fixed** (v3.108.2 serve path, v3.108.3 diagnostic) |
+| **(a)** real missing events — the mirror dropped batches terminally after ~63 s against a single-endpoint relay, and the repair endpoint had **no caller** | 48% | ⚠ **mechanism fixed + armed**, delivery still failing |
+
+**Parity proof for (b)**, same fixed 40 executions across the v3.108.3 deploy:
+
+```
+before: agree=10  divergent=30   (15 equal-count / 15 missing-events)
+after : agree=26  divergent=14   newly agreeing 16, regressed 0
+```
+
+⚠⚠ The first attempt at this proof **failed informatively**. v3.108.2 fixed the
+serve path and the divergence count moved by **0 of 40**, because the endpoint
+being measured (`compare_sources`) was never on the path that changed.
+**An instrument that cannot see a fix cannot validate one** — it is now held to
+the same rule, with a guard.
+
+⚠ The remaining 14 are real loss and do **not** close yet: re-mirrored rows fail
+at the transport (`attempt{unavailable}` ~47/min while the relay pod is *up*),
+and an execution whose tier payload exceeds **1 MiB** cannot be read back at all,
+so it leaves the denominator rather than reporting as divergent
+([ai-meta#343](https://github.com/noetl/ai-meta/issues/343)).
 
 ## Reading the prod numbers honestly
 
