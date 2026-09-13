@@ -227,6 +227,69 @@ Raising a timeout before the error says what it is produces a mitigation nobody
 can evaluate: if it helps you do not learn why, and if it does not you have
 widened a window on the event-write path for nothing.
 
+## The timeout is an un-batched fan-out, not a slow network
+
+Every mirror send failure measured on prod 2026-09-12 was a **timeout** —
+`send_error_total{kind="timeout"}`, with `connect`, `body`, `decode`,
+`redirect`, `request` and `other` all at **0**. The cause is one layer below:
+
+```
+noetl_ehdb_tier_append_records_total{path="single"}  80264
+noetl_ehdb_tier_append_records_total{path="batch"}       0     ← never once
+```
+
+The relay appends **one record at a time**. A 29-record mirror POST is 29
+sequential tier-service round trips against an fsync-per-append writer, and the
+per-record `fsync` measures **~118 ms** at production payload size — so 29
+records overrun the server's 5 s `APPEND_TIMEOUT` unaided.
+
+⚠ **Do not raise `APPEND_TIMEOUT`.** It would buy time for a loop that should
+not exist.
+
+### Arming the batch path
+
+`NOETL_EHDB_TIER_APPEND_BATCH=true` on the relay. Two things to know:
+
+1. **It requires chunking** (noetl/worker#313). `append_batch_tier` puts every
+   payload in **one frame**, and the tier service reads requests at
+   `MAX_FRAME_BYTES` = 1 MiB — which noetl/ai-meta#343 deliberately did not
+   raise, because it bounds an untrusted length prefix checked before any
+   allocation. A 64-event `itinerary-planner` batch is ~1.17 MB, so arming
+   batching **unchunked fixes the small executions and hard-fails the large ones
+   that are already failing**. The two limits are coupled.
+2. **Verify the path actually runs.** `tier_append_records_total{path="batch"}`
+   has never been non-zero. *"The flag is set"* and *"the path runs"* are
+   independent claims, and this counter is the one that settles the second.
+
+⚠ The chunk budget counts **escaped** bytes. Payloads are JSON documents
+embedded as JSON *strings*, so every `"` becomes `\"` and the serialised cost
+approaches twice the raw length. Budgeting on raw length builds frames that pass
+the local check and are refused by the service.
+
+## ⛔ A record already written to the tier cannot be corrected
+
+Worth knowing before anyone designs a "re-mirror to fix it" path.
+
+**The event-log tier deduplicates by IGNORING, not by replacing** — *"a dedupe
+returns the existing position and does not advance the count"*. Re-sending the
+same `event_id` with corrected content is a no-op **that reports success**.
+
+And the tier service accepts exactly five ops:
+
+```
+Append   AppendBatch   Health   ReadExecution   Scan
+```
+
+No `replace`, no `upsert`, no `delete`. The KV and vector engines have them; the
+event log deliberately does not, because it is append-only — the same invariant
+that governs `noetl.event` itself.
+
+So content written in error (see the repair section above) is **not repairable
+in place**. The remedies are to let a **tier refill** re-mirror it through the
+live path, or to mark the execution known-divergent so it stops polluting the
+parity metric. Adding a mutation operation to an append-only log is not a fix,
+it is a new problem.
+
 ## Alerts
 
 Six policies guard this, declared as code in `noetl/ops` at
