@@ -290,6 +290,70 @@ live path, or to mark the execution known-divergent so it stops polluting the
 parity metric. Adding a mutation operation to an append-only log is not a fix,
 it is a new problem.
 
+## ✅ The batch path is LIVE (2026-09-13) — and what proved it
+
+`NOETL_EHDB_TIER_APPEND_BATCH=true` is armed on the relay, with chunking
+(noetl/worker#313, v5.132.0) and the frame-cap fix (v5.131.3).
+
+**The counter that had never moved:**
+
+```
+tier_append_records_total{path="batch"}   0 -> 460      (was 0 of 80,264 records, ever)
+tier_append_records_total{path="single"}            2
+```
+
+⚠ **Always check this counter after arming the flag.** "The flag is set" and
+"the path runs" are independent claims, and this counter is the only thing that
+settles the second.
+
+**What it changed for repair:**
+
+| | before | after |
+| :-- | :-- | :-- |
+| a 64-event repair | `partial`, **1 of 39** landed | **`repaired`, 64 of 64, one pass** |
+| 14 executions / 378 missing events | — | **`missing_after` = 0**, 0 `partial` |
+| new `dropped` / `timeout` | climbing | **0 / 0** |
+
+Parity on those 14: **agree 14, diverged 0, not_comparable 0** — including the
+three executions that had defined the whole investigation, now all
+`agree pg=64 tier=64`.
+
+## ⚠ Rolling the worker pools in a capacity-tight cluster
+
+**Check node memory requests before any roll.** The relay is
+`replicas: 1` with `maxSurge: 25%`, which **rounds up to +1 pod at 3 Gi**. With
+nodes at 99% memory requests that surge cannot schedule, forces an Autopilot
+scale-up, and — if quota blocks the scale-up — takes the writer down with it.
+That is the 2026-09-13 outage in one sentence.
+
+**Surge-free roll** (what the pools now use):
+
+```bash
+kubectl -n noetl patch deploy/<pool> --type=merge \
+  -p '{"spec":{"strategy":{"rollingUpdate":{"maxSurge":0,"maxUnavailable":1}}}}'
+```
+
+`spec.strategy` is **not** part of the pod template, so this apply causes zero
+churn. A correct surge-free rollout logs `0 of N updated replicas are
+available` — terminate-then-create, capacity-neutral. Cost is a brief
+single-replica gap; mirror deliveries retry across it.
+
+## ⚠⚠ The writer StatefulSet has no `volumeClaimTemplates`
+
+`noetl-cmdbus-writer` mounts `cmdbus-data`, `eventbus-data` and `eventbus-kv`
+**by name** from `spec.template.spec.volumes`. Deleting those PVCs does **not**
+cause them to be recreated — the pod declares volumes that do not exist and is
+unschedulable forever. That is the noetl/ai-meta#323 shape. If you ever delete
+them, recreate them explicitly before scaling the StatefulSet back up.
+
+⚠ Related trap: a GCE disk showing `USERS=0` means **its pod is not currently
+scheduled**, not that nothing uses it. During an outage every one of the
+writer's disks reads `USERS=0`.
+
+⚠ And the PVCs are named after the **buses** (`eventbus-*`), not the workload
+that mounts them (`cmdbus-writer`) — because one writer process hosts both
+buses. They look orphaned and are not.
+
 ## Alerts
 
 Six policies guard this, declared as code in `noetl/ops` at
