@@ -43,6 +43,58 @@ distinction is not cosmetic; see below.
 | 3 | **KV** | keyed lookup |
 | 4 | **object** | immutable parts in an object store |
 
+## The layers the engines are built on
+
+The four engines above are *what EHDB owns*. The layers below are *how it is
+built* — a separate axis, and conflating them is a common source of confusion.
+
+```mermaid
+flowchart TB
+  L3["<b>L3</b> — append-log SQL<br/><i>fixed schema, no planner</i>"]
+  L2["<b>L2</b> — KV<br/><i>keyed lookup over a clock-free fold</i>"]
+  L1["<b>L1</b> — streaming<br/><i>the NATS takeover; one-hop delivery</i>"]
+  L0["<b>L0</b> — replicated object store<br/><i>durability + replication foundation:</i><br/>buffered flush → immutable parts → background merge<br/>+ a manifest/sparse-index meta-catalog"]
+
+  L3 --> L2 --> L1 --> L0
+
+  classDef built fill:#1f6f3f,stroke:#0d3,color:#fff
+  classDef planned fill:#3a3a3a,stroke:#888,color:#ddd
+  class L0,L1 built
+  class L2,L3 planned
+```
+
+⚠ **Only `L0` is a crate** (`ehdb-l0`). L1 exists as the feed
+(`ehdb-feed`, L1 T0–T4); **L2 and L3 are plan, not code** — do not read the
+diagram as an inventory of what is implemented.
+
+**Why L0 first.** Durability and replication come from the object store, which
+makes writers **fungible** — a replacement writer cold-loads sealed parts from
+L0 rather than recovering peer state. That is what retired the per-shard-Raft
+plan; only a light L1 ordering lease remains.
+
+⚠ **The honest departure from the VictoriaMetrics model this borrows from:** VM
+keeps the hot path on local disk and treats object storage as backup. L0 uses
+the object store as a *live durability tier*, which is net-new and therefore the
+highest-risk piece.
+
+## Node roles
+
+⚠ These are **deployment facts, not a code abstraction.** There is no `NodeRole`
+type in the codebase; a role is simply which workload a process is running as.
+Observed on prod, 2026-09-16:
+
+| role | workload | why it is separate |
+| :-- | :-- | :-- |
+| **write** | `sts/noetl-cmdbus-writer` | single-writer-per-shard is the event log's ordering invariant; a StatefulSet at `replicas: 1` is what stands in for mutual exclusion (see I-EL-2 — ⚠ this is a preference, not a primitive) |
+| **read** | `deploy/noetl-server-rust`, `sts/noetl-server-rust-embedded` | serve paths and the embedded shadow; holds no authority over the log |
+| **compute** | `deploy/noetl-worker-rust`, `worker-system-pool*` | executes steps; mirrors to shadow tiers |
+| **maintenance** | `cronjob/noetl-scheduled-cleanup`, `cronjob/noetl-state-builder-watchdog` | GC and convergence sweeps, deliberately out-of-band so they cannot stall a serve path |
+
+⚠ The write role carries a **PVC and a pinned digest**; the read and compute
+roles are fungible. Any change whose rollout order depends on the writer moving
+first is therefore gated on that pin — which is why the durable kv/object shadow
+store is not deployable on a writer that predates it.
+
 ## ⚠ Only two tiers can actually serve
 
 ```rust

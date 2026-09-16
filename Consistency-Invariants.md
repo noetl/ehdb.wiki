@@ -4,7 +4,7 @@ What each tier actually guarantees — and, for each guarantee, **what forces it
 to hold** and **how you would find out if it stopped**. A guarantee with no
 enforcement and no detector is a description, not an invariant.
 
-**As of 2026-08-30.** Live modes: eventlog `primary`, projection / kv / object
+**Per-tier invariants as of 2026-08-30; the transition section (§5) re-measured 2026-09-16.** Live modes: eventlog `primary`, projection / kv / object
 `shadow`, `NOETL_EHDB_VECTOR` not set.
 
 ## Summary
@@ -171,6 +171,115 @@ not yet deleted, because a cold-load materialises only segments above the
 watermark.
 
 ---
+
+## 5. What a reader observes during a shadow → primary transition
+
+⚠ This is the section the cutover questions actually turn on, and it is about
+**visibility**, not ordering. Ordering is a property of one tier; visibility is
+what a reader sees while two tiers disagree about who is authoritative.
+
+### The three states a tier passes through
+
+| state | who answers a read | what the shadow is for |
+| :-- | :-- | :-- |
+| **off** | the incumbent, always | nothing is written |
+| **shadow** | the incumbent, always | the tier is written and **compared**; a divergence is a metric, never a served byte |
+| **primary** | the tier — *only if it is in `SERVE_WIRED_TIERS`* | the incumbent becomes the fallback |
+
+⚠⚠ The middle state is the one that misleads. A tier in `shadow` is **fully
+written and fully compared** and still serves nothing. Watching its append rate
+or its store size tells you the mirror is alive; it tells you nothing about
+whether a flip would be correct. Only the parity verdict does.
+
+⚠⚠ And the third state is not reachable for two of the four engines. Setting
+`NOETL_EHDB_KV=primary` or `NOETL_EHDB_OBJECT=primary` promotes **nothing** —
+the flip is accepted as configuration, `tier_serves_primary` returns false, and
+the promotion is logged as `primary_not_wired`. See
+[Architecture — the four engines](Architecture-Four-Engines).
+
+### What is dual-written, and what that costs a reader
+
+A shadow tier is written **in addition to** the incumbent, never instead of it.
+So during shadow there is no window in which a reader can see a value that only
+the shadow holds — which is exactly why shadow is safe, and also why it proves
+less than people expect.
+
+Measured on prod, 2026-09-16, on `noetl-server-rust-embedded-0`:
+
+| setting | value | what it means for a reader |
+| :-- | :-- | :-- |
+| `NOETL_RESULT_MINT_AUTHORITATIVE` | `true` | the canonical `_uri` is minted as the authoritative locator |
+| `NOETL_RESULT_STORE_DUAL_WRITE` | `false` | results are **not** being written to both stores |
+| `NOETL_EHDB_PROJECTION_READ_SOURCE` | `wal` | projection reads fold the WAL |
+| `NOETL_EHDB_PROJECTION_SERVE_ON_BEHIND` | `true` | a projection that is behind still answers |
+| `NOETL_OBJECT_STORE_BACKEND` | `gcs` | the object substrate is GCS, not Postgres |
+
+⚠ `NOETL_EHDB_<TIER>` mode variables are **not set on the prod pods at all** —
+the live modes come from code defaults, not from a manifest. Anyone reasoning
+about "what prod is configured to do" should read the defaults, not the
+deployment.
+
+⚠ `SERVE_ON_BEHIND=true` is a visibility decision with teeth: a reader can be
+served from a projection that has not caught up, so **projection reads are
+not read-your-writes** against the event log.
+
+### What parity actually checks — and what it deliberately does not
+
+The comparator answers one question: *do the authoritative store and the shadow
+agree about the same key at the same version?* Three things follow that
+routinely surprise people.
+
+**1. Only three things count as divergence.**
+
+```rust
+DIVERGENCE_KINDS = ["digest", "size", "missing_object"]
+```
+
+**2. `superseded` and `unmirrored` are observations, not divergences.** A shadow
+holding an older version of a key that has since been rewritten is *expected*,
+not broken. Counting it as divergence would make every busy key look corrupt.
+
+**3. Arrival order is counted, not judged.** The event-log comparator reports
+`arrival_reordered` — records that arrived out of tier order — as a **number**,
+not a divergence ([#346](https://github.com/noetl/ai-meta/issues/346)). An
+earlier version treated reordering as disagreement and produced a false alarm:
+8 of 74 "divergent", which fell to 0 of 10 once the comparator stopped confusing
+*arrival order* with *disagreement*. ⚠ The lesson generalises: a parity number
+is only as trustworthy as its definition of "different", and the first
+definition was wrong.
+
+⚠⚠ **What parity does not tell you:** that the shadow could have *served* the
+read. Parity compares stored bytes. Serving additionally requires a read path,
+a fallback, and a recovery story — none of which parity exercises.
+
+### The recovery ladder, and why it is part of the visibility story
+
+A reader's worst case is not a wrong answer but no answer. Recovery folds from,
+in order:
+
+```rust
+RECOVERY_FOLD_SOURCES = ["spine", "tier", "postgres"]
+```
+
+⚠ The last rung matters for a cutover argument: a tier that cannot answer no
+longer ends recovery, because Postgres is still behind it
+([noetl/server#441](https://github.com/noetl/server/pull/441)). Audited
+2026-09-16 — **every event-log read path still has Postgres authority behind
+it**; none is served from the tier alone. That is what makes the current shadow
+posture reversible.
+
+⚠⚠ Conversely, it is what a flip would spend. Promoting a tier to primary is the
+step that removes the authority behind a read path, and the audit above is only
+true while that has not happened.
+
+### Reading checklist before any flip
+
+1. Is the tier in `SERVE_WIRED_TIERS`? If not, the flip is a no-op with a log line.
+2. Does parity report **0 divergences over a window that contains real traffic** —
+   and is the comparator's definition of divergence the right one?
+3. Is the incumbent still authoritative behind every read path the flip touches?
+4. What does a reader see *during* the flip — and can it be reversed without a
+   write that only the new primary holds?
 
 ## What is *not* an engine
 
