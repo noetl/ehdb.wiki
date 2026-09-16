@@ -90,10 +90,18 @@ Observed on prod, 2026-09-16:
 | **compute** | `deploy/noetl-worker-rust`, `worker-system-pool*` | executes steps; mirrors to shadow tiers |
 | **maintenance** | `cronjob/noetl-scheduled-cleanup`, `cronjob/noetl-state-builder-watchdog` | GC and convergence sweeps, deliberately out-of-band so they cannot stall a serve path |
 
-⚠ The write role carries a **PVC and a pinned digest**; the read and compute
-roles are fungible. Any change whose rollout order depends on the writer moving
-first is therefore gated on that pin — which is why the durable kv/object shadow
-store is not deployable on a writer that predates it.
+⚠ The write role carries **durable state and a pinned digest**; the read and
+compute roles are fungible. Any change whose rollout order depends on the writer
+moving first is therefore gated on that pin — which is why the durable kv/object
+shadow store is not deployable on a writer that predates it.
+
+⚠⚠ **The writer has no `volumeClaimTemplates`.** Verified 2026-09-16: it mounts
+**three statically-created PVCs** by name — `noetl-cmdbus-writer-0-data`,
+`noetl-eventbus-writer-0-data`, `noetl-eventbus-kv-0-data` (10Gi / 20Gi / 10Gi,
+`premium-rwo`). The claims therefore exist independently of the StatefulSet and
+survive its deletion, which is not the behaviour a reader assumes from a
+StatefulSet with durable state. See the mirror runbook for why this changes how
+a roll behaves.
 
 ## ⚠ Only two tiers can actually serve
 
