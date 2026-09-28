@@ -551,4 +551,5 @@ system reaches its self-hosting milestone.
 - Keep `ai-meta` limited to orchestration state, submodule pointers,
   cross-repo coordination notes, and compact platform memory.
 - Validate containerized NoETL integration in local kind before GKE.
+- [Design — Execution Chain Store](Design-Execution-Chain-Store) — the execution-partitioned chain store and its watermark: the three states a reader must distinguish, why the append/watermark ordering is asymmetric (**never create authority out of a failure**; `v0.4.1` must not be adopted), and the two measured defects that mean it **cannot serve yet** ([noetl/ai-meta#357](https://github.com/noetl/ai-meta/issues/357))
 - [Embedded-State Foundations](Embedded-State-Foundations) — format-version gate, stored cursor, D3/D8 exercised, append-time validation, and the foca gossip crate (noetl/ai-meta#332)
