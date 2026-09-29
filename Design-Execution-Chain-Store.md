@@ -7,8 +7,9 @@ partitioned by nothing, so *"read this execution's chain"* costs O(total store)
 — and a timed-out chain read is indistinguishable from a short chain, which is
 what makes the drive re-drive.
 
-Status: **built, flag-gated, default OFF, and NOT safe to serve from yet.**
-See [noetl/ai-meta#357](https://github.com/noetl/ai-meta/issues/357).
+Status: **built, flag-gated, default OFF. Both blocking defects are fixed and
+kind-proven (2026-09-29); not yet enabled anywhere.** See
+[noetl/ai-meta#357](https://github.com/noetl/ai-meta/issues/357).
 
 ## Key layout
 
@@ -65,7 +66,36 @@ every in-flight execution.
 **`v0.4.1` carries that bug and must not be adopted. `v0.4.2` is the first tag
 with the asymmetric ordering.**
 
-## ⚠⚠ Why it cannot serve yet — two measured defects
+## ⭐⭐ `populate_from_log` — the entry point a reader must use
+
+`ChainPopulator::populate_from_log` takes an execution's events **as the
+authoritative log ordered them** and **recomputes the chain edge from that
+order**. `LogEvent` has no `prev_event_id` field at all, and that absence is the
+design: the column is NULL on **643,420 of 645,677** kind rows, so a populator
+trusting it would root the partition wherever the server last restarted.
+
+It is idempotent and incremental — the stored chain must be a **prefix** of the
+log, and only the remainder is appended. A disagreement returns
+`FromLog::Diverged` and writes nothing; an immutable chain is not silently
+rewritten to match a new reading.
+
+### The coverage record
+
+```text
+chain/<execution_id>/cov  ->  "<root_event_id>:<total_in_log>"
+```
+
+The watermark answers *"was this populated?"*. It **cannot** answer *"was it
+populated from the BEGINNING?"* — its `first_seq` is the **store's** sequence,
+`1` for any fresh partition regardless of where the execution began. That is
+exactly how a chain beginning at an execution's third event read as
+authoritative.
+
+`chain_if_authoritative` refuses any partition without coverage, so **a partition
+built by the per-event `populate` path is never served** — deliberately, because
+that path cannot know whether it saw the execution's first event.
+
+## ⚠⚠ The two measured defects, and how each was closed
 
 Measured in kind 2026-09-28 with Postgres as an independent oracle
 ([noetl/ai-meta#357](https://github.com/noetl/ai-meta/issues/357)).
@@ -81,15 +111,20 @@ more than one null-prev root.
   `root_prev=None`. `first=1` is true of the *store* and false of the
   *execution*, and the answer is indistinguishable from a complete chain:
   contiguous sequences, the gap check passes, the root reports no predecessor.
-  **Open.** Needs a root-coverage marker — and note the root signal cannot be
-  `playbook_started`: only 62 of 595 executions start with it, 533 start with
-  `playbook.initialized`.
+  **CLOSED** by `populate_from_log` + the coverage record: the partition is built
+  from the log's first event, so it cannot be short. ⚠ Note the root signal
+  deliberately is **not** an event-type name — only 62 of 595 executions start
+  with `playbook_started`; **533 start with `playbook.initialized`**, so a check
+  built on the first guess would have been inert for 90% of them. The root is
+  "position 0 in the log", which is correct across both.
 - **A restart freezes the chain while the watermark advances.** Postgres 7,
   store 6, watermark `1:7`. Every later event is rejected for the same
   not-the-head reason, so the prefix is permanently stale and still
   authoritative. **Fixed** (ehdb#374) — the guarded read now reads that
   disagreement and refuses, because it is the only evidence the store has that
-  the log moved on without it.
+  the log moved on without it. The **source** of the pseudo-root is fixed on the
+  consumer side too: a cold in-memory head map now hydrates from durable storage
+  before stamping.
 
 ## Completeness is about internal gaps, not truncation
 
