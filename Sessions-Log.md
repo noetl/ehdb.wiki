@@ -1,3 +1,46 @@
+## 2026-09-29 — v0.4.4: a behind snapshot is staleness, and the store goes LIVE
+
+[ehdb#376](https://github.com/noetl/ehdb/pull/376) → `720c1d2`, tagged **v0.4.4**.
+`FORMAT_VERSION` stays `1`, so no on-disk layout refusal.
+
+Two defects in `chain_populator`, both of which made a **healthy** partition read
+as broken, and both proven by their own RED control:
+
+1. `populate_from_log` classed *"the store holds more than the caller's snapshot"*
+   as `Diverged`. This store's only writer is `populate_from_log`, so a longer
+   store means a fresher snapshot was already applied. New `FromLog::StaleLog` —
+   benign, `is_healthy()`, partition stays servable.
+2. Coverage was not monotonic, so a stale snapshot could record a **smaller** total
+   and make the partition unservable through the guarded read — fixing the
+   classification alone would only have converted a false divergence into a false
+   **refusal**.
+
+**⚠⚠ The crate deliberately does NOT decide case 1.** The same shape is how a
+*second writer* looks ([noetl/ai-meta#358](https://github.com/noetl/ai-meta/issues/358),
+a measured 13.3% real divergence), and from one snapshot the two are
+indistinguishable. `StaleLog` is an **unresolved report**; the consumer re-reads the
+log and escalates when it does not catch up. My first version reasoned "sole writer,
+therefore always staleness" and the #358 regression test failed immediately — sound
+about this crate, false about the system.
+
+**The alarm is not off.** A content conflict is still `Diverged`, including when the
+log is shorter, and it now also **revokes serve-trust** by dropping the coverage
+record — previously this function wrote nothing on a conflict, so a reader calling
+`chain_if_authoritative` alone was handed a chain we had just proved wrong. Events
+and the watermark are untouched: revoke trust, keep the evidence.
+
+⭐ The monotonic-coverage mutant **survived first**. The test named for it populated
+5 then read 2, which returns `StaleLog` *early*, before `write_coverage` is reached
+— it never touched the guard it was named for. Renamed and rewritten to construct
+the only path that reaches it.
+
+**Where it runs.** Adopted by server **v3.117.2** and **ARMED IN PRODUCTION**
+2026-09-29 17:30Z: 772 comparisons, 0 failures, 100.00% agreement, up to 6
+concurrent executions, 80/80 COMPLETED. An earlier ramp on v0.4.3 was rolled back
+at 13:28Z on the false divergence this release fixes.
+
+31 tests in the populator suite; 45 suites, 0 FAILED; fmt + clippy clean.
+
 ## 2026-08-30 — F1–F5 remediation merged, all inert
 
 Five PRs off [#324](https://github.com/noetl/ehdb/issues/324), each merged

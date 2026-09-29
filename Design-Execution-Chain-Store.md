@@ -7,15 +7,26 @@ partitioned by nothing, so *"read this execution's chain"* costs O(total store)
 — and a timed-out chain read is indistinguishable from a short chain, which is
 what makes the drive re-drive.
 
-Status: **shipped in `v0.4.3` and on `main`; flag-gated, default OFF, not enabled
-anywhere.** Both blocking defects are fixed and kind-proven (2026-09-29).
-See [noetl/ai-meta#357](https://github.com/noetl/ai-meta/issues/357).
+Status: **shipped in `v0.4.4` and ARMED IN PRODUCTION since 2026-09-29 17:30Z**
+(server v3.117.2). The prod re-ramp measured **772 comparisons, 0 failures,
+100.00% agreement** at up to 6 concurrent executions, with all 80 driven
+executions COMPLETED and Postgres authoritative throughout.
+See [noetl/ai-meta#357](https://github.com/noetl/ai-meta/issues/357) and
+[#360](https://github.com/noetl/ai-meta/issues/360).
 
-⚠ **Version floor:** a reader built on this store needs **`v0.4.3` or later**.
+⚠ An earlier ramp on `v0.4.3` was **rolled back** at 13:28Z on what looked like
+6.3% divergence (5 in 79) and was in fact a **false alarm** — see *Staleness is
+not a conflict* below. Nothing was wrong: 60 partitions, 0 persistent
+mismatches, 24/24 executions COMPLETED.
+
+⚠ **Version floor:** a reader built on this store needs **`v0.4.4` or later**.
+`v0.4.3` has `populate_from_log` and coverage, but it classifies a log snapshot
+*behind* the store as a divergence — a false alarm that fails a comparator gate
+under concurrent reads, and the reason the first prod ramp was rolled back.
 `v0.4.2` has the store and the watermark but not `populate_from_log` or the
 coverage record, so it cannot tell a truncated partition from a whole one;
 `v0.4.1` must not be adopted at all, because its populator could create authority
-out of a failure. `FORMAT_VERSION` is `1` across v0.3.0/v0.4.2/v0.4.3, so the
+out of a failure. `FORMAT_VERSION` is `1` across v0.3.0/v0.4.2/v0.4.3/v0.4.4, so the
 on-disk layout gate does not refuse an existing store when moving between them.
 
 ## Key layout
@@ -132,6 +143,68 @@ more than one null-prev root.
   the log moved on without it. The **source** of the pseudo-root is fixed on the
   consumer side too: a cold in-memory head map now hydrates from durable storage
   before stamping.
+
+## ⚠⚠ Staleness is not a conflict — and the same shape is a second writer
+
+Closed in `v0.4.4` ([ehdb#376](https://github.com/noetl/ehdb/pull/376),
+[noetl/ai-meta#360](https://github.com/noetl/ai-meta/issues/360)) after it failed a
+prod ramp.
+
+A caller reads the log, then takes the store lock. It cannot hold a
+`std::sync::Mutex` across a database `await`, so under concurrent reads of one
+execution the caller that read **first** can reach the lock **second** and find the
+store already ahead of its snapshot. The prefix check called that `Diverged`.
+
+It is not a disagreement. `populate_from_log` is this store's only writer, so every
+stored event arrived from *some* read of this same log — a store longer than the
+caller's snapshot means **a fresher snapshot was already applied**. Hence
+`FromLog::StaleLog { stored_len, log_len }`: benign, `is_healthy()`, and the
+partition stays servable.
+
+**⚠⚠ But the crate must NOT decide this, and that distinction is the whole design.**
+"The store holds more than my snapshot" is *also* exactly how a **second writer**
+looks — a different populator putting events in the store that are not in the log at
+all ([noetl/ai-meta#358](https://github.com/noetl/ai-meta/issues/358), a measured
+13.3% *real* divergence). From a single snapshot the two are indistinguishable, and
+absorbing the second would be far worse than the bug being fixed.
+
+So `StaleLog` is an **unresolved report, not a verdict**. This crate cannot re-read
+the log; its consumer can, and does — if the log catches up it was staleness, and if
+the log still ends short while the store runs ahead, those events are not in the
+authoritative log and the consumer records a divergence.
+
+⚠ The first version of this fix reasoned "`populate_from_log` is the sole writer,
+therefore a longer store is always staleness" and shipped nothing to catch the
+second case. The #358 regression test failed on the first run. The reasoning is
+sound *about this crate* and false about the system, which is exactly why the
+verdict belongs one layer up.
+
+### The alarm is NOT turned off
+
+A **content** conflict — a position both sides hold, filled differently — is still
+`Diverged`, **including when the log is shorter**. Classifying on length alone would
+have masked a real conflict behind staleness, so the distinction is on *content*.
+
+A detected content conflict now also **revokes serve-trust** by dropping the
+coverage record. This function reports rather than repairs, so previously it wrote
+nothing — and the still-matching coverage meant any reader calling
+`chain_if_authoritative` alone was handed a chain we had just proved wrong. Events
+and the watermark are left intact: this revokes trust, it does not destroy the
+evidence of what disagreed.
+
+### Coverage is monotonic — the other half of the same bug
+
+The guarded read compares `chain.len()` against `cov_total`, so a stale snapshot
+recording a **smaller** total makes the partition unservable just as surely as a
+false divergence did. `write_coverage` now refuses to shrink a total under the same
+root. Fixing the classification alone would only have converted a false
+`Diverged` into a false **refusal**.
+
+⭐ That guard survived its first mutation test, which is why it is worth naming: the
+test meant to cover it populated 5 events then read 2, which returns `StaleLog`
+*early* — before `write_coverage` is ever reached. It never touched the guard it was
+named for. A test whose name promises one property and checks another is worse than
+no test.
 
 ## Completeness is about internal gaps, not truncation
 
