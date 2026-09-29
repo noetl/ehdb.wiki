@@ -7,9 +7,16 @@ partitioned by nothing, so *"read this execution's chain"* costs O(total store)
 — and a timed-out chain read is indistinguishable from a short chain, which is
 what makes the drive re-drive.
 
-Status: **built, flag-gated, default OFF. Both blocking defects are fixed and
-kind-proven (2026-09-29); not yet enabled anywhere.** See
-[noetl/ai-meta#357](https://github.com/noetl/ai-meta/issues/357).
+Status: **shipped in `v0.4.3` and on `main`; flag-gated, default OFF, not enabled
+anywhere.** Both blocking defects are fixed and kind-proven (2026-09-29).
+See [noetl/ai-meta#357](https://github.com/noetl/ai-meta/issues/357).
+
+⚠ **Version floor:** a reader built on this store needs **`v0.4.3` or later**.
+`v0.4.2` has the store and the watermark but not `populate_from_log` or the
+coverage record, so it cannot tell a truncated partition from a whole one;
+`v0.4.1` must not be adopted at all, because its populator could create authority
+out of a failure. `FORMAT_VERSION` is `1` across v0.3.0/v0.4.2/v0.4.3, so the
+on-disk layout gate does not refuse an existing store when moving between them.
 
 ## Key layout
 
