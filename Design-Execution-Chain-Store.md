@@ -7,7 +7,22 @@ partitioned by nothing, so *"read this execution's chain"* costs O(total store)
 — and a timed-out chain read is indistinguishable from a short chain, which is
 what makes the drive re-drive.
 
-Status: ⚠⚠⚠ **ROLLED BACK 2026-09-30 00:10Z — NOT armed in production.** The 772/0 comparator reading was real but the window was too short; an hour later the same deployment read **13 divergences over 839 engagements (98.45%)** and the three gates were removed. The cause is a THIRD mechanism, neither this release's staleness nor noetl/ai-meta#358's second writer: **an event commits into the MIDDLE of an `ORDER BY event_id` read.** A snowflake `event_id` is minted BEFORE the insert, so commit order is not id order, and the id-ordered log is **not** the append-only growing prefix `populate_from_log` assumes. Proven by position arithmetic — the store held at position 72 what the log holds at 73, one missing INTERIOR row. See [noetl/ai-meta#362](https://github.com/noetl/ai-meta/issues/362). 
+Status: **v0.4.5 — the chain is ordered by FOLLOWING LINKS, never by `event_id`.**
+Shipped and on `main`; adopted by server **v3.118.0**, which is deployed to
+production **INERT** (all three `NOETL_CHAIN_*` gates OFF). The duration-sized
+re-ramp is the remaining gate.
+
+⚠⚠ **A CAPABILITY WAS DELIBERATELY REMOVED IN v0.4.5, and the cost is real.**
+v0.4.3/v0.4.4 could serve a post-restart execution carrying several NULL-prev rows
+by recomputing the chain edge from log order. That worked — and it was the same
+trusting of `ORDER BY event_id` that produced false divergence on prod. It was never
+recovery; it was a guess that usually looked right. A **forked execution is now
+refused** and the caller falls through to Postgres. Safe, and it means the store
+covers FEWER executions until the write path stops producing forks: 2 of 63 recent
+executions plus the whole legacy era.
+
+⚠ Which makes "comparator green" insufficient on its own — a source that refuses
+everything also reports zero divergence. Read coverage alongside it.
 
 ⚠⚠ **A CORE ASSUMPTION OF THIS DESIGN IS FALSE.** `populate_from_log` recomputes edges from log order and treats that order as a stable prefix that only ever grows at the tail. An interior insert breaks it, and every position after the insert then reads as a content conflict. Fixing that is noetl/ai-meta#362 and it is a design question, not a patch: no available column is commit-ordered — `created_at` is stamped at MINT time, so it always agrees with `event_id` order and cannot detect the reordering.
 
