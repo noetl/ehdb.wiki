@@ -7,7 +7,11 @@ partitioned by nothing, so *"read this execution's chain"* costs O(total store)
 — and a timed-out chain read is indistinguishable from a short chain, which is
 what makes the drive re-drive.
 
-Status: **shipped in `v0.4.4` and ARMED IN PRODUCTION since 2026-09-29 17:30Z**
+Status: ⚠⚠⚠ **ROLLED BACK 2026-09-30 00:10Z — NOT armed in production.** The 772/0 comparator reading was real but the window was too short; an hour later the same deployment read **13 divergences over 839 engagements (98.45%)** and the three gates were removed. The cause is a THIRD mechanism, neither this release's staleness nor noetl/ai-meta#358's second writer: **an event commits into the MIDDLE of an `ORDER BY event_id` read.** A snowflake `event_id` is minted BEFORE the insert, so commit order is not id order, and the id-ordered log is **not** the append-only growing prefix `populate_from_log` assumes. Proven by position arithmetic — the store held at position 72 what the log holds at 73, one missing INTERIOR row. See [noetl/ai-meta#362](https://github.com/noetl/ai-meta/issues/362). 
+
+⚠⚠ **A CORE ASSUMPTION OF THIS DESIGN IS FALSE.** `populate_from_log` recomputes edges from log order and treats that order as a stable prefix that only ever grows at the tail. An interior insert breaks it, and every position after the insert then reads as a content conflict. Fixing that is noetl/ai-meta#362 and it is a design question, not a patch: no available column is commit-ordered — `created_at` is stamped at MINT time, so it always agrees with `event_id` order and cannot detect the reordering.
+
+Prior status, withdrawn: **shipped in `v0.4.4` and armed in production since 2026-09-29 17:30Z**
 (server v3.117.2). The prod re-ramp measured **772 comparisons, 0 failures,
 100.00% agreement** at up to 6 concurrent executions, with all 80 driven
 executions COMPLETED and Postgres authoritative throughout.

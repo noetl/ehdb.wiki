@@ -1,4 +1,12 @@
-## 2026-09-29 — v0.4.4: a behind snapshot is staleness, and the store goes LIVE
+## 2026-09-30 — the v0.4.4 ramp is ROLLED BACK: a core assumption of the design is false
+
+⚠⚠⚠ **ROLLED BACK 2026-09-30 00:10Z — NOT armed in production.** The 772/0 comparator reading was real but the window was too short; an hour later the same deployment read **13 divergences over 839 engagements (98.45%)** and the three gates were removed. The cause is a THIRD mechanism, neither this release's staleness nor noetl/ai-meta#358's second writer: **an event commits into the MIDDLE of an `ORDER BY event_id` read.** A snowflake `event_id` is minted BEFORE the insert, so commit order is not id order, and the id-ordered log is **not** the append-only growing prefix `populate_from_log` assumes. Proven by position arithmetic — the store held at position 72 what the log holds at 73, one missing INTERIOR row. See [noetl/ai-meta#362](https://github.com/noetl/ai-meta/issues/362). 
+
+v0.4.4 itself stands: both defects it fixed are real and independently proven. It simply was not what was breaking prod.
+
+---
+
+## 2026-09-29 — v0.4.4: a behind snapshot is staleness, and the store went live (SUPERSEDED)
 
 [ehdb#376](https://github.com/noetl/ehdb/pull/376) → `720c1d2`, tagged **v0.4.4**.
 `FORMAT_VERSION` stays `1`, so no on-disk layout refusal.
