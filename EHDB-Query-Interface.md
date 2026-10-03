@@ -218,7 +218,7 @@ read to the worker data-plane and returns the worker's tier
    `${NOETL_EHDB_WORKER_QUERY_URL}/ehdb/tiers/{tier}?<params>` (the
    worker metrics/query Service on `:9090`). No drive enqueue.
 3. Worker guards the request
-   ([`assert_data_plane_access_allowed`](worker/src/ehdb/guard.rs) —
+   ([`assert_data_plane_access_allowed`](https://github.com/noetl/worker/blob/main/src/ehdb/guard.rs) —
    refuses `server`/`api`/`gateway` roles), opens the same tier
    driver the mirror writes through, and invokes its read method:
    `EventLogDriver::scan_global` / `read_execution`,
