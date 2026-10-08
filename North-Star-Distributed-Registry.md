@@ -56,6 +56,49 @@ rather than silently serving from a non-owner**.
 **P7 and P8 are the hard parts** — not vectors, not the registry. Both change durability or
 safety semantics and want their own spec plus prod sign-off.
 
+## P1–P5, landed
+
+| phase | what shipped | where |
+| :-- | :-- | :-- |
+| **P1** | wall-clock TTL liveness on D8 (`list_live_at`, `liveness_coverage`) | ehdb#384 |
+| **P2** | `RuntimeKind {Server, Gateway, Ehdb, Worker, Playbook, Execution}`, `register_kind`, **`discover(kind, now, ttl)`** | ehdb#385 |
+| **P3** | `watch_since(after_op_seq) -> (ops, cursor)` | ehdb#385 |
+| **P4** | ephemeral unit registration — an `Execution` registers with a short TTL and vanishes **by not being renewed**: no tombstone, no reaper | ehdb#385 |
+| **P5** | `SecretRef` = `provider://path[#version]`, a **pointer only** — the type never holds a value, so its `Display` cannot render one | ehdb#385 |
+
+**Discovery by kind is the point of P2.** Without it, *"where are the gateways"* means
+taking a fleet-wide list and inferring kind from the shape of an id — a naming convention
+masquerading as a schema.
+
+**P3's watch is poll-based and named as such.** A consumer's latency is its poll interval.
+But it is a watch in the property that matters: **resuming from the cursor returns nothing
+when nothing changed.** A "watch" that re-delivers the whole log every poll is a scan, and
+the two look identical in any test that only polls from 0. Departures are delivered too.
+
+### ⚠⚠ A real bug P2's tests caught
+
+**`heartbeat` reset the kind to `Worker`**, because `append_at` defaults it. A renewed
+`Execution` silently stopped being discoverable as an `Execution` **one heartbeat after
+registration** — a registration that disappears *while being actively renewed*. The kind
+is now carried forward on both heartbeat paths, as the contract already was.
+
+### ⚠ The compatibility asymmetry, stated
+
+`RuntimeOp` carries `#[serde(deny_unknown_fields)]`, and this repo already documents the
+consequence in `ehdb-stream/tests/record_envelope_additivity.rs`: a reader built before a
+field was added **rejects** a record carrying it rather than ignoring it.
+
+So adding a field is **backward compatible and forward INCOMPATIBLE** → an upgrade
+ordering requirement: **readers before writers.** Pinned by
+`the_compatibility_asymmetry_is_explicit`.
+
+### ⚠ The id charset is deliberately narrow
+
+`[A-Za-z0-9-_.:]`. The id becomes a substrate key and an index dimension, so a
+path-shaped identity must be encoded by the caller (`:` is permitted). Widening it was
+considered and **rejected**: a substrate key containing `/` is a directory traversal
+waiting to happen.
+
 ## P1, landed
 
 `list_live_at(now, ttl)` replaces the judgement `list_live_since(min_heartbeat)` pushed onto

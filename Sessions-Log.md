@@ -1,3 +1,49 @@
+## 2026-10-08 — the registry became discoverable, and five measurement gaps closed
+
+Three PRs: [ehdb#385](https://github.com/noetl/ehdb/pull/385) (north-star P2–P5),
+[#386](https://github.com/noetl/ehdb/pull/386) (memory + concurrency),
+[#387](https://github.com/noetl/ehdb/pull/387) (drain benches, state gauges, benches in CI).
+**1,188 tests passing**, clippy `-D warnings` clean.
+
+**Registry.** `RuntimeKind` + `discover(kind, now, ttl)` turn D8 from a worker table into a
+service registry; `watch_since` gives a resumable cursor; an `Execution` registers
+ephemerally and vanishes by not being renewed; `SecretRef` carries a pointer and never a
+value. A real bug surfaced: **`heartbeat` reset the kind to `Worker`**, so a renewed
+`Execution` stopped being discoverable one heartbeat after registering.
+
+**Memory is O(parts), not O(records)** — exponent 0.52, ~16.6 KB + ~1.8 KB/part, so 1 M
+records holds ~1.7 MiB. Part count is the memory signal and merge is the control.
+
+**⚠⚠ The engine is a single writer, and a shared sequencer is not enough.** Minting the
+sort key *before* taking the append lock reorders **34.2% of appends** while losing and
+duplicating nothing — the engine-level reproduction of the mechanism that rolled back the
+v0.4.4 ramp (2026-09-30 entry below, noetl/ai-meta#362). It reproduces in 20 ms. My own
+first draft of the test asserted the sequencer was sufficient; the canary caught it.
+
+**⚠⚠ A standing replication deficit was invisible.** The uploader records the *successful*
+replica writes only, so a part holding 1 of 2 copies is `is_durable()`, `on_upload_done`
+fires, and the durability window reports it **done**. New `parts_under_replicated` gauge;
+proven with a write-refusing substrate.
+
+**⚠⚠ Batching is worth 530x on the drain path**, and the batch cap that fixed
+noetl/ai-meta#298 makes a drain above the cap **quadratic** (exponent 2.06). Both real; the
+tradeoff was never measured (ehdb#389). Separately, `poll_assign` **without** acking is
+**2.86x slower than with** — the expiry scan walks the whole in-flight map every poll, so
+lazy acking is O(n²) in the consumer (ehdb#388).
+
+**Benches now run in CI** with a shape guard (denominator + monotonicity), both negative
+controls fired. First run cross-machine: batch ordering 530.5x local vs **528.3x** on the
+runner; per-poll cost 32.0x vs **16.4x**. Gating the second would have failed CI on the
+runner rather than the code — which is why only the ordering is gated.
+
+⚠ Five of my own instruments were wrong before they were right: a part count that matched
+the `parts` *directory* (1 part for 16,000 records), a `println!` whose labels did not match
+its arguments, a `SERIES` row count off by 3x from a line-oriented grep over wrapped Rust,
+a gauge called inert by a dataset with no `dedupe_key`, and a "not measured yet" list that
+understated the work already done.
+
+---
+
 ## 2026-09-30 — the v0.4.4 ramp is ROLLED BACK: a core assumption of the design is false
 
 ⚠⚠⚠ **ROLLED BACK 2026-09-30 00:10Z — NOT armed in production.** The 772/0 comparator reading was real but the window was too short; an hour later the same deployment read **13 divergences over 839 engagements (98.45%)** and the three gates were removed. The cause is a THIRD mechanism, neither this release's staleness nor noetl/ai-meta#358's second writer: **an event commits into the MIDDLE of an `ORDER BY event_id` read.** A snowflake `event_id` is minted BEFORE the insert, so commit order is not id order, and the id-ordered log is **not** the append-only growing prefix `populate_from_log` assumes. Proven by position arithmetic — the store held at position 72 what the log holds at 73, one missing INTERIOR row. See [noetl/ai-meta#362](https://github.com/noetl/ai-meta/issues/362). 

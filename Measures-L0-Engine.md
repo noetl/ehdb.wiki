@@ -166,9 +166,193 @@ A timing measure written as a `cargo test` was **removed**: debug builds put a ~
 floor under it, so a 10x length step cost 1.4x and failed its control. Timing belongs in the
 release benchmark.
 
+## Memory — the engine is O(parts), not O(records)
+
+`crates/ehdb-l0/tests/memory_measures.rs`, via a counting `#[global_allocator]`.
+
+| records | parts | live bytes | B/record |
+| --: | --: | --: | --: |
+| 500 | 1 | 17,319 | 34.6 |
+| 2,000 | 7 | 29,484 | 14.7 |
+| 8,000 | 31 | 73,482 | 9.2 |
+
+Growth exponent over record count **0.52** — sublinear. Two-point fit over parts:
+
+> **~16.6 KB fixed + ~1.8 KB per part.** 1 M records at `seal_max_records=1024` ≈ 976
+> parts ≈ **1.7 MiB held**.
+
+**What this means for operating EHDB:** footprint is predicted by **part count**, so
+`manifest_parts` (the new gauge) is the memory signal, and **merge is the memory
+control**. A rising `manifest_parts` with a flat `merges` counter is the shape that
+filled the prod volume in ehdb#344.
+
+Sealing is confirmed to be the mechanism that releases, not assumed: the same 8,000
+records with sealing disabled hold **331,604 B vs 73,482 B** (4.5x).
+
+⚠ **The file holds exactly one `#[test]` and must keep holding one.** The allocator
+counter is process-global and `cargo test` runs test fns in parallel threads, so a second
+measuring test would corrupt both.
+
+## Concurrency — and a caller contract that is easy to break
+
+`crates/ehdb-l0/tests/concurrency_measures.rs`. Before it, **no test in `ehdb-l0` had ever
+spawned a thread.**
+
+`append_record(&mut self)` — a single `L0Engine` is a **single writer by construction**.
+Behind one `Mutex`, throughput **falls** from 294 to 263 appends/s going 1 → 8 threads:
+threads buy nothing and cost lock handoff. The absolute figure is dominated by the
+substrate's per-append durability, not the mutex.
+
+### ⚠⚠ For callers: mint the sort key UNDER the append lock
+
+| pattern | `out_of_order_appends` | lost | duplicated |
+| :-- | --: | --: | --: |
+| sequencer minted **under** the lock | **0** of 1,600 | 0 | 0 |
+| sequencer minted **before** the lock | **547** of 1,600 (34.2%) | 0 | 0 |
+| per-thread sequence ranges | 473 of 1,200 (39.4%) | 0 | 0 |
+
+An `AtomicU64` plus a `Mutex` is **not** sufficient:
+
+```rust
+let s = seq.fetch_add(1);     // A gets 5, B gets 6
+let mut g = engine.lock();    // B wins the race
+g.append_record(..s..);       // 6 is appended before 5
+```
+
+**Nothing is lost and nothing is duplicated** — ids stay unique and dense, only their
+order is wrong. This is the engine-level reproduction of the mechanism that rolled back
+the v0.4.4 chain-store ramp (see this wiki's Sessions-Log, 2026-09-30, and
+noetl/ai-meta#362): a snowflake id minted before insert means commit order is not id
+order. It reproduces here in 20 ms.
+
+Replay stays strictly ascending in every row — the engine sorts on read — so the damage
+is to the **tail canary**, not to read order. `out_of_order_appends` is the only signal
+that sees it.
+
+### Readers against a writer
+
+3 readers vs 1 writer over 400 appends: **142,945 reads, 142,935 strictly mid-write, 0
+invariant violations.** The test **fails at zero mid-write reads**, because a clean result
+with no interleaving means the writer finished first and proves nothing.
+
+### Multi-shard
+
+8 shards, 4 writers, keys shared so every shard is written by every thread: the union over
+shards is **set-equal** to what was appended, and each record re-hashes to the shard it was
+read from.
+
+## The feed drain path
+
+`crates/ehdb-feed/benches/drain.rs` — the first benchmarks in `ehdb-feed` (36 files, 0
+before). Draining a 4,000-record backlog:
+
+| batch limit | total | per-record |
+| --: | --: | --: |
+| 1 | 1.353 s | 2.95 K/s |
+| 256 | 6.47 ms | 617 K/s |
+| 1024 | 2.55 ms | 1.56 M/s |
+| 4000 *(one poll)* | 2.55 ms | 1.57 M/s |
+
+**530x** between batch 1 and batch 1024.
+
+⚠ **The mechanism is NOT attributed.** The obvious reading — cost = poll count × backlog —
+is refuted by its own control: 4 polls of 1,024 and 1 poll of 4,000 agree to **0.1%**. A
+second probe at limit 1 shows per-poll cost rising **32x for a 10x backlog**, so it is not
+a fixed overhead either. Tracked as ehdb#389; the docs state it as unattributed rather
+than guessing.
+
+⚠ **`default_batch_limit()` = 2,000 makes a larger drain quadratic** (exponent 2.06). The
+cap exists because unbounded is what caused noetl/ai-meta#298. Both are real and the
+tradeoff had never been measured.
+
+⚠ **`poll_assign` without acking is 2.86x slower than with.** `inflight` is a `BTreeMap`
+keyed by sort key, not deadline, so the expiry scan walks every entry on every poll —
+O(k) per delivery, O(n²) for a lazily-acking consumer. Tracked as ehdb#388.
+
+## Queue depth and divergence are now scrapable
+
+Four **state gauges** on `L0Metrics` (current depth, as against 27 cumulative counters),
+all computed from in-RAM state with no substrate I/O:
+
+| gauge | meaning |
+| :-- | :-- |
+| `ehdb_l0_manifest_parts` | live parts — the memory predictor above |
+| `ehdb_l0_parts_local_only` | sealed, **no** durable copy — upload backlog |
+| `ehdb_l0_parts_under_replicated` | **some but not enough** copies |
+| `ehdb_l0_dedupe_window_records` | records in the idempotency window |
+
+⭐ **`parts_under_replicated` closes a hole in this engine's durability reporting.** The
+uploader assigns `p.replicas = locations` — the *successful* writes only — so a part that
+landed 1 of 2 copies is `is_durable() == true`, `on_upload_done` fires, and the age-based
+durability window reports it **done**. `replica_writes` is cumulative and climbs while the
+deficit stands. Proven in `tests/state_gauges.rs` with a write-refusing substrate: 7
+parts, each holding 1 of 2 copies, each reported durable.
+
+⚠ **Refreshed on manifest mutations (open, seal, merge, reclaim), not per append.** A
+per-append manifest walk would be O(parts) per append — the very quadratic
+`manifest_parts` exists to detect. `L0Engine::refresh_state_gauges()` is public so a
+scrape handler can force one. **Pinned unconditionally at open, including all-zero.**
+
+And on the delivery side, `ehdb_feed_shard_inflight` / `ehdb_feed_total_inflight` now
+expose `ShardConsumerGroup::inflight_len`, **which existed with no `render_*` emitting
+it**. It is not derivable from lag, which counts undelivered **plus** unacked:
+
+| lag | inflight | state |
+| --: | --: | :-- |
+| 10 | **0** | stalled — consumers absent or not polling |
+| 10 | **4** | busy — saturated, making progress |
+
+Measured: **identical lag of 10 in both.**
+
+⚠ The existing `ehdb_feed_shard_lag` / `_committed` / `_total_lag` lines are asserted
+**byte-identical** — KEDA's `metrics-api` scaler matches a prefix of the whole
+`name{labels}` token with no label selector, so changing their bytes breaks every
+ScaledObject pointing at them.
+
+## The benchmarks run in CI
+
+`.github/workflows/ci.yml` gained a `bench` job. CI previously ran
+`cargo bench --workspace --no-run`: it compiled every bench and executed none.
+
+**Running them is most of the value**, because each case asserts inside its timed region
+that it got the records it claims — which caught `ChangeFeed::poll` returning **2,000 of a
+10,000** backlog. A short read and a fast drain are otherwise the same number.
+
+`ci/bench_ratios.py` gates **shape**, not time:
+
+- **denominator first** — `expected=13 parsed=13`, failing on a missing benchmark, because
+  a parser that finds nothing asserts nothing and exits 0;
+- **monotonicity** — a larger batch must never be slower (25% tolerance), compared within
+  one run on one runner so machine speed cancels;
+- **reported, never gated** — the 530x and friends. Gating them would fail CI the day
+  somebody improves the drain path.
+
+⭐ **First run, local vs runner:** batch ordering **530.5x vs 528.3x** (machine-independent);
+per-poll cost **32.0x vs 16.4x** (factor of two). A "per-poll ≥ 25x" threshold would have
+failed on the runner, not the code — which is why only the ordering is gated.
+
+⚠ **No baseline file is committed.** Checked-in absolute times from one machine are a
+representation nothing keeps true. Per-run estimates upload as an artifact.
+
 ## What is not measured yet
 
-**p99** (criterion gives mean/median with CIs, not tails) · **memory** ·
-**seal/merge/reclaim cost** — the merge path is the one that grew a prod manifest
-quadratically (2026-09-01) · **multi-shard and concurrent writers** — every figure here is
-single-shard, single-threaded · **`ehdb-feed`**, still 0 benches over 36 files.
+- ~~p99~~, ~~seal/merge/reclaim~~, ~~memory~~, ~~concurrent writers / multi-shard~~,
+  ~~`ehdb-feed`~~, ~~queue depth~~, ~~benches in CI~~ — all **done**, above.
+- **The drain cost mechanism** is measured and **not attributed** (ehdb#389).
+- **The networked transport is still hand-run.** `examples/dispatch_bench.rs` attributes
+  publish→claim across the real socket topology and nothing in CI executes it; the benches
+  CI runs are the in-process drain primitives.
+- **Nothing measures a multi-node deployment.** Every figure here is one process. Tail
+  replication and writer election are specced, not built, so there is nothing to measure —
+  and a single-process number must not be quoted as a distributed one.
+- **Fold determinism still has no engine-side enforcement point** (A5): it is measured and
+  proven order- and completeness-sensitive by test, but nothing in the engine refuses or
+  counts a non-deterministic fold at runtime.
+
+## See also
+
+- [Measures: complete and measured](https://github.com/noetl/ehdb/blob/main/docs/measures/complete-and-measured.md)
+  — the acceptance criteria these results are held to.
+- [North star: distributed registry](North-Star-Distributed-Registry) — the phase plan.
+- noetl/ehdb#388 (lazy-ack O(n²)) and noetl/ehdb#389 (drain attribution + the #298 cap
+  tradeoff) — the two open findings.
