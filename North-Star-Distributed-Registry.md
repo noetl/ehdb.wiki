@@ -56,6 +56,57 @@ rather than silently serving from a non-owner**.
 **P7 and P8 are the hard parts** — not vectors, not the registry. Both change durability or
 safety semantics and want their own spec plus prod sign-off.
 
+## P6, landed — and measuring first changed the deliverable
+
+[ehdb#390](https://github.com/noetl/ehdb/pull/390).
+
+The spec asked for "an honest **recall@k** number, because *semantic search works* is
+unfalsifiable without one". `VectorStore::top_k` turns out to be an **exact brute-force
+scan** — every live point, cosine over all, sort, truncate, no approximation. So:
+
+> **recall@k is 1.0 by construction**, and a reported 1.0 is not evidence that search works
+> — it is evidence that an exhaustive scan was exhaustive.
+
+Recall becomes falsifiable when an ANN index exists and **not before**. It is therefore kept
+as a **correctness guard** with its own control: a complete candidate set scores 1.000, a
+damaged one **0.333**, and an empty expected set is **undefined rather than 1.0** —
+otherwise a known-answer set that failed to load reports a perfect score.
+
+⚠ **The first known-answer set was silently degenerate** — 64 points over 16 dimensions, so
+points with `axis >= 16` had no dominant component and the query vector was the **zero
+vector**. `recall@1` read 0.0 and looked like an engine defect.
+
+### ⭐⭐ The real finding: query cost is O(ops), not O(live points)
+
+| collection | ops | live points | `top_k` |
+| :-- | --: | --: | --: |
+| 5,000 written once | 5,000 | 5,000 | **66.1 ms** |
+| 500 re-embedded 10x | 5,000 | **500** | **64.9 ms** |
+
+Within **2%** — so **re-embedding a collection is as expensive as growing it** (378x for the
+same 500 live points returning the same answer). Dimension is linear (exponent 0.90).
+
+### ⚠⚠ Compaction cannot fix it
+
+Measured: after a merge actually ran, the 10x collection went **64.8 → 70.5 ms**, *worse*.
+Verified in code: `live_points` reads **every op ever written** then folds latest-wins;
+`VectorDataset` has no `dedupe_key`; and **the `Dataset` trait exposes no supersede or
+compaction hook at all**. Engine merge combines **parts**, not keys, so it structurally
+cannot drop a superseded op.
+
+The prerequisite for vectors at scale is a **key-level compaction primitive**, not an
+approximate index — and it is broader than vectors: `RuntimeStore`'s D8 folds and the
+catalog's attribute/relation folds share the same pattern.
+[ehdb#391](https://github.com/noetl/ehdb/issues/391).
+
+### The catalog attachment needs no new dataset
+
+`collection` is already the partition **and** the index dimension, and `point_id` is
+free-form, so `(resource_type, path)` maps onto `(collection, point_id)`. Pinned by set
+equality so cross-type leakage fails; a path containing `/` round-trips, because a
+`point_id` is a **payload field, not a substrate key** — unlike the runtime registry's
+deliberately narrow id charset.
+
 ## P1–P5, landed
 
 | phase | what shipped | where |

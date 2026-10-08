@@ -334,6 +334,20 @@ failed on the runner, not the code — which is why only the ordering is gated.
 ⚠ **No baseline file is committed.** Checked-in absolute times from one machine are a
 representation nothing keeps true. Per-run estimates upload as an artifact.
 
+## Vectors (P6)
+
+`top_k` is an exact brute-force scan, so **recall@k is 1.0 by construction** and is kept as
+a correctness guard with a control (complete 1.000 / damaged 0.333 / empty undefined), not
+published as a headline. The number that bounds the design is **cost**, and it tracks
+**op-log depth rather than live points**: 500 points re-embedded 10x (5,000 ops) costs
+**64.9 ms**, statistically the same as 5,000 points written once (**66.1 ms**) — a **378x**
+rise over the same 500 written once. Dimension is linear (exponent 0.90).
+
+⚠⚠ **Compaction cannot help**: `live_points` reads every op ever written and folds
+latest-wins, `VectorDataset` has no `dedupe_key`, and **the `Dataset` trait has no supersede
+hook**, so merge — which combines parts, not keys — structurally cannot drop a superseded
+op. Measured: a merge made the 10x case 9% *worse*. [ehdb#391](https://github.com/noetl/ehdb/issues/391).
+
 ## What is not measured yet
 
 - ~~p99~~, ~~seal/merge/reclaim~~, ~~memory~~, ~~concurrent writers / multi-shard~~,
@@ -345,6 +359,8 @@ representation nothing keeps true. Per-run estimates upload as an artifact.
 - **Nothing measures a multi-node deployment.** Every figure here is one process. Tail
   replication and writer election are specced, not built, so there is nothing to measure —
   and a single-process number must not be quoted as a distributed one.
+- **No ANN index exists**, so `recall@k` is not yet a real measurement — it becomes one when
+  an approximate index does.
 - **Fold determinism still has no engine-side enforcement point** (A5): it is measured and
   proven order- and completeness-sensitive by test, but nothing in the engine refuses or
   counts a non-deterministic fold at runtime.
