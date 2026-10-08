@@ -42,6 +42,36 @@ its arguments, a `SERIES` row count off by 3x from a line-oriented grep over wra
 a gauge called inert by a dataset with no `dedupe_key`, and a "not measured yet" list that
 understated the work already done.
 
+### P6 — vectors, and a reframe
+
+[ehdb#390](https://github.com/noetl/ehdb/pull/390). `top_k` is an **exact brute-force
+scan**, so **recall@k is 1.0 by construction** — a reported 1.0 proves only that an
+exhaustive scan was exhaustive. It is kept as a correctness guard with its own control
+(complete **1.000** / damaged **0.333** / empty expected set **undefined**, so a
+known-answer set that failed to load cannot read as perfect).
+
+⭐⭐ **Query cost tracks op-log depth, not live points.** 500 points re-embedded 10x (5,000
+ops) costs **64.9 ms** — within 2% of 5,000 points written once (**66.1 ms**). So
+re-embedding a collection is as expensive as growing it: **378x** over the same 500 written
+once. Dimension is linear (exponent 0.90), as `cosine` being O(d) predicts.
+
+⚠⚠ **Compaction cannot fix it.** A merge made the 10x case **9% worse** (64.8 → 70.5 ms),
+and the code says why: `live_points` calls `read_index_after(collection, 0)` — every op ever
+written — then folds latest-wins; `VectorDataset` defines no `dedupe_key`; and **the
+`Dataset` trait exposes no supersede or compaction hook at all.** Merge combines **parts**,
+not keys, so it structurally cannot drop a superseded op. The prerequisite for vectors at
+scale is a **key-level compaction primitive**, not an ANN index — and it is broader than
+vectors, since `RuntimeStore`'s D8 folds and the catalog's attribute/relation folds share
+the pattern ([ehdb#391](https://github.com/noetl/ehdb/issues/391)).
+
+⚠ My first known-answer set was silently degenerate: 64 points over **16** dimensions, so
+the query vector for a high axis was the **zero vector** and `recall@1` read 0.0 — looking
+like an engine defect when the fixture could not express the answer it claimed to know.
+
+The catalog attachment needed **no new dataset**: `(resource_type, path)` maps onto
+`(collection, point_id)`, pinned by set equality so cross-type leakage fails.
+
+
 ---
 
 ## 2026-09-30 — the v0.4.4 ramp is ROLLED BACK: a core assumption of the design is false
