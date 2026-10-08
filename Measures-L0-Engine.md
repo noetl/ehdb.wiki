@@ -67,6 +67,75 @@ a long-running execution is exactly the case that crosses the boundary. Tracked 
 [noetl/ai-meta#453](https://github.com/noetl/ai-meta/issues/453), where whether the step is
 *acceptable* is an open judgement call, not an assumed defect.
 
+## Lifecycle — and the manifest quadratic IS fixed
+
+The highest-risk surface. On **2026-09-01** the manifest path reached **6 770 snapshots /
+19.4 GB behind 71.8 MB of real data**, filled the prod volume and made every append fail.
+`manifest_retain` (noetl/ehdb#344) was the fix. Measured as a **growth exponent**
+(`bytes ~ appends^e`; `e=1` linear, `e=2` quadratic), because a raw ratio cannot be compared
+across span sizes:
+
+| | bytes | files |
+| :-- | --: | --: |
+| `retain=32` (default) | **1.23** | **0.08** |
+| `retain=0` (**pre-fix behaviour**) | **1.94** | **1.01** |
+
+⭐ **The control is a supported configuration.** `manifest_retain = 0` disables pruning — it
+*is* the pre-fix behaviour by its own doc comment — so the planted defect is a config the
+engine still accepts, not a mutation. The pre-fix setting still measures **1.94**, which is
+what makes the verdict on the fix trustworthy.
+
+File count is held **flat at ~39** across 4x the appends (35 → 39 → 39) while unbounded
+climbs **79 → 159 → 320**.
+
+⚠ **Residual:** bounded *bytes* still grow faster than linear (e = 1.23). Retention bounds
+how **many** snapshots exist, not how **big** one is. Not pathological, not free, and calling
+it "linear" would be wrong.
+
+⚠ **The lifecycle calls are caller-owned.** Driving `seal_aged_parts` /
+`run_pending_merges` / `reclaim_orphans` each seal over 1 024 appends performed **15**
+merges; one call at the end performed **8**. A measure that never drove them would report 0
+and read as "no merges needed" rather than "nobody asked".
+
+## Tail latency
+
+Criterion gives mean/median and **no percentiles**. 400 samples, nearest-rank, `n` printed
+on every line — *a percentile over an unstated sample count is a max wearing a percentile's
+name*.
+
+| path | p50 | p90 | p99 | max |
+| :-- | --: | --: | --: | --: |
+| append, posture A | 4 014 µs | 4 815 µs | **7 550 µs** | **11 706 µs** |
+| append, group-committed | **21.4 µs** | 50.4 µs | 75.2 µs | 121 µs |
+| read, len 900 | 66.0 µs | 110 µs | 248 µs | 928 µs |
+| read, len 1 100 | **1 910 µs** | 2 013 µs | 2 364 µs | 8 409 µs |
+
+- the **fsync tail is real**: p99 is 1.9x p50, max 2.9x — "3.7 ms per append" occasionally
+  takes 11.7 ms;
+- **group commit is 187x cheaper at p50**, not the 20.4x the throughput figure shows (that
+  one includes the batch sync; the append itself skips the fsync);
+- the **seal boundary is 29x at p50**, against 19x in the mean.
+
+No latency *threshold* is asserted — that would be flaky on shared CI hardware, and a flaky
+measure gets deleted.
+
+## The standard: "complete and measured"
+
+[`docs/measures/complete-and-measured.md`](https://github.com/noetl/ehdb/blob/main/docs/measures/complete-and-measured.md)
+scores EHDB against checkable acceptance criteria — **A** invariants *enforced*, **B** costs
+known with a resolution control on each instrument, **C** health observable so a `0` means
+healthy not inert, **D** regressions loud.
+
+**A nearly met · B met except memory/concurrency/feed · C barely started · D met except CI
+not running the benches.**
+
+⚠⚠ **C is the honest headline**: `metrics.rs` exports **7** public functions for an 88-file
+engine, so **most of this engine's health cannot be read from its metrics** —
+[noetl/ai-meta#454](https://github.com/noetl/ai-meta/issues/454). And two A criteria are
+unmet: fold determinism has **no engine-side enforcement point** (47 mentions, 0 on an assert
+line), and **single-root is not an EHDB invariant at all** — zero mentions in this repo; it
+lives in `noetl/server`.
+
 ## Invariant measures
 
 Quantified, with a **planted defect** on each so a clean result is evidence rather than an
