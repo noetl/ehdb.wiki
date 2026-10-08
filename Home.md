@@ -458,6 +458,35 @@ system reaches its self-hosting milestone.
   the optional header-token auth, tenant/namespace scan scope, and
   catalog scan grant policies.
 
+## Releases
+
+| version | date | what |
+| :-- | :-- | :-- |
+| **v0.5.0** | 2026-10-08 | North-star **P1–P6** (RuntimeKind + `discover`, `watch_since`, ephemeral units, `SecretRef`), the four **state gauges** + `records_superseded`, and **`Dataset::supersede_key`** key-level compaction. `FORMAT_VERSION` **still 1**. |
+| v0.4.5 | 2026-09-29 | chain ordered by following links, never by `event_id` |
+
+⭐ **v0.5.0 is the first ehdb release cut by automation.** Every `v0.4.x` tag before it was
+pushed by hand, so the version was whatever a human typed and nothing connected it to the
+commits. `semantic-release.yml` + `release-ehdb` now do it — see
+[Releasing](https://github.com/noetl/ehdb/blob/main/docs/RELEASING.md).
+
+⚠ **Releases are gated** behind the repository variable `EHDB_RELEASE_ENABLED`, because cutting
+a tag moves the version `noetl/server` pins for the production event store — and **both** its
+pins (`ehdb-feed` and `ehdb-l0`) must move together, or two `ehdb-l0` versions end up in one
+dependency graph.
+
+⚠ ehdb publishes **no crate and no image**: it is a library consumed by git tag, so a release's
+artifact proof is *a tag whose tree a consumer can build*, which `release-ehdb` performs (release
+build, the three rlibs asserted by name, the suite at the tag, and the on-disk `FORMAT_VERSION`
+recorded in a `build-manifest.txt`).
+
+### Consumed where
+
+| consumer | pinned at | status |
+| :-- | :-- | :-- |
+| `noetl/server` | **v0.5.0** (both pins, `#d61530b2`) | **live in prod** as server **v3.124.0** |
+| `noetl/worker` | v0.4.5 | ⚠ not yet moved — and that ordering is deliberate: `RuntimeOp` carries `#[serde(deny_unknown_fields)]`, so **readers upgrade before writers** |
+
 ## Core Pages
 
 - **[Architecture — resilient KV core](Architecture-Resilient-KV-Core)**:
