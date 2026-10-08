@@ -200,6 +200,7 @@ system reaches its self-hosting milestone.
   In-cluster load + the EHDB-vs-incumbent (Postgres+JetStream) head-to-head
   are the next phase. See
   [Design: Performance & Load Testing](Design-Performance-and-Load-Testing).
+| [Measures: L0 engine](Measures-L0-Engine) | The **first** measurements of the production `ehdb-l0` engine — the fsync is ~95% of posture-A write cost (267 vs 5 450 rec/s group-committed), and a read steps **15.6x per record** at `seal_max_records = 1024`. Every instrument carries a planted-effect resolution control. |
 - **EHDB completion program (Phases 6–10) — CODE-COMPLETE (2026-07-06).**
   Every platform tier has a built + shadow-verified engine (Phases 6–8), a
   per-tier reversible primary cutover (Phase 9, all five kind-validated), and
