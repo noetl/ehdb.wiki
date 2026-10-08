@@ -42,6 +42,46 @@ its arguments, a `SERIES` row count off by 3x from a line-oriented grep over wra
 a gauge called inert by a dataset with no `dedupe_key`, and a "not measured yet" list that
 understated the work already done.
 
+### ehdb#391 — the supersede hook, and ehdb became releasable
+
+[ehdb#392](https://github.com/noetl/ehdb/pull/392) + [ehdb#393](https://github.com/noetl/ehdb/pull/393).
+
+**RED first:** 2,400 records before, 2,400 after — the merge ran and collapsed nothing.
+`Dataset::supersede_key` plus a compacting `merge_once` took the 10x vector collection from
+**4,608 stored records / 65.02 ms** to **500 records / 7.13 ms** — 9.2x fewer records, 9.1x
+faster, converging to exactly the live set.
+
+⚠⚠ **Eligibility is narrower than the issue assumed.** Only `VectorDataset` may opt in.
+**`RuntimeDataset` (D8) is disqualified by `watch_since`** — the op-log reader added in P2 —
+because compacting it would delete the history a watcher resumes from. **One history reader
+disqualifies a dataset.** `D1EventLog` is excluded by platform rule.
+
+Mutation battery 5 of 6 caught, 1 verified benign; the keep-first mutant is caught **by the
+tombstone test**, which proves that guard fires.
+
+**ehdb is now releasable.** It had no release automation at all — every `v0.4.x` tag was
+pushed by hand. `semantic-release.yml` + `release-ehdb` match the house pattern and avoid
+both known traps by construction: `.releaserc.json` omits `@semantic-release/git` (so GH006
+cannot occur, and nothing asserts tag == `Cargo.toml` since every crate is `0.1.0`), and the
+tag workflow is **dispatched explicitly** because a `GITHUB_TOKEN`-pushed tag does not
+trigger workflows.
+
+⚠⚠ **Releases are gated OFF** behind `EHDB_RELEASE_ENABLED`, verified by merging it:
+`Semantic Release ⚙️` ran on main and the job was **skipped**, and the tag read back is
+still **v0.4.5**. The next version computes as **v0.5.0**; cutting it is an owner decision
+because `noetl/server` pins both `ehdb-feed` and `ehdb-l0` and they must move together.
+
+⭐ The dry-run guard **caught a real defect in its own first two runs**: semantic-release
+takes its branch from **env-ci** (`GITHUB_REF`), not git HEAD, so on a `pull_request` event
+it reported `refs/pull/N/merge`, matched no `--branches` value, analysed nothing — and
+exited **0**. The first fix (checking out the head ref) changed nothing, which is what
+located the mechanism.
+
+⚠ And a tooling note: #393's first push produced **zero workflow runs** — no check-runs, no
+API entries — while every sibling PR ran. Several probes went into hunting a YAML defect
+that did not exist; an **empty commit** dispatched it immediately. Same symptom as
+catalog#28's "zero CI runs ever dispatched".
+
 ### P6 — vectors, and a reframe
 
 [ehdb#390](https://github.com/noetl/ehdb/pull/390). `top_k` is an **exact brute-force

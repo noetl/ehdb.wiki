@@ -334,19 +334,54 @@ failed on the runner, not the code — which is why only the ordering is gated.
 ⚠ **No baseline file is committed.** Checked-in absolute times from one machine are a
 representation nothing keeps true. Per-run estimates upload as an artifact.
 
-## Vectors (P6)
+## Vectors (P6) — and the compaction fix that followed
 
 `top_k` is an exact brute-force scan, so **recall@k is 1.0 by construction** and is kept as
-a correctness guard with a control (complete 1.000 / damaged 0.333 / empty undefined), not
-published as a headline. The number that bounds the design is **cost**, and it tracks
-**op-log depth rather than live points**: 500 points re-embedded 10x (5,000 ops) costs
-**64.9 ms**, statistically the same as 5,000 points written once (**66.1 ms**) — a **378x**
-rise over the same 500 written once. Dimension is linear (exponent 0.90).
+a correctness guard with a control (complete **1.000** / damaged **0.333** / empty
+**undefined**), not published as a headline. The number that bounds the design is **cost**,
+and it tracked **op-log depth rather than live points**.
 
-⚠⚠ **Compaction cannot help**: `live_points` reads every op ever written and folds
-latest-wins, `VectorDataset` has no `dedupe_key`, and **the `Dataset` trait has no supersede
-hook**, so merge — which combines parts, not keys — structurally cannot drop a superseded
-op. Measured: a merge made the 10x case 9% *worse*. [ehdb#391](https://github.com/noetl/ehdb/issues/391).
+### ✅ `Dataset::supersede_key` — a merge can now collapse superseded keys
+
+`Dataset::supersede_key(record) -> Option<&str>` declares that a later record with the same
+key makes an earlier one semantically dead; `merge_once` then keeps, per key, only the
+maximum-sort-key record **among its own sources**. Every record it drops already lost a
+latest-wins fold to a record it keeps, so the answer cannot move.
+
+| row | sealed parts | stored records | superseded | query | µs/record |
+| :-- | --: | --: | --: | --: | --: |
+| 10x500ops (before) | 9 | 4,608 | 0 | **65.02 ms** | 14.11 |
+| compacted, default policy | 3 | 1,404 | 3,596 | 19.81 ms | 14.11 |
+| **compacted, tuned policy** | **1** | **500** | **4,500** | **7.13 ms** | 14.26 |
+
+**9.2x fewer stored records, 9.1x faster**, converging to exactly the live set. Per-record
+cost is identical across every sealed row, so the cost model is linear in *stored* records
+and compaction removes precisely the right term.
+
+### ⚠⚠ Which datasets may opt in — a claim about readers, not a performance switch
+
+| dataset | eligible | why |
+| :-- | :-- | :-- |
+| `VectorDataset` | ✅ opted in, on `point_id` | `live_points` is its only read path |
+| `RuntimeDataset` (D8) | ❌ **disqualified** | `RuntimeStore::watch_since` returns the **op log** after a cursor — compacting it would delete the history a watcher resumes from |
+| `D1EventLog` | ❌ never | append-only and immutable by platform rule; replay is the source of truth |
+| catalog attribute / relation folds | ⬜ candidate | the catalog's own semantic call |
+
+**One history reader disqualifies a dataset**, even when its other read paths are
+latest-wins folds. Note `index_key` is *not* the compaction identity: for D6 that is the
+*collection*, and compacting by it would collapse a whole collection to one record.
+
+⚠ **Tombstones accumulate.** A tombstone is the max-sort-key record for its key, so it is
+kept and a delete cannot be resurrected. They clear only when retention drops the part.
+
+⚠ **The default merge policy is wrong for a compacting dataset.** Merge is one-level, and
+under the default compaction stalls at 1,404 records — not because `small_part_max_records`
+was exceeded but because only **3** small parts remained and `trigger_run_len = 4` never
+fires again. Set the bound at or above the expected live-set size **and** a trigger that can
+be reached.
+
+`ehdb_l0_records_superseded` is pinned at 0 and asserted to equal exactly the records
+dropped. A dataset declaring no `supersede_key` can never move it.
 
 ## What is not measured yet
 
