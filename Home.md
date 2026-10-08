@@ -201,6 +201,7 @@ system reaches its self-hosting milestone.
   are the next phase. See
   [Design: Performance & Load Testing](Design-Performance-and-Load-Testing).
 | [Measures: L0 engine](Measures-L0-Engine) | The **first** measurements of the production `ehdb-l0` engine — the fsync is ~95% of posture-A write cost (267 vs 5 450 rec/s group-committed), and a read steps **15.6x per record** at `seal_max_records = 1024`. Every instrument carries a planted-effect resolution control. |
+| [North star: distributed registry](North-Star-Distributed-Registry) | EHDB as NoETL's **distributed registry and control plane** — "etcd but truly distributed" plus append log, catalog relations, topology/discovery, secret *references* and vectors. ⚠ The inventory corrected three prior claims: **D8 is in the production crate**, **vectors already exist**, and **four of seven capabilities are substantially built**. The real gaps are **watch** (zero `pub fn watch` in the workspace), time-based leases, ephemeral registration, secret-ref types and **tail replication (RF=1)**. P1 (wall-clock TTL liveness) **done**. |
 - **EHDB completion program (Phases 6–10) — CODE-COMPLETE (2026-07-06).**
   Every platform tier has a built + shadow-verified engine (Phases 6–8), a
   per-tier reversible primary cutover (Phase 9, all five kind-validated), and
