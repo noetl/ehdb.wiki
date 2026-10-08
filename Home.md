@@ -470,10 +470,16 @@ pushed by hand, so the version was whatever a human typed and nothing connected 
 commits. `semantic-release.yml` + `release-ehdb` now do it — see
 [Releasing](https://github.com/noetl/ehdb/blob/main/docs/RELEASING.md).
 
-⚠ **Releases are gated** behind the repository variable `EHDB_RELEASE_ENABLED`, because cutting
-a tag moves the version `noetl/server` pins for the production event store — and **both** its
-pins (`ehdb-feed` and `ehdb-l0`) must move together, or two `ehdb-l0` versions end up in one
-dependency graph.
+✅ **Auto-release is ON.** `EHDB_RELEASE_ENABLED=true`, so a merge to `main` carrying a
+`feat:` or `fix:` subject **auto-cuts a version**. `chore:` / `docs:` / `test:` and any
+non-conventional subject release **nothing, silently** — see
+[Releasing](https://github.com/noetl/ehdb/blob/main/docs/RELEASING.md).
+
+⚠⚠ **Auto-release is NOT auto-deploy.** Cutting a tag does not roll production. A consumer
+only picks up a new version when **both** `noetl/server` pins (`ehdb-feed` and `ehdb-l0`) are
+moved together — different tags put two `ehdb-l0` versions in one dependency graph — and the
+prod roll after that takes its own baseline, applies **by digest**, and records a rollback
+digest first. **An auto-cut tag must never be read as live.**
 
 ⚠ ehdb publishes **no crate and no image**: it is a library consumed by git tag, so a release's
 artifact proof is *a tag whose tree a consumer can build*, which `release-ehdb` performs (release
@@ -484,7 +490,7 @@ recorded in a `build-manifest.txt`).
 
 | consumer | pinned at | status |
 | :-- | :-- | :-- |
-| `noetl/server` | **v0.5.0** (both pins, `#d61530b2`) | **live in prod** as server **v3.124.0** |
+| `noetl/server` | **v0.5.0** (both pins, `#d61530b2`) | **live in prod** as server **v3.126.0**, with the D8 runtime registry **reached**: the server self-registers, renews its lease, and serves `/api/runtime/topology` |
 | `noetl/worker` | v0.4.5 | ⚠ not yet moved — and that ordering is deliberate: `RuntimeOp` carries `#[serde(deny_unknown_fields)]`, so **readers upgrade before writers** |
 
 ## Core Pages
