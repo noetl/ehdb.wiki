@@ -114,6 +114,65 @@ no change and the same code is covered either way.
 takes — not by an incident. If you add another substrate-touching method the
 server drives on a timer, ask the same question first.
 
+## D2 — cleanup (`v0.9.0`), and why the refusal is the design
+
+Owner-approved 2026-10-10: **delete-after-sealed**. Without cleanup, tail
+objects accumulate forever — ~1,440/day at a 60 s tick against prod's measured
+314 appends/hour. Done carelessly, it deletes the only off-box copy of an event.
+
+`reclaim_superseded_tail_objects` is a **free function**, so the listing, the
+sizing and the deletes all run with the engine lock released. It takes
+watermarks as data from `L0Engine::contiguous_durable_watermarks`, which reads
+the in-RAM manifest and is therefore safe under the lock.
+
+### ⚠⚠ "Contiguous" is load-bearing
+
+The watermark walks each shard's parts in ascending `min_sequence` and advances
+**only while they are durable, stopping at the first non-durable part.**
+
+The obvious alternative — `max(max_sequence)` over durable parts — **skips a
+local-only part in the middle**, and a durable part beyond that gap would then
+authorise deleting a tail object whose records exist nowhere off-box. That is
+not a cleanup; it is the destruction of the only remote copy of those events.
+The conservative answer costs some retained objects; the other answer costs
+data.
+
+Pinned by `a_tail_object_is_retained_when_a_middle_part_is_still_local_only`,
+which builds a durable / local-only / durable run by refusing one part's
+upload. Two mutants, both compiling, both caught by that test alone:
+
+| mutant | result |
+| :-- | :-- |
+| naive `max`-over-durable | watermark `[(0, 24)]` where `[(0, 8)]` is correct — it skipped the gap |
+| delete regardless of watermark | *"NOTHING may be deleted while a middle part is local-only"* |
+
+### Anything not understood is kept
+
+Unparseable keys, other datasets, other prefixes. An unparseable key is a thing
+this code does not understand, and the safe response to not understanding an
+object in an event-log bucket is to leave it there. Counted as `unparsed` rather
+than skipped silently.
+
+### Four series, and one of them is a gauge on purpose
+
+`tail_objects_reclaimed` · `tail_reclaim_bytes` (sized **before** the delete, so
+the figure is measured rather than estimated) · `tail_reclaim_failed` ·
+`tail_objects_retained`.
+
+⚠ Retained is a **gauge** and is reported deliberately: a reclaimer deleting
+nothing and one with nothing to delete both leave `reclaimed` flat. **Retained
+rising while reclaimed stays flat is a stalled seal or upload**, not a quiet
+cleanup.
+
+### The consumer's default is ON
+
+`noetl/server` defaults `NOETL_EHDB_TAIL_CLEANUP` to **true** — the opposite of
+its other flags — because omitting cleanup does not leave the system as it was,
+it leaves a bucket growing forever, while the operation itself is safe by
+construction. Proven against a real GCS emulator: the object is deleted from the
+bucket and the records are then recovered **from GCS alone** with the local
+store gone.
+
 ## Both halves, again
 
 Like `seal_max_age`, the flag is **inert without a driver**:
