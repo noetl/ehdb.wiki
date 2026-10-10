@@ -48,4 +48,5 @@
 - [Embedded-State Foundations](Embedded-State-Foundations)
 - [Design — Execution Chain Store](Design-Execution-Chain-Store)
 - [Replica Backfill](Design-Replica-Backfill)
+- [Tail Replication](Design-Tail-Replication)
 - [North star: distributed registry](North-Star-Distributed-Registry)

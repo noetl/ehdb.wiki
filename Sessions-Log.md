@@ -1,3 +1,33 @@
+## 2026-10-10 (later) — B3: the unsealed tail now leaves the node
+
+**v0.8.0** ([#404](https://github.com/noetl/ehdb/pull/404)) +
+**v0.8.1** ([#405](https://github.com/noetl/ehdb/pull/405)).
+
+A2/A3 made sealed history survive node loss. A part is local-only until it
+seals, so the window was the seal interval — B2 bounds it, cannot close it.
+Measured on prod while designing: `SEAL_MAX_AGE=900` with
+`oldest_unsealed_age=719` and `unreplicated_oldest_age=0`, i.e. nothing waiting
+to upload and ~12 minutes of records on one disk.
+
+`replicate_tail` writes the pending records as write-once per-batch objects
+under `tail/` (never `parts/`, or `plan_retention` could drop them), and
+`cold_load_replicated` replays them. **Window: 900 s → the 15 s tick. Bounded,
+not zero** — no remote ack gates the local append.
+
+⭐ The RED control is the load-bearing test: with the flag off, 16 of 21 records
+come back, so the loss is real and the green results are falsifiable. With it
+on, destroying the local root and cold-loading from the replica alone returns
+21 of 21 — and the same proof runs against a real GCS emulator in
+`noetl/server`.
+
+⚠⚠ **v0.8.1 fixes a defect I introduced in v0.8.0 and caught before enabling
+anything:** `replicate_tail` performed the remote put while holding the engine
+lock, and in the server that lock is taken by `shadow_append` on the live write
+path — p50 77 ms / p99 234 ms added to any append colliding with a tick. The
+uploader thread had documented the rule all along ("substrate writes happen
+OUTSIDE the lock"). Split into prepare / upload / commit, with the no-I/O
+property pinned by a test whose RED control restores the defect.
+
 ## 2026-10-10 — the off-box replica was armed, and the acceptance proof found the defect
 
 Two PRs: [ehdb#401](https://github.com/noetl/ehdb/pull/401) (**v0.6.0**, replica backfill),
