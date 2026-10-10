@@ -41,11 +41,28 @@ it was being read as a statement about *data*. The only part-level signal was
 indistinguishable from an upload backlog draining slowly. There was no signal
 anywhere for "these can never improve".
 
-⚠⚠ The resulting state is **worse than an empty remote**. The bucket holds a
-durable manifest naming all 40 parts and the bytes of one, because
-`write_manifest_to_all` ships the manifest on every upload. A cold load from
-that remote alone resolves 39 parts to a replica it does not have — so the
-bucket reads as a complete store and is not a recoverable one.
+⚠⚠ The resulting state is **worse than an empty remote** — but measurably, not
+vaguely. `write_manifest_to_all` ships the manifest on every upload, so the
+bucket holds a durable manifest naming all 40 parts and the bytes of one.
+Measured against a GCS emulator in exactly this shape:
+
+```
+opened=true
+replay_err="part shard-0-seq-...-000008: no reachable replica (1 listed)"
+recovered=0 of 32
+```
+
+The **open succeeds**, because the manifest is complete — that is why the
+bucket reads as a usable store. The **replay then fails loudly.** So the
+remote is *detectably* broken rather than quietly wrong: a recovery attempt
+errors out, it does not return a short log and call it history.
+
+⭐ That distinction is worth keeping straight. The dangerous outcome would be a
+**silent partial recovery**, and the engine does not do that — `replay_all`
+refuses the whole read rather than skipping an unreachable part. The guard in
+`noetl/server` `tests/gcs_substrate_roundtrip.rs` pins both halves, because an
+assertion that only said "recovered 0 records" would read as "the remote is an
+empty log", which is a different and unestablished claim.
 
 ## The fix
 
