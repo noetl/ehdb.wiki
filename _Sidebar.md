@@ -47,4 +47,5 @@
 - [Project](https://github.com/orgs/noetl/projects/4/views/1)
 - [Embedded-State Foundations](Embedded-State-Foundations)
 - [Design — Execution Chain Store](Design-Execution-Chain-Store)
+- [Replica Backfill](Design-Replica-Backfill)
 - [North star: distributed registry](North-Star-Distributed-Registry)

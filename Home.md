@@ -462,6 +462,10 @@ system reaches its self-hosting milestone.
 
 | version | date | what |
 | :-- | :-- | :-- |
+| **v0.7.0** | 2026-10-10 | `ClaimCoordinator::inflight()` — the coordinator could not report in-flight depth, so a writer's only option was a literal `0`, which publishes *the stalled-consumer reading* rather than "unknown" ([#402](https://github.com/noetl/ehdb/issues/402)). |
+| **v0.6.0** | 2026-10-10 | **`backfill_under_replicated`** — attaching a replica replicated nothing that already existed; measured on prod as 39 of 40 parts single-copy while `survives_node_loss` read 1 ([#400](https://github.com/noetl/ehdb/issues/400)). See [Design — Replica Backfill](Design-Replica-Backfill). |
+| v0.5.2 | 2026-10-09 | `active_age` returns `None` for an empty part ([#398](https://github.com/noetl/ehdb/pull/398)). |
+| v0.5.1 | 2026-10-09 | reclaim stranded active parts ([#396](https://github.com/noetl/ehdb/issues/396)). |
 | **v0.5.0** | 2026-10-08 | North-star **P1–P6** (RuntimeKind + `discover`, `watch_since`, ephemeral units, `SecretRef`), the four **state gauges** + `records_superseded`, and **`Dataset::supersede_key`** key-level compaction. `FORMAT_VERSION` **still 1**. |
 | v0.4.5 | 2026-09-29 | chain ordered by following links, never by `event_id` |
 
@@ -589,4 +593,5 @@ recorded in a `build-manifest.txt`).
   cross-repo coordination notes, and compact platform memory.
 - Validate containerized NoETL integration in local kind before GKE.
 - [Design — Execution Chain Store](Design-Execution-Chain-Store) — the execution-partitioned chain store and its watermark: the three states a reader must distinguish, why the append/watermark ordering is asymmetric (**never create authority out of a failure**; `v0.4.1` must not be adopted), the two measured defects that had blocked it, and — from `v0.4.4` — why a log snapshot **behind** the store is staleness rather than a conflict while the same shape from a *second writer* must still be caught, so `StaleLog` is an unresolved report and the verdict belongs to the consumer. ⚠⚠⚠ **ROLLED BACK 2026-09-30** — 13 divergences over 839 engagements an hour after a 772/0 reading; the prefix assumption is broken by an event committing into the MIDDLE of an id-ordered read ([#362](https://github.com/noetl/ai-meta/issues/362)) ([noetl/ai-meta#357](https://github.com/noetl/ai-meta/issues/357), [#360](https://github.com/noetl/ai-meta/issues/360))
+- [Design — Replica Backfill](Design-Replica-Backfill) — **attaching a replica does not replicate what already exists.** Uploads are enqueued on seal and nowhere else, so a substrate added to an existing store leaves every earlier part single-copy forever while `survives_node_loss` reads 1 (that gauge describes the declared replica *set*, not the parts). Measured on prod: 40 parts in the remote manifest, **39 at `replica_count` 1** — and the remote holds a manifest naming all 40, so it reads as a complete store and is not a recoverable one. `v0.7.0` ([#400](https://github.com/noetl/ehdb/issues/400))
 - [Embedded-State Foundations](Embedded-State-Foundations) — format-version gate, stored cursor, D3/D8 exercised, append-time validation, and the foca gossip crate (noetl/ai-meta#332)

@@ -1,3 +1,36 @@
+## 2026-10-10 — the off-box replica was armed, and the acceptance proof found the defect
+
+Two PRs: [ehdb#401](https://github.com/noetl/ehdb/pull/401) (**v0.6.0**, replica backfill),
+[#403](https://github.com/noetl/ehdb/pull/403) (**v0.7.0**, coordinator in-flight).
+
+**A2 armed on the prod server's embedded store.** A genuine second failure domain —
+`domains=[local-device:66320, remote-gcs]` — and the aggregate gauges flipped:
+`replica_set_size` 1→2, `survives_node_loss` 0→1, `single_point_of_failure` 1→0. Over a
+1853s window (stated deliberately: shorter than the ~900s seal period would have proved
+nothing) the age seal fired at t=934s and the part plus manifest reached the bucket,
+counted **externally** with `gcloud`.
+
+⚠⚠ **Then the acceptance proof refused to pass.** Read back from the remote's own
+manifest: **40 parts listed, 39 at `replica_count` 1**. Uploads are enqueued on seal and
+nowhere else, so arming a replica replicates nothing that already exists — and every
+durability gauge read healthy the whole time, because they describe the declared replica
+*set*, not the parts. `survives_node_loss` is a claim about configuration and was being
+read as a claim about data. Worse than an empty remote: the bucket held a manifest naming
+all 40 parts and the bytes of one, so it read as a complete store and was not a
+recoverable one.
+
+`backfill_under_replicated` fixes it. The trap underneath was that `durable_view` nulls
+`local_path`, so after any restart a repair path that only knew `fs::read` would have
+compiled, run, reported success and copied nothing — the same defect one level down. Hence
+`UploadSource::Replica`. Backfills also get their own counters, because a part sealed in an
+earlier process has no seal→durable interval and folding it into `upload_lag_micros_total`
+would deflate a mean a capacity decision reads.
+
+**v0.7.0** came out of the worker's v0.3.2→v0.5.2 pin bump, whose *only* compile break was
+the new `ShardLag.inflight`. Refusing to default it to `0` was the point: `render_snapshot`
+publishes that field, and high lag with zero in-flight is specifically the stalled-consumer
+reading, so a hardcoded zero makes a healthy bus publish an outage signal every scrape.
+
 ## 2026-10-08 — the registry became discoverable, and five measurement gaps closed
 
 Three PRs: [ehdb#385](https://github.com/noetl/ehdb/pull/385) (north-star P2–P5),
