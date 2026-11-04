@@ -33,6 +33,7 @@
 ## Design notes
 
 - [Event-Log Core Engine (Phase 6)](Design-Event-Log-Core-Engine)
+- [Bloom filters (scheme 2, #438)](Bloom-Filters)
 - [L0 crash & restart invariants (#426)](L0-Crash-and-Restart-Invariants)
 - [Durable Event-Log Backend (Phase 9 prereq)](Design-Durable-EventLog-Backend)
 - [Projection / Read-Model Engine (Phase 7)](Design-Projection-Read-Model-Engine)
