@@ -7,7 +7,7 @@ design review. If you are about to delete one of these as noise, read why it
 exists first.
 
 Tracking: [noetl/ai-meta#516](https://github.com/noetl/ai-meta/issues/516).
-Landed in ehdb `v0.14.3`–`v0.14.7` (PRs #427–#431, 2026-11-03).
+Landed in ehdb `v0.14.3`–`v0.14.11` (PRs #427–#436, 2026-11-03/04).
 
 ## Substrate writes (`crates/ehdb-l0/src/substrate.rs`)
 
@@ -89,11 +89,18 @@ Tests: `tests/restart_recovery_426.rs`.
 The transaction log, the stream log, and the system library catalog all read
 through `ehdb_core::journal::read_jsonl`:
 
-- A **truncated final record** is skipped, counted, and **cut off the file**.
-  Only skipping it was not enough: the next `O_APPEND` write landed on the same
-  line, and the reopen then refused the log as a torn middle. One crash plus one
-  append made the log unopenable.
-- A **complete final record with no newline** is kept and its newline restored.
+- A **truncated final record** is skipped and counted on every read.
+- A **complete final record with no newline** is read normally.
+- Either one is repaired (`TailRepair`: truncate the torn line / restore the
+  newline) **immediately before the next append** — the only point the bytes do
+  harm, because the append would be glued onto them. Without the repair, one
+  crash plus one append made the log unopenable (the reopen saw a torn middle).
+- ⚠⚠ **Reading never changes the file** (ehdb v0.14.11, #436). v0.14.6 (#430)
+  repaired during open; open is also a read path, including sealed segments that
+  are never appended to, so the first read erased the tear and every later read
+  reported clean. Only noetl/worker's
+  `a_torn_sealed_segment_is_reported_by_every_read_path` caught it. Do not move
+  the repair back onto the open path.
 - A torn record with records after it, or a complete record that fails
   validation, still fails the open. Those records were acknowledged.
 - Lines are read as bytes, so a tail torn inside a UTF-8 character counts as a
