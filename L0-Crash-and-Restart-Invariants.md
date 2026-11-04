@@ -61,7 +61,6 @@ reaches the file, then the write fails) and `fault::fail_next_syncs(n)`. Tests:
 | A new active part never reuses an old incarnation's id | `fresh_id_floor`: seals skip every id an existing file uses | A long-lived writer eventually reopened an old stranded file and replayed its stale records as its own |
 | A sealed-but-unuploaded part survives a restart | `adopt_unregistered_sealed_parts` on open re-registers it and re-enqueues its upload | The durable manifest lists only uploaded parts, so the part vanished from the catalog |
 | Retention never deletes acked data it did not mean to | `reclaim_orphans` deletes an unreferenced part only when the manifest provably covers its records (`Coverage::superseded`): below the retention floor, or inside the union of the partition's part ranges. Also a local copy of a durable part, and a merge output under `merged/` | `reclaim_orphans` runs at the end of **every** `apply_retention`, and it deleted every unreferenced part — including the sealed part above, after a restart |
-
 | An older incarnation's active part is recovered when that is safe | `seal_stranded_active_parts` on open seals it in place (intact frames only) and the adoption pass registers it, **only if its key range overlaps nothing**: no manifest part, not the live active part, not another part sealed in the same pass, nothing at or below the retention floor | Its acked records were in no manifest and reached by no read |
 
 An older active part that **does** overlap is left exactly where it is, and
