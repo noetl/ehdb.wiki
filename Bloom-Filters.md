@@ -1,7 +1,9 @@
 # Bloom filters (`ehdb-l0::bloom`)
 
 Source: [`crates/ehdb-l0/src/bloom.rs`](https://github.com/noetl/ehdb/blob/main/crates/ehdb-l0/src/bloom.rs).
-Introduced as scheme 2 in **v0.15.0** ([#438](https://github.com/noetl/ehdb/pull/438), [noetl/ai-meta#517](https://github.com/noetl/ai-meta/issues/517)).
+Introduced as scheme 2 in **v0.15.0** ([#438](https://github.com/noetl/ehdb/pull/438), [noetl/ai-meta#517](https://github.com/noetl/ai-meta/issues/517)). Undecodable manifests refuse the open from **v0.15.1** ([#440](https://github.com/noetl/ehdb/pull/440)).
+
+**Status (2026-11-07): scheme 2 is LIVE on NoETL prod** — Release B armed on the noetl-server embedded stores (16:09Z) and on the cmdbus-writer's buses (16:34Z), every reader on v0.15.1. See *Rollout record* below.
 
 ## What they are for
 
@@ -40,9 +42,29 @@ The old `Bloom` has `deny_unknown_fields`, but **an old reader does not refuse**
 - `adopt_unregistered_sealed_parts` re-registered the scheme-2 parts from local disk, with legacy blooms;
 - `LATEST` was republished as a **different v105**.
 
-Reads stayed correct only because every part was local. A part held only in the substrate would drop out of the manifest silently. [#439](https://github.com/noetl/ehdb/issues/439) tracks making this a loud refusal. Treat it as a prerequisite for Release B.
+Reads stayed correct only because every part was local. A part held only in the substrate would drop out of the manifest silently. [#439](https://github.com/noetl/ehdb/issues/439) made this a loud refusal in **v0.15.1** ([#440](https://github.com/noetl/ehdb/pull/440)): a manifest copy that is well-formed JSON but does not decode — in `LATEST` on any replica, or a versioned snapshot newer than the newest one that decodes — now fails the open with an error naming #439. Torn/garbage bytes still take the fallback. This protects only builds **from v0.15.1 on**: v0.14.x still falls back silently, which is why rule 3 forbids it.
 
 Release B's rollback is **unsetting the env** (new parts go back to legacy), never downgrading a reader.
+
+## Rollout record (NoETL prod)
+
+| | date | what |
+| :-- | :-- | :-- |
+| Release A | 2026-11-06 | every reader → v0.15.0 (server v3.151.3, worker v6.11.8), env unset; 29 h soak |
+| #439 fix | 2026-11-07 | every reader → **v0.15.1** (server v3.151.4, worker v6.11.9); these are the pinned rollback images |
+| Release B | 2026-11-07 16:09Z / 16:34Z | `EHDB_BLOOM_SCHEME=2` on the server (embedded `d1_event_log`, `d8_runtime`) then the cmdbus-writer (cmdbus, eventbus, eventkv) |
+
+Measured on prod right after the arm (`bloom_fp_check.py`, part bytes vs bloom):
+
+| store | scheme | parts | false negatives | false positives |
+| :-- | :-- | :-- | :-- | :-- |
+| cmdbus | 2 | 29 | 0 | 0 / 2,460 |
+| cmdbus | legacy (newest 200) | 200 | 0 | 63 / 16,973 = **0.37%** |
+| eventbus | 2 | 33 | 0 | 0 / 2,798 |
+| eventbus | legacy (newest 200) | 200 | 0 | 34 / 16,971 = **0.20%** |
+| server d1 | 2 + legacy | 61 | 0 | 0 |
+
+Kind rehearsal on a persisted writer store holding scheme-2 parts, each e2e 7/7: restart armed; un-armed on v0.15.1 (reads scheme 2, seals legacy); image rollback to v0.15.0 (kept all 19 scheme-2 parts, manifest advanced, no fallback). Legacy parts age out by retention; there is no rewrite of existing parts.
 
 ## Measuring
 
