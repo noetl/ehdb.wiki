@@ -1,3 +1,13 @@
+## 2026-12-01 (11:50 AM PT): #426 batch, Codex rounds 2–3
+
+- **Agreed (Codex-only; pending Claude):** #445 `719826c`, #446 `b5f4529`, #450 `e9c3d2f`, #452 `8cbb64d` (APPROVE in round 2), plus #447, #448 and #451 from earlier.
+- **[#449](https://github.com/noetl/ehdb/pull/449) `5bb0fb6`: no consensus after 3 rounds.**
+  - Fixed: the permit is held until the stream is torn down; `max_concurrent_streams` is set; HTTP/2 and TCP keepalives are on; a loopback backpressure test fails on the old behaviour.
+  - Still open (owner design call): a client that stops reading but still answers PINGs keeps its permit until it disconnects.
+- AMD box: all 8 PRs together pass with **1,359 passed, 0 failed** (base `d9a2256`).
+- Kind: redeployed as `6.11.9-ehdb426b`. Selfchecks pass and smoke is 7/8, unchanged.
+- Correction: tier-concurrency shedding after a pod start shows up on both the old and new images. It is noise, not an improvement.
+
 ## 2026-12-01: #426 hardening batch, 8 PRs open (none merged)
 
 Owner direction (Nov 30, 11:28 PM PT): Claude writes, Codex validates, and Grok consolidates, builds, deploys to kind and tests. Claude Code was blocked on `/login`, so a Codex author session and an independent Codex reviewer ran round 1. Codex then hit its quota (resets Dec 1, 4:29 AM PT), so the **round-2 re-review is still pending**.
@@ -17,7 +27,7 @@ Owner direction (Nov 30, 11:28 PM PT): Claude writes, Codex validates, and Grok 
 
 **Kind** (AMD box): worker v6.11.9 was rebuilt with ehdb = main + all eight PRs and rolled to the cmdbus writer and both worker pools.
 - `ehdb-selfcheck` suite, system-suite, rag-suite and eventlog-suite all return ok.
-- tier-concurrency 8×50: 0 shed failures, against 6 and 5 on the old image.
+- tier-concurrency 8×50: no regression (shedding after a pod start appears on both images; see the correction above).
 - Playbook smoke: 7/8, unchanged from before the swap (iterator_save_test was already failing on DB credentials).
 
 **Owner decisions still open:**
