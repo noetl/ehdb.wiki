@@ -1,13 +1,34 @@
 # Runbook: the async event-log mirror
 
-**[noetl/ai-meta#155](https://github.com/noetl/ai-meta/issues/155).** LIVE on
-prod since **2026-08-19**. Last verified 2026-08-20.
+**[noetl/ai-meta#155](https://github.com/noetl/ai-meta/issues/155).** First
+armed on prod **2026-08-19**.
+
+> **2026-11-30 (noetl/ehdb#444).** Async is currently **off** in prod.
+> `NOETL_EHDB_EVENTLOG_MIRROR_ASYNC=false` was set on
+> `statefulset/noetl-server-rust-embedded` at 13:20 PT as a stopgap during
+> the alert flood; tolerance was left at 30. Re-enable only with an explicit
+> owner OK. Incident write-up:
+> [Incident: 2026-11-28 EHDB alert flood](Incident-2026-11-28-EHDB-Alert-Flood).
+>
+> **Target.** Prod serves from `statefulset/noetl-server-rust-embedded`.
+> This page used to say `deploy/noetl-server-rust`, which is 0/0, so the
+> documented revert was a no-op on the workload that actually serves. Check
+> with `kubectl -n noetl get sts,deploy | grep noetl-server` before acting.
+> The ops copy of this runbook was corrected in
+> [noetl/ops#403](https://github.com/noetl/ops/pull/403).
 
 ## The one-flag rollback
 
 ```bash
-kubectl -n noetl set env deploy/noetl-server-rust \
-  NOETL_EHDB_EVENTLOG_MIRROR_ASYNC=false \
+kubectl -n noetl set env statefulset/noetl-server-rust-embedded \
+  NOETL_EHDB_EVENTLOG_MIRROR_ASYNC=false
+```
+
+Setting the tolerance to 0 is **optional** and is a separate command. The
+2026-11-30 stopgap left it at 30:
+
+```bash
+kubectl -n noetl set env statefulset/noetl-server-rust-embedded \
   NOETL_EHDB_CROSSSTORE_PARITY_LAG_TOLERANCE_SECS=0
 ```
 
@@ -64,7 +85,7 @@ is forgiven inside the window and still reported outside it.
 Check them live:
 
 ```bash
-kubectl -n noetl exec deploy/noetl-server-rust -- \
+kubectl -n noetl exec statefulset/noetl-server-rust-embedded -- \
   wget -qO- 127.0.0.1:8082/api/ehdb/parity/self-test \
   | jq '.controls[] | select(.expected == false)'
 ```

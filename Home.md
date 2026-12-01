@@ -1,5 +1,13 @@
 # EHDB Wiki
 
+> **2026-11-30 update ([ehdb#444](https://github.com/noetl/ehdb/issues/444)).**
+> Prod EHDB alerts flooded from Nov 28 after one 1,259,070-byte event retried
+> against the writer's 1 MiB cap. The cause is fixed in prod: server
+> **v3.165.5**, system-pool workers **v6.19.2**, ops runbooks retargeted at
+> `statefulset/noetl-server-rust-embedded`. Async mirroring is **still off**
+> (`MIRROR_ASYNC=false` since 13:20 PT) pending an owner decision. Details:
+> [Incident: 2026-11-28 EHDB alert flood](Incident-2026-11-28-EHDB-Alert-Flood).
+>
 > **F1–F5 remediation landed 2026-08-30** (ehdb#333–#337, all **inert**): the D1
 > durability window is now measurable from the append and **live on the writer's
 > `/metrics`** (worker v5.125.0); an age-based seal trigger exists **default-off**;

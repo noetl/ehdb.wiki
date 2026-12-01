@@ -1,3 +1,21 @@
+## 2026-11-30 — prod EHDB alert flood closed on the runtime side (#444)
+
+One 1,259,070-byte event (Nov 28, 10:53 AM PT) sat over the writer's 1 MiB
+cap. The worker answered 502, the server retried it as transient, and the
+repair sweep re-queued it every 2 minutes, which kept DEMOTED open and
+stalled the async mirror (drain concurrency 1).
+
+Fixes now running in prod: [worker#411](https://github.com/noetl/worker/pull/411)
+(**v6.19.2**, system pools only), [server#608](https://github.com/noetl/server/pull/608)
+(**v3.165.5**), [ops#403](https://github.com/noetl/ops/pull/403) (runbook
+target). Stopgap `MIRROR_ASYNC=false` has been set on
+`statefulset/noetl-server-rust-embedded` since 13:20 PT; re-enable is an
+owner decision. Full write-up:
+[Incident: 2026-11-28 EHDB alert flood](Incident-2026-11-28-EHDB-Alert-Flood).
+
+Still open: [ops#402](https://github.com/noetl/ops/issues/402) alert
+expressions, and the async flip.
+
 ## 2026-10-10 (later) — B3: the unsealed tail now leaves the node
 
 **v0.8.0** ([#404](https://github.com/noetl/ehdb/pull/404)) +

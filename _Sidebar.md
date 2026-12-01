@@ -28,6 +28,7 @@
 - [L1 Command-Bus Cutover (T4/T5 — prepared, human-gated)](Runbook-L1-Command-Bus-Cutover)
 - [Prod Cutover — Event-Log Tier (Phase 9, Tier 1)](Runbook-Prod-Cutover-EventLog)
 - [Runbook: Async Event-Log Mirror](Runbook-Async-Event-Log-Mirror)
+- [Incident: 2026-11-28 EHDB alert flood](Incident-2026-11-28-EHDB-Alert-Flood)
 - [Durable Event-Log — Prod Durability Sign-off (§C, slice 6)](Runbook-Durable-EventLog-Prod-Signoff)
 
 ## Design notes
