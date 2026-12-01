@@ -1,3 +1,19 @@
+## 2026-12-01 (1:20 PM PT): #426: 12 PRs, Claude writes / Grok validates (none merged)
+
+- New PRs for the plan items that need no design call:
+  - [#453](https://github.com/noetl/ehdb/pull/453): C6 feed docs
+  - [#454](https://github.com/noetl/ehdb/pull/454): C8 L0 error counters and poison-tolerant manifest lock
+  - [#455](https://github.com/noetl/ehdb/pull/455): C5 hybrid score normalisation
+  - [#456](https://github.com/noetl/ehdb/pull/456): C9 catalog/storage hardening, without the TableId format change
+- A1/A10: the NATS T5 wording is fixed (493725a).
+- Loop: Claude Code reviews and fixes; Grok validates on amd64.
+  - 11 of 11 PRs reached Claude+Grok consensus: #445–#448 and #450–#456.
+  - #449: the deadline teardown is still an owner design call.
+- Full integration of all 12: fmt, clippy `-D warnings` and **1,375 / 0** workspace tests.
+- Kind (AMD) runs 6.11.9-ehdb426c: worker ehdb tests 449/0, four self-checks ok, concurrency 400 and 396 (the misses are explicit load-shed refusals), smoke 7/8, which is unchanged.
+- Details: https://github.com/noetl/ehdb/issues/426#issuecomment-7326097421
+- From now on Claude runs use Sonnet.
+
 ## 2026-12-01 (11:50 AM PT): #426 batch, Codex rounds 2–3
 
 - **Agreed (Codex-only; pending Claude):** #445 `719826c`, #446 `b5f4529`, #450 `e9c3d2f`, #452 `8cbb64d` (APPROVE in round 2), plus #447, #448 and #451 from earlier.
