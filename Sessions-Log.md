@@ -1,3 +1,32 @@
+## 2026-12-01: #426 hardening batch, 8 PRs open (none merged)
+
+Owner direction (Nov 30, 11:28 PM PT): Claude writes, Codex validates, and Grok consolidates, builds, deploys to kind and tests. Claude Code was blocked on `/login`, so a Codex author session and an independent Codex reviewer ran round 1. Codex then hit its quota (resets Dec 1, 4:29 AM PT), so the **round-2 re-review is still pending**.
+
+| PR | What | Review state |
+|---|---|---|
+| [#445](https://github.com/noetl/ehdb/pull/445) | Flight token never printed in Debug; constant-time compare using the vetted `constant_time_eq` crate | R1 fixes pushed, R2 pending |
+| [#449](https://github.com/noetl/ehdb/pull/449) | Flight SQL refuses an open service off loopback; size limits; the concurrency permit and deadline now cover the whole DoGet stream, not just the handler | R1 fixes pushed, R2 pending |
+| [#450](https://github.com/noetl/ehdb/pull/450) | Retrieval chunks and embeddings scoped to tenant/namespace, plus a replay/reopen isolation test. A journal with a cross-tenant attach will not replay. | R1 fixes pushed, R2 pending |
+| [#452](https://github.com/noetl/ehdb/pull/452) | `rust-version` 1.88 only on `ehdb-gossip` (foca 2.0.0); workspace stays 1.82; stray binary removed | R1 fixes pushed, R2 pending |
+| [#446](https://github.com/noetl/ehdb/pull/446) | Sequence exhaustion is an error, rejected before any journal write | R1 fixes pushed, R2 pending |
+| [#447](https://github.com/noetl/ehdb/pull/447) | Table-driven CRC-32, byte-identical | agreed |
+| [#451](https://github.com/noetl/ehdb/pull/451) | `Manifest::overlapping_parts()`, report only (ai-meta#520) | agreed |
+| [#448](https://github.com/noetl/ehdb/pull/448) | Test-only fix for a torn-tail vs runtime-cache race (main failed 4 of 5 runs on the AMD box) | agreed |
+
+**Verified** on the AMD box (base main `d9a2256`): every PR passes fmt and clippy `-D warnings`. All eight together pass `cargo test --workspace` with **1,358 passed, 0 failed**.
+
+**Kind** (AMD box): worker v6.11.9 was rebuilt with ehdb = main + all eight PRs and rolled to the cmdbus writer and both worker pools.
+- `ehdb-selfcheck` suite, system-suite, rag-suite and eventlog-suite all return ok.
+- tier-concurrency 8×50: 0 shed failures, against 6 and 5 on the old image.
+- Playbook smoke: 7/8, unchanged from before the swap (iterator_save_test was already failing on DB credentials).
+
+**Owner decisions still open:**
+- Feed-face auth protocol.
+- Where Flight SQL gets its tenant scope.
+- Refusing overlapping parts at register time.
+- [#254](https://github.com/noetl/ehdb/issues/254): worker `tier_store` always builds the local-reference driver, so the durable_segment flag has no effect there. Wire it in, or declare it superseded by L0?
+- Whether to add an MSRV CI job.
+
 ## 2026-11-30 — prod EHDB alert flood closed on the runtime side (#444)
 
 One 1,259,070-byte event (Nov 28, 10:53 AM PT) sat over the writer's 1 MiB
