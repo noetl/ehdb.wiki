@@ -1,5 +1,10 @@
 # Program: EHDB Layered Platform (L0→L3) — NATS Takeover is L1
 
+> **Status correction (2026-12-01): T5 is DONE.** NATS was deleted from prod. The
+> [ai-meta#194, re-verified against prod 2026-08-04](https://github.com/noetl/ai-meta/issues/194#issuecomment-5185242617) found no `nats` namespace, no NATS workloads or PVCs, and no `NATS_*` variables
+> in the noetl or gateway workloads. The EHDB writer carries both buses. The "T5 held" wording
+> below is kept as history.
+
 **Status: L0 foundation COMPLETE (D1–D10); L1 NATS-takeover ✅ T4 COMPLETE —
 the EHDB feed is the PRODUCTION command bus on shastaratech prod as of
 2026-07-27 (80/80, 0 loss, 0 dup). NATS remains installed as the rollback
@@ -9,7 +14,7 @@ The **NATS takeover is now L1** of that platform, not the whole program — it
 sits on an **L0 noetl-native replicated object store** that provides
 durability/replication.
 
-### L1 (NATS takeover) build status — T0–T4 done, T5 held
+### L1 (NATS takeover) build status — T0–T5 done (T5 verified on prod 2026-08-04)
 
 Topology **(c) per-shard-writer-as-broker**: the per-shard writer owns the
 durable log **and** owns delivery; the control plane only publishes to the
@@ -27,7 +32,7 @@ kept installed only as the rollback path.
 | **T2** | KEDA lag signal — per-shard backlog gauge + Prometheus `/metrics` | **MERGED** ([#293](https://github.com/noetl/ehdb/pull/293)) — ready **before** T4 (hard-ordering rule) |
 | **T3** | gateway/SPA live feed over SSE (`serve_sse`) | **MERGED** ([#294](https://github.com/noetl/ehdb/pull/294)) — `id:`/`Last-Event-ID` = cursor/resume, 0-missed/0-dup reconnect |
 | **T4** | **command-bus cutover** (flip the live path off NATS) | ✅ **EXECUTED ON PROD 2026-07-27** — Option-2 single command shard; shadow 0-divergence → canary 30/30 (0 system claims, 12/12 redelivery) → **full flip 80/80, 0 dup, 0 loss**, server `NATS_pub=0`, #166 state sharding intact. Server **v3.58.1** / worker **v5.81.1**. Took three rounds — see the runbook's execution log |
-| **T5** | **delete NATS** (irreversible) | **HELD on the human** — gated on [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch latency — **root-caused; engine fix MERGED** as ehdb `03e94be`, adoption held to bundle with #208 so prod deploys once; the prod re-measure is still outstanding — see below) + [#208](https://github.com/noetl/ai-meta/issues/208) (**writer-restart survival** — both defects **fixed + kind-validated** 2026-07-30, plus a third found in the server publish path; [ehdb#302](https://github.com/noetl/ehdb/pull/302) / [worker#196](https://github.com/noetl/worker/pull/196) / [server#290](https://github.com/noetl/server/pull/290) **held for review**, bundled with #205 so prod deploys once) + [#206](https://github.com/noetl/ai-meta/issues/206) (`out_of_order_appends` on `:9102`) + an organic-traffic bake; couples [#188](https://github.com/noetl/ai-meta/issues/188) |
+| **T5** | **delete NATS** (irreversible) | ✅ **DONE** ([ai-meta#194, re-verified against prod 2026-08-04](https://github.com/noetl/ai-meta/issues/194#issuecomment-5185242617)). History: was **HELD on the human** — gated on [ai-meta#205](https://github.com/noetl/ai-meta/issues/205) (dispatch latency — **root-caused; engine fix MERGED** as ehdb `03e94be`, adoption held to bundle with #208 so prod deploys once; the prod re-measure is still outstanding — see below) + [#208](https://github.com/noetl/ai-meta/issues/208) (**writer-restart survival** — both defects **fixed + kind-validated** 2026-07-30, plus a third found in the server publish path; [ehdb#302](https://github.com/noetl/ehdb/pull/302) / [worker#196](https://github.com/noetl/worker/pull/196) / [server#290](https://github.com/noetl/server/pull/290) **held for review**, bundled with #205 so prod deploys once) + [#206](https://github.com/noetl/ai-meta/issues/206) (`out_of_order_appends` on `:9102`) + an organic-traffic bake; couples [#188](https://github.com/noetl/ai-meta/issues/188) |
 
 **The bug T4 had to clear.** Round 2's full flip failed on a real defect:
 under concurrent publish, sparse snowflake ids could reach the single writer

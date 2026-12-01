@@ -548,8 +548,8 @@ recorded in a `build-manifest.txt`).
 - [Program: EHDB Layered Platform (NATS takeover is L1)](Program-EHDB-NATS-Takeover)
   — **L0 COMPLETE (D1–D10); L1 T0–T4 COMPLETE: the EHDB feed is the
   PRODUCTION command bus on shastaratech prod since 2026-07-27** (80/80,
-  0 loss, 0 dup; server v3.58.1 / worker v5.81.1). NATS is still installed
-  as the rollback path; **T5 (delete NATS) is held on the human**. #205
+  0 loss, 0 dup; server v3.58.1 / worker v5.81.1). **T5 is done: NATS is deleted from prod** ([ai-meta#194, re-verified against prod 2026-08-04](https://github.com/noetl/ai-meta/issues/194#issuecomment-5185242617)).
+  History (pre-T5): #205
   (latency) and #208 (writer-restart survival) both **CLEARED on the
   2026-07-30 prod deploy** — server v3.58.3 / worker v5.81.3, p50 138.5 ms
   vs the 338 ms NATS baseline. The **current T5 gate is autoscaling**:
