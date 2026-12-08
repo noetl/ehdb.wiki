@@ -1,3 +1,11 @@
+## 2026-12-08: wiki brought up to ehdb main `a85d9b8` (v0.17.0)
+
+- This entry covers documentation only. It records no deployment.
+- [#456](https://github.com/noetl/ehdb/pull/456) (`609eb72`, v0.17.0): [Architecture](Architecture) now covers `DropTable` / `RevokeScan`, the ⚠⚠ no-downgrade rule, the table-path snapshot check, strict vs persisted `ObjectPath`, and snapshot IDs scoped per table ID (not catalog-wide). It also covers the Flight grant check, which now runs before the table lookup. Operator steps stay in [docs/catalog-upgrade.md](https://github.com/noetl/ehdb/blob/main/docs/catalog-upgrade.md).
+- [#457](https://github.com/noetl/ehdb/pull/457) (`52a4d3f`, v0.16.1): `f64` cosine with non-finite scores ranked last, and shared scoring in `ehdb-reference`. [#459](https://github.com/noetl/ehdb/issues/459) (the same bug in the `ehdb-l0` D6 vector store) is still open.
+- [#458](https://github.com/noetl/ehdb/pull/458) (`a85d9b8`): doc comments only, and `cargo doc -D warnings` passes. It cut no release.
+- [Home](Home) Releases table: added v0.16.0, v0.16.1 and v0.17.0. v0.10.0 – v0.15.1 are on the GitHub releases page.
+
 ## 2026-12-01 (2:05 PM PT): #426 follow-ups: self-check read-back, NaN, rustdoc, MSRV (none merged)
 
 - [noetl/worker#412](https://github.com/noetl/worker/pull/412): the `tier-concurrency` self-check read-back is now paged. The old "0 sequences" result was the single 1,000-record scan window.

@@ -403,8 +403,27 @@ granting transaction ID. `InMemoryCatalog::can_scan` answers the simple
 grant lookup, and `CatalogMutation::GrantScan` makes the metadata
 replayable through the transaction log and `LocalReferenceRuntime`. This
 is durable ACL metadata that the local Arrow Flight reference service
-can enforce for scans. Production IAM, policy composition, revocation,
-and non-loopback service exposure remain future surfaces.
+can enforce for scans. `InMemoryCatalog::revoke_scan` (journaled as
+`CatalogMutation::RevokeScan`, v0.17.0,
+[#456](https://github.com/noetl/ehdb/pull/456)) removes one principal's
+grant and returns `NotFound` when the table or the grant is missing.
+Production IAM, policy composition, and non-loopback service exposure
+remain future surfaces.
+
+`InMemoryCatalog::drop_table` (journaled as `CatalogMutation::DropTable`,
+v0.17.0) removes the table's catalog metadata: the table, its snapshots
+and its scan grants. It **leaves the table's immutable objects** in the
+object store, and objects of dropped tables are not garbage-collected;
+reclaiming them is a separate, future operation.
+
+⚠⚠ **No downgrade.** Once a `DropTable` or `RevokeScan` record is in the
+transaction journal, binaries that predate v0.17.0 cannot open the store:
+they decode the journal with unknown variants denied, and skipping the
+record would resurrect a dropped table or a revoked grant. Installing
+v0.17.0 writes nothing new; the first committed drop or revoke is the
+point of no return. Back up, upgrade every reader and verify before
+issuing either one — see
+[docs/catalog-upgrade.md](https://github.com/noetl/ehdb/blob/main/docs/catalog-upgrade.md).
 
 The local catalog reference now models immutable table snapshots.
 Snapshots attach content-checked `ObjectRef` file sets to a table,
@@ -412,6 +431,25 @@ record the committing transaction ID, and maintain a parent pointer to
 the previous latest snapshot. Parent-chain validation keeps snapshot
 history linear until branching, rollback, or compaction semantics are
 explicitly designed.
+
+Since v0.17.0 a live snapshot commit requires every file to sit below
+`<tenant>/<namespace>/tables/<table_id>/`. The check compares strictly
+validated path segments, not string prefixes, so
+`.../tables/<id>/../../escape` is refused. Replay does not apply this
+check, so existing journals keep loading.
+
+Snapshot IDs are never reused within a table ID. A recreated table gets
+the same `TableId` (`TableId::for_table` is deterministic), and a dropped
+incarnation's objects still sit at
+`tables/<table_id>/snapshots/<snapshot_id>/`. The catalog therefore keeps
+the snapshot keys of dropped incarnations and rebuilds them on replay. A
+live commit (and `LocalArrowIpcTableStore::write_batch`, before it writes
+any object) refuses an ID used by **any incarnation** of the table ID,
+live or dropped, with `AlreadyExists`. `InMemoryCatalog::mint_snapshot_id`
+probes upward from `snapshot-0001` and returns the first `snapshot-NNNN`
+no incarnation has used; `is_snapshot_id_used` checks a caller-chosen ID.
+Uniqueness is scoped to the table ID, deliberately **not** catalog-wide:
+different tables may each use `snapshot-0001`. Replay stays lenient.
 
 `LocalReferenceSummary` opens the local JSONL transaction log, replays it
 through `LocalReferenceRuntime`, and reports deterministic JSON counts
@@ -471,6 +509,23 @@ and embedding vectors, applies dimension compatibility, and returns
 deterministically ordered hits. This is a local correctness fixture for
 RAG semantics, not a production ANN index, retrieval daemon, gateway
 data path, Qdrant adapter, or distributed query engine.
+
+Since v0.16.1 ([#457](https://github.com/noetl/ehdb/pull/457)) cosine
+similarity is computed in `f64` (norms and dot product), so huge finite
+embeddings such as `[3e38, 3e38]` no longer overflow to `inf / inf = NaN`.
+Scores stay `f32`. A non-finite score maps to `f32::NEG_INFINITY` and,
+under the descending `total_cmp` sort, ranks last. The `ehdb-reference`
+vector projection calls the same public
+`ehdb_retrieval::{vector_norm, cosine_similarity}` instead of its own
+`f32` copy, so matching inputs get bit-identical scores on both paths.
+Tie-breaks still differ: `ehdb-retrieval` breaks equal scores by
+`document_id`, `ordinal`, then chunk id, and `ehdb-reference` by
+`point_id`, so equal-score candidates can come back in different orders.
+`crates/ehdb-reference/tests/vector_retrieval_parity.rs` asserts the same
+ordered ids and bit-identical finite scores for its fixture cases.
+⚠ The D6 vector store in `crates/ehdb-l0/src/vector.rs` still scores in
+`f32` and sorts with `partial_cmp`, so it has the same NaN bug
+([#459](https://github.com/noetl/ehdb/issues/459), open).
 
 Retrieval metadata JSON decoding is strict for documents, chunks,
 embeddings, registration requests, vector/text/hybrid search requests,
@@ -675,6 +730,20 @@ layout:
 {tenant}/{namespace}/tables/{table}/snapshots/{snapshot}/{file}
 ```
 
+`ObjectPath` has two validation levels since v0.17.0
+([#456](https://github.com/noetl/ehdb/pull/456)):
+
+| rule | applies to | accepts |
+| :-- | :-- | :-- |
+| **strict** | `ObjectPath::new`, live journal appends, catalog snapshot-commit checks, every `LocalObjectStore` read and write | non-empty, relative, only `[A-Za-z0-9/_.-]` (so no backslash or NUL), no `..` anywhere (not even inside a segment, e.g. `a..b`), no empty or `.` segment, no trailing `/` |
+| **persisted** | `Deserialize`, journal replay | the strict rule, or the pre-#456 rule that also allowed empty and `.` segments (e.g. `a//b`); never absolute, never `..` |
+
+The strict rule is a subset of the pre-#456 rule, so an older binary can
+still replay every path a newer one writes. A legacy-shaped path still
+replays into the catalog, but reading it through `LocalObjectStore`
+fails. Details:
+[docs/catalog-upgrade.md](https://github.com/noetl/ehdb/blob/main/docs/catalog-upgrade.md#stricter-object-paths).
+
 The local Arrow IPC table fixture is the first analytical-data-path
 proof over this layout. It writes an Arrow `RecordBatch` as an immutable
 IPC object, commits a catalog snapshot that points at the content-checked
@@ -826,14 +895,20 @@ request-scope contract without implementing an ACL engine yet.
 
 `FlightScanGrantPolicy` adds the first local catalog-backed scan
 authorization bridge. When enabled, the generated service requires
-`x-ehdb-principal` metadata, validates it as a `PrincipalId`, resolves
-the requested table from replayed catalog state, and checks
-`InMemoryCatalog::can_scan` before scan execution. Missing or invalid
-principal metadata returns `UNAUTHENTICATED`; a principal without a
-matching `CatalogScanGrant` returns `PERMISSION_DENIED`. This enforces
-local reference ACL metadata without adding production IAM, policy
-composition, revocation, gateway direct reads, or a persistent tenant
-service.
+`x-ehdb-principal` metadata, validates it as a `PrincipalId`, derives
+the table ID (`TableId::for_table`), and checks
+`InMemoryCatalog::can_scan` against replayed catalog state **before** it
+looks the table up (since v0.17.0,
+[#456](https://github.com/noetl/ehdb/pull/456)). Missing or invalid
+principal metadata returns `UNAUTHENTICATED`. A principal without a
+matching `CatalogScanGrant` returns `PERMISSION_DENIED` whether or not
+the table exists, so the answer does not leak table existence; a table
+name whose ID cannot be derived gets the same `PERMISSION_DENIED`. Only a
+granted principal can see a table-lookup error. Grants can be revoked
+through `CatalogMutation::RevokeScan` (see
+[First-Class Catalog](#first-class-catalog)). This enforces local
+reference ACL metadata without adding production IAM, policy
+composition, gateway direct reads, or a persistent tenant service.
 
 `LocalArrowFlightListener` is the first bound reference harness, but it
 is deliberately loopback-only. It binds a configured or ephemeral
@@ -918,6 +993,10 @@ Replay-complete mutation domains:
 - Catalog create-table mutations include table schema.
 - Catalog commit-snapshot mutations include snapshot ID, parent snapshot,
   and object file references.
+- Catalog drop-table and revoke-scan mutations (`DropTable`,
+  `RevokeScan`, v0.17.0) are applied on replay. Replaying `DropTable`
+  also rebuilds the set of retired snapshot IDs. ⚠⚠ Pre-v0.17.0 binaries
+  cannot replay a journal that contains either one.
 - Stream publish mutations include subject, payload, and expected
   sequence.
 - Retrieval mutations include document source metadata, chunk text and

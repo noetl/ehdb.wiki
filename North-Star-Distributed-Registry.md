@@ -16,6 +16,10 @@ checked against `origin/main` rather than recalled — and three of my own notes
   `list_live`/`list_live_since` already present.
 - **Vectors are not a greenfield hard part** — `cosine` in `ehdb-l0`, `cosine_similarity`
   plus a cosine-ranked upsert/query in `ehdb-reference`, and `ehdb-retrieval` has its own.
+  *(Update, v0.16.1: `ehdb-reference` now calls the shared `f64`
+  `ehdb_retrieval::cosine_similarity` ([#457](https://github.com/noetl/ehdb/pull/457)).
+  ⚠ The `ehdb-l0` `cosine` still scores in `f32` and can yield `NaN` for huge inputs
+  ([#459](https://github.com/noetl/ehdb/issues/459), open).)*
 - **Four of the seven capabilities are substantially built.**
 
 | capability | state |

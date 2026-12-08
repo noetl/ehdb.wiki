@@ -256,6 +256,18 @@ this slice **formalizes the in-process Phase-E retrieval as a first-class
 `VectorDriver`** rather than removing a live worker dependency (the worker has no
 external Qdrant client).
 
+Since v0.16.1 ([#457](https://github.com/noetl/ehdb/pull/457)) the scoring is
+shared, not copied: the engine query, the Qdrant `mirror_top_k` and the zero-norm
+validation call `ehdb_retrieval::{vector_norm, cosine_similarity}`. Those compute in
+`f64` and map a non-finite score to `f32::NEG_INFINITY`, which ranks last under the
+descending `total_cmp` sort. Before the fix this engine kept its own `f32` copy:
+`[3e38, 3e38]` overflowed to `NaN` and ranked *ahead* of finite scores, breaking
+shadow parity. `crates/ehdb-reference/tests/vector_retrieval_parity.rs` pins identical order and
+bit-identical finite scores across both paths for its fixture cases. Tie-breaks
+differ (this engine breaks equal scores by `point_id`; `ehdb-retrieval` by
+`document_id`, `ordinal`, chunk id), so equal-score candidates can be ordered
+differently.
+
 **Semantics vs Qdrant.**
 
 | Property | Qdrant | EHDB vector engine |
